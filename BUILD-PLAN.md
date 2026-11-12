@@ -13,14 +13,17 @@ Codegeist 2026, Software Teams. Deadline 22 December 2026, 12:00 Pacific. Every 
 | #253 | Headlines ten words or fewer | `static/panel/src/petal/headline.ts` (synced from Petal) |
 | #255 | Second entry, Business Teams, is a separate repo | not here |
 
-## Phases
+## Phases (reordered 2026-11-12 after an external review she pasted)
 
-1. **Thread as states** (done in v0.1): resolver reads comments as markdown, `statesOf` groups them, the panel draws Petal-style, Mark as / Tag as / Settles work through Forge storage and the Jira comment API.
-2. **Rovo agent** (manifest done, untested): `get-issue-states` action returns the same grouping; needs `forge deploy` and a site with Rovo.
-3. **Shipped or not**: a context strip with the feature flag's rollout per environment from PostHog, configured through an app settings page with a demo mode. Not started.
-4. **Related work and overlap**: issues sharing a component, page or file (via Bitbucket PR file lists and Teamwork Graph). Not started; Teamwork Graph API access to verify first.
-5. **Seeded sample issue** on install, so the judge's first screen is full. Not started.
-6. **Demo video** under five minutes, opening on the raw thread for five seconds, then the same thread as states.
+The pitch centres on **Settles**: Jira already summarises comments with AI, so the distinction is the explicit link between an unresolved question and the decision that answers it, and the Mark as / Tag as line between what an author declared and what a reader interpreted, visible everywhere.
+
+1. **Thread as states** (done in v0.1): resolver, `statesOf`, the panel as a page, Mark as / Tag as / Settles, read in order.
+2. **Deployed Rovo agent**: `get-issue-states` live on the dev site, answers link back to the comments. Needs `forge register` and deploy.
+3. **One-click sample issue**: a realistic, messy 40-comment issue created by the app so the judge's first screen is full.
+4. **Reliable install**: installation link, setup instructions, a fresh-site walkthrough that works without any configuration.
+5. **MCP through `rovo:mcp`**: the issue's states as tools exposed by the Forge app itself (a generic MCP server would not count for the bonus). Then Claude Code loads a ticket's Decided, Open and Next on open.
+6. **Demo video**, under five minutes: a messy issue; Petal revealing its open questions and decisions; someone linking a decision to the question it settles; the remaining open work updating; Rovo answering from those records with links back.
+7. **Later, behind the above**: shipped-or-not from PostHog flag state; related work and overlap. A shared file or component is evidence of relation; "waits on" is shown only with evidence of an actual dependency (an issue link or a blocking PR), never inferred from timing.
 
 ## Left out on purpose
 
@@ -33,3 +36,14 @@ Codegeist 2026, Software Teams. Deadline 22 December 2026, 12:00 Pacific. Every 
 
 - `forge login` with an Atlassian API token (Natalie), then `forge register` replaces the placeholder `app.id`.
 - A free Atlassian dev site on her personal email, and the Devpost registration.
+
+## The Business entry, if it is pull requests for policies
+
+Ordinary approvals lose to Comala. The product is sentence-level provenance plus approval of an exact change, so these behaviours are the build, in order:
+
+- An approval binds to one proposal revision; editing the proposal invalidates it and asks again.
+- A live page that changed since the proposal was opened raises a conflict before merge.
+- Approval, publication and the effective date are three separate events.
+- Clicking a live sentence shows the change that put it there and its approval receipt.
+
+Demo: the meal allowance goes from RM 100 to RM 150, HR approves, someone edits it to RM 200, the earlier approval drops, the final wording takes effect on its scheduled date.
