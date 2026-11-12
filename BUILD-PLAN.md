@@ -65,6 +65,15 @@ The #250 rule holds here too: an affected item appears only with evidence of the
 
 Built today in the panel: the Affected work card reads the issue's own links from Jira (link type as the reason), plus the issues the stated comments name, each with status and owner. PRs, flags and runbook pages are the next evidence sources, in that order.
 
+## Stale dependents (her idea, 2026-11-12): cache invalidation for company knowledge
+
+When a source changes, the content that depends on it is marked "needs review" with a named owner, and stays marked until it is updated or confirmed unaffected. Checked on the Marketplace the same day: every staleness app is time-based or view-based (Stale Content Auditor 5 installs, Page Review & Outdated Pages, Better Content Archiving 1,083 installs, Pulse Content Health 143, Scroll Content Manager 2,477). Owners and "still accurate, one click" exist; a change in a source flagging its dependents does not appear on any listing. AppFox and AURA expire an approval when the approved page itself is edited, which is the page invalidating itself, not its dependents.
+
+How it fits each entry, with the evidence rule intact:
+
+- Jira: a Decided comment superseded by a newer Decided on the same question, or a Next comment replaced, marks every item in Affected work "needs review" (linked issues, named issues; later PRs and flags). The owner is the assignee. Cleared by a comment on the dependent issue or a "confirmed unaffected" click, which the app stores with who and when.
+- Policies: merging a proposal marks every page that links to the policy, or includes an excerpt of it, "needs review" (Confluence backlinks and excerpt includes are evidence; CQL finds them). Owner is the page owner. Cleared by an edit after the merge date or a "confirmed unaffected" click. Content outside Atlassian (expense form limits) cannot be flagged and the screen says so.
+
 ## Left out on purpose
 
 - AI-guessed states (decision #250): a wrong Decided is worse than none.
