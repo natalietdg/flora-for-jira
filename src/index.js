@@ -31,7 +31,7 @@ async function readSummary(issueKey) {
 }
 
 async function readOverlay(issueKey) {
-  return { tags: {}, settles: {}, reviews: {}, ...((await storage.get(overlayKey(issueKey))) ?? {}) };
+  return { tags: {}, settles: {}, reviews: {}, owners: {}, ...((await storage.get(overlayKey(issueKey))) ?? {}) };
 }
 
 async function currentUser() {
@@ -118,6 +118,17 @@ resolver.define('related', async ({ payload }) => {
   return [...found.values()];
 });
 
+// Decision owner: who owns the decision, set explicitly, apart from who typed the comment that records it.
+resolver.define('own', async ({ payload }) => {
+  const { issueKey, commentId, ownerId, ownerName } = payload;
+  const me = await currentUser();
+  const overlay = await readOverlay(issueKey);
+  if (ownerId) overlay.owners[commentId] = { accountId: ownerId, name: ownerName, by: me.displayName, at: new Date().toISOString() };
+  else delete overlay.owners[commentId];
+  await storage.set(overlayKey(issueKey), overlay);
+  return { overlay };
+});
+
 // Confirmed unaffected: the reviewer's click, stored with who, when and which decision it answers.
 resolver.define('review', async ({ payload }) => {
   const { issueKey, dependentKey, sourceId } = payload;
@@ -131,12 +142,16 @@ resolver.define('review', async ({ payload }) => {
 // Check with the owner: a comment on the dependent issue that quotes the decision and mentions who wrote it and who owns the issue.
 resolver.define('askOwner', async ({ payload }) => {
   const { issueKey, dependentKey, sourceId, ownerId } = payload;
-  const source = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment/${sourceId}`);
+  const [source, overlay] = await Promise.all([api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment/${sourceId}`), readOverlay(issueKey)]);
   if (!source.ok) return { error: `Jira ${source.status} reading the decision` };
   const comment = await source.json();
   const mention = (id) => ({ type: 'mention', attrs: { id } });
   const text = (t) => ({ type: 'text', text: t });
-  const paragraph = [text(`Needs review: a decision on ${issueKey} is newer than this issue’s last update. `), mention(comment.author.accountId), text(' wrote it')];
+  // Three roles, named apart: who owns the decision, who recorded it, who owns the dependent issue.
+  const decisionOwner = overlay.owners?.[sourceId];
+  const paragraph = [text(`Needs review: a decision on ${issueKey} is newer than this issue’s last update. `)];
+  if (decisionOwner && decisionOwner.accountId !== comment.author.accountId) paragraph.push(mention(decisionOwner.accountId), text(' owns the decision; '), mention(comment.author.accountId), text(' recorded it'));
+  else paragraph.push(mention(comment.author.accountId), text(decisionOwner ? ' owns the decision and recorded it' : ' recorded it (decision owner not set)'));
   if (ownerId) paragraph.push(text('; '), mention(ownerId), text(' owns this issue'));
   paragraph.push(text('. Please confirm this issue is unaffected, or update it.'));
   const body = { version: 1, type: 'doc', content: [{ type: 'paragraph', content: paragraph }, { type: 'blockquote', content: [{ type: 'paragraph', content: [text(adfToMarkdown(comment.body).replace(/\*\*/g, ''))] }] }] };

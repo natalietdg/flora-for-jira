@@ -7,7 +7,7 @@ import { STATE_WORDS, latestDecision, needsReview, statesOf } from '../../../src
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next';
 interface Comment { id: string; author: string; authorId: string | null; created: string; markdown: string }
 interface Stated extends Comment { state: State | null; text: string; taggedBy: string | null; settles?: Stated | null }
-interface Overlay { tags: Record<string, { label: State; by: string; at: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string }> }
+interface Overlay { tags: Record<string, { label: State; by: string; at: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string }>; owners: Record<string, { accountId: string; name: string; by: string; at: string }> }
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string }
 interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; unmarked: number; total: number }
 interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
@@ -48,12 +48,12 @@ const DEMO: Discussion = {
   me: { accountId: 'mei', displayName: 'Mei' },
   summary: 'Payout retry rollout',
   project: 'Payments',
-  overlay: { tags: { c6: { label: 'open', by: 'Arjun', at: '2026-11-10T09:00:00.000Z' } }, settles: { c4: 'c3' }, reviews: {} },
+  overlay: { tags: { c6: { label: 'open', by: 'Arjun', at: '2026-11-10T09:00:00.000Z' } }, settles: { c4: 'c3' }, reviews: {}, owners: { c4: { accountId: 'mei', name: 'Mei', by: 'Arjun', at: '2026-11-04T10:10:00.000Z' } } },
   comments: [
     { id: 'c1', author: 'Mei', authorId: 'mei', created: '2026-11-04T09:00:00.000Z', markdown: 'Proposing we cap at 5 retries with backoff, thoughts?' },
     { id: 'c2', author: 'Arjun', authorId: 'arjun', created: '2026-11-04T09:20:00.000Z', markdown: '5 feels high given the partner rate limit, what about 3?' },
     { id: 'c3', author: 'Dana', authorId: 'dana', created: '2026-11-04T09:40:00.000Z', markdown: '**Open:** do webhook retries share this budget?' },
-    { id: 'c4', author: 'Mei', authorId: 'mei', created: '2026-11-04T10:05:00.000Z', markdown: '**Decided:** one shared retry budget: max 3 retries with exponential backoff, and webhook retries share it. Not taken: 5 retries, a separate webhook budget.' },
+    { id: 'c4', author: 'Arjun', authorId: 'arjun', created: '2026-11-04T10:05:00.000Z', markdown: '**Decided:** one shared retry budget: max 3 retries with exponential backoff, and webhook retries share it. Not taken: 5 retries, a separate webhook budget.' },
     { id: 'c5', author: 'Sam', authorId: 'sam', created: '2026-11-05T08:00:00.000Z', markdown: '**Blocked:** on PAY-398, we need the idempotency keys first.' },
     { id: 'c6', author: 'Sam', authorId: 'sam', created: '2026-11-10T11:00:00.000Z', markdown: 'When do we roll to production?' },
     { id: 'c7', author: 'Mei', authorId: 'mei', created: '2026-11-10T11:30:00.000Z', markdown: '**Done:** PR #209 merged, flag payout-retry enabled in staging.' },
@@ -146,6 +146,7 @@ function actions(item: Stated, states: States): HTMLElement {
     pick.addEventListener('change', () => { if (pick.value) void settle(pick.value, item.id); });
     row.append(pick);
   }
+  if (item.state === 'decided') row.append(ownerSelect(item));
   if (item.state === 'decided' || item.state === 'next') {
     const pick = el('select', 'pick');
     pick.append(new Option('Settles which question?', ''));
@@ -201,11 +202,38 @@ function cardHead(kind: string, item: Comment, state: State): HTMLElement {
   return head;
 }
 
+// Who owns a decision is set by a person, never read off who typed it: "Recorded by Arjun · Owner Mei".
+const decisionOwner = (item: Stated): { accountId: string; name: string } | null => discussion?.overlay.owners?.[item.id] ?? null;
+function ownerLine(item: Stated): HTMLElement {
+  const owner = decisionOwner(item);
+  const line = el('p', 'small owner-line');
+  line.textContent = owner ? (owner.name === item.author ? `${item.author} owns the decision and recorded it` : `Recorded by ${item.author} · Owner ${owner.name}`) : `Recorded by ${item.author} · owner not set`;
+  return line;
+}
+function ownerSelect(item: Stated): HTMLSelectElement {
+  const pick = el('select', 'pick');
+  pick.append(new Option('Decision owner…', ''));
+  const people = new Map<string, string>();
+  for (const c of discussion?.comments ?? []) if (c.authorId) people.set(c.authorId, c.author);
+  const current = decisionOwner(item);
+  for (const [id, name] of people) pick.append(new Option(name, id, false, current?.accountId === id));
+  pick.addEventListener('change', async () => {
+    if (!discussion) return;
+    const name = people.get(pick.value) ?? '';
+    if (demo()) { if (pick.value) discussion.overlay.owners[item.id] = { accountId: pick.value, name, by: discussion.me.displayName, at: new Date().toISOString() }; else delete discussion.overlay.owners[item.id]; render(); return; }
+    const result = (await invoke('own', { issueKey, commentId: item.id, ownerId: pick.value || null, ownerName: name })) as { overlay: Overlay };
+    discussion.overlay = result.overlay;
+    render();
+  });
+  return pick;
+}
+
 // Carry this forward: the decision as its title, the question it settles, what was ruled out, and the original wording.
 function decidedCard(item: Stated & { settles: Stated | null }, states: States): HTMLElement {
   const card = el('article', 'card card-decided');
   card.append(cardHead('Decided', item, 'decided'));
   card.append(el('h3', 'card-title', firstLine(withoutRuledOut(item.text)).replace(/\.$/, '')));
+  card.append(ownerLine(item));
   if (item.settles) {
     const settles = el('div', 'settles');
     const q = el('q', 'settles-q', firstLine(item.settles.text));
@@ -307,7 +335,14 @@ function staleness(issue: Related, decision: Stated | null): HTMLElement[] {
   const flag = el('div', 'stale');
   const head = el('p', 'stale-head');
   head.append(lozenge('Needs review', 'warn'), el('span', 'small', `Decision of ${when(decision.created)} is newer than ${issue.key}’s last update, ${when(issue.updated ?? decision.created)}`));
-  const roles = [`${decision.author} (wrote the decision)`, ...(issue.owner ? [`${issue.owner} (owns ${issue.key})`] : [])];
+  // One name, all its roles: "Arjun (recorded it, owns PAY-431)" rather than Arjun twice.
+  const owner = decisionOwner(decision);
+  const byName = new Map<string, string[]>();
+  const add = (name: string, role: string): void => { byName.set(name, [...(byName.get(name) ?? []), role]); };
+  if (owner && owner.name !== decision.author) { add(owner.name, 'owns the decision'); add(decision.author, 'recorded it'); }
+  else add(decision.author, owner ? 'owns the decision' : 'recorded it, owner not set');
+  if (issue.owner) add(issue.owner, `owns ${issue.key}`);
+  const roles = [...byName].map(([name, rs]) => `${name} (${rs.join(', ')})`);
   const row = el('div', 'stale-actions');
   const confirm = el('button', 'button', 'Confirmed unaffected');
   confirm.type = 'button';
