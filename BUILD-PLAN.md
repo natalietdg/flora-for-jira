@@ -27,7 +27,7 @@ The pitch centres on **Settles**. Jira's AI summaries reduce the effort of reori
 
 ## Prior art on the Marketplace (verified 2026-11-12 from the listings)
 
-A fourth pasted review found closer overlap than earlier searches. Five of its six apps exist; the listings were read, not the review's summary of them. Paperlatch was not found on the Marketplace, so its claims are unverified.
+A fourth pasted review found closer overlap than earlier searches. All six apps exist; the listings were read, not the review's summary of them. Paperlatch was missed by Marketplace search and found by the direct link she pasted.
 
 *Table. What already exists, and what each listing says.*
 
@@ -37,9 +37,10 @@ A fourth pasted review found closer overlap than earlier searches. Five of its s
 | Converse (Confluence + Jira) | not shown | Open / Resolved / Archived threads, signals decision / action / Q / risk, Jira issue linked to the decision thread | states on a discussion |
 | Comments Pulse | 41 | comment search across Jira products, flat or threaded, reply in place | reading a thread without opening issues |
 | Approvals for Confluence | 927 | page and section approvals, who approved or rejected and when | policy sign-off |
+| Page Approval & Document Sign-off (Paperlatch) | none yet, v2.3.0 of 21 Oct 2026 | every decision bound to one page version, SHA-256 content hash, each decision chained to the one before, "Changed since approval" until approvers decide on the new version | approval binds to revision, re-approval on edit, receipts |
 | AURA Workflow & Approval | 293 | readers keep the approved version while authors edit; reviewer, effective date and version frozen onto the published version | effective date, provenance |
 
-Not found on any listing: a question linked to the decision that answers it (Converse links an issue to a decision thread, not a question to its answer); a live sentence traced to the approved change that introduced it. Those are candidate advantages from listings, not established gaps: a hands-on run of Converse and Approvals for Confluence would settle whether this workflow saves more switching.
+Not found on any listing: a question linked to the decision that answers it (Converse links an issue to a decision thread, not a question to its answer); a live sentence traced to the approved change that introduced it (Paperlatch is page-level: a version, not a sentence); a proposed exact wording change reviewed while the current page stays authoritative (Paperlatch approves the version being looked at); an effective date distinct from approval (only AURA freezes one, on publish). Those are candidate advantages from listings, not established gaps: a hands-on run of Converse and Approvals for Confluence would settle whether this workflow saves more switching.
 
 What this changes in the claim: comment labels, approvals bound to versions and section-level sign-off are table stakes and are not pitched as new. The pitch for Petal is the chain: existing Jira comments, an explicit question-to-decision link, the unresolved work and its dependencies, and that context arriving by itself in the next place work happens (Rovo now, a coding session through `rovo:mcp`). The pitch for policies is the sentence-level loop: propose an exact change, review it while the current policy stays authoritative, then trace a live sentence to its approved change. Phase 5 (MCP) moves up in weight accordingly: it is the half of the chain nothing listed does.
 
