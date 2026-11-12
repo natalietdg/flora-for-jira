@@ -44,6 +44,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .lz-decided, .lz-done { background: var(--decide-bg); color: var(--decide); }
 .lz-next, .lz-indeterminate { background: var(--progress-bg); color: var(--progress); }
 .lz-new, .lz-neutral { background: var(--todo-bg); color: var(--todo); }
+.lz-warn { background: var(--warn-bg); color: var(--warn); }
 
 .crumbs { margin: 0 0 2px; color: var(--faint); font-size: 12px; line-height: 16px; }
 .title { margin: 0 0 8px; font: 500 20px/24px var(--ui); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -124,6 +125,11 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .rel-text { margin: 0 0 4px; font-size: 13px; line-height: 18px; color: var(--muted); }
 .rel-owner { margin: 0; font-size: 12px; line-height: 16px; color: var(--fg); display: flex; align-items: center; gap: 6px; }
 .rel-owner .avatar { width: 20px; height: 20px; font-size: 9px; }
+.stale { margin-top: 8px; padding: 8px 10px; border-radius: 3px; background: var(--warn-bg); border-left: 3px solid var(--warn); }
+.stale-head { margin: 0 0 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.stale-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.stale .button { font-size: 12px; padding: 4px 8px; background: rgba(255, 255, 255, 0.7); }
+.reviewed { margin-top: 6px; color: var(--decide); }
 
 .ordered .section-head { margin-top: 0; }
 .ordered-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line); }

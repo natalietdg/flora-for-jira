@@ -31,7 +31,7 @@ async function readSummary(issueKey) {
 }
 
 async function readOverlay(issueKey) {
-  return (await storage.get(overlayKey(issueKey))) ?? { tags: {}, settles: {} };
+  return { tags: {}, settles: {}, reviews: {}, ...((await storage.get(overlayKey(issueKey))) ?? {}) };
 }
 
 async function currentUser() {
@@ -87,8 +87,8 @@ resolver.define('settle', async ({ payload }) => {
 
 // Affected work: the issues this one is linked to in Jira, plus the ones its comments name, each with status and owner.
 // Link types come from Jira; nothing is inferred from timing or wording.
-const issueFields = 'summary,status,assignee';
-const brief = (issue) => ({ key: issue.key, summary: issue.fields?.summary ?? '', status: issue.fields?.status?.name ?? '', category: issue.fields?.status?.statusCategory?.key ?? null, owner: issue.fields?.assignee?.displayName ?? null });
+const issueFields = 'summary,status,assignee,updated';
+const brief = (issue) => ({ key: issue.key, summary: issue.fields?.summary ?? '', status: issue.fields?.status?.name ?? '', category: issue.fields?.status?.statusCategory?.key ?? null, owner: issue.fields?.assignee?.displayName ?? null, ownerId: issue.fields?.assignee?.accountId ?? null, updated: issue.fields?.updated ?? null });
 
 resolver.define('related', async ({ payload }) => {
   const { issueKey, keys = [] } = payload;
@@ -108,12 +108,41 @@ resolver.define('related', async ({ payload }) => {
     return res.ok ? brief({ key, fields: (await res.json()).fields }) : null;
   }));
   for (const issue of named) if (issue) found.set(issue.key, { ...issue, link: null });
-  // Linked issues come back without assignee on the link itself; one more read fills the owner in.
-  await Promise.all([...found.values()].filter((i) => i.link && i.owner === null).map(async (issue) => {
-    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issue.key}?fields=assignee`);
-    if (res.ok) issue.owner = (await res.json()).fields?.assignee?.displayName ?? null;
+  // Linked issues come back without assignee or update time on the link itself; one more read fills them in.
+  await Promise.all([...found.values()].filter((i) => i.link).map(async (issue) => {
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issue.key}?fields=assignee,updated`);
+    if (!res.ok) return;
+    const { fields = {} } = await res.json();
+    Object.assign(issue, { owner: fields.assignee?.displayName ?? null, ownerId: fields.assignee?.accountId ?? null, updated: fields.updated ?? null });
   }));
   return [...found.values()];
+});
+
+// Confirmed unaffected: the reviewer's click, stored with who, when and which decision it answers.
+resolver.define('review', async ({ payload }) => {
+  const { issueKey, dependentKey, sourceId } = payload;
+  const me = await currentUser();
+  const overlay = await readOverlay(issueKey);
+  overlay.reviews[dependentKey] = { by: me.displayName, at: new Date().toISOString(), sourceId };
+  await storage.set(overlayKey(issueKey), overlay);
+  return { overlay };
+});
+
+// Check with the owner: a comment on the dependent issue that quotes the decision and mentions who wrote it and who owns the issue.
+resolver.define('askOwner', async ({ payload }) => {
+  const { issueKey, dependentKey, sourceId, ownerId } = payload;
+  const source = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment/${sourceId}`);
+  if (!source.ok) return { error: `Jira ${source.status} reading the decision` };
+  const comment = await source.json();
+  const mention = (id) => ({ type: 'mention', attrs: { id } });
+  const text = (t) => ({ type: 'text', text: t });
+  const paragraph = [text(`Needs review: a decision on ${issueKey} is newer than this issue’s last update. `), mention(comment.author.accountId), text(' wrote it')];
+  if (ownerId) paragraph.push(text('; '), mention(ownerId), text(' owns this issue'));
+  paragraph.push(text('. Please confirm this issue is unaffected, or update it.'));
+  const body = { version: 1, type: 'doc', content: [{ type: 'paragraph', content: paragraph }, { type: 'blockquote', content: [{ type: 'paragraph', content: [text(adfToMarkdown(comment.body).replace(/\*\*/g, ''))] }] }] };
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${dependentKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });
+  if (!res.ok) return { error: `Jira ${res.status} commenting on ${dependentKey}` };
+  return { ok: true };
 });
 
 // One click from the panel's empty state: a sample issue with its forty-comment thread, in the current project.

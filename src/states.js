@@ -52,3 +52,14 @@ export function stripLine(states) {
   if (states.next) parts.push(`Next: ${states.next.text.split('\n')[0]}`);
   return parts.join(' · ') || `${states.total} comments, none marked yet`;
 }
+
+// Stale dependents: an affected issue needs review when the latest decision here is newer than that issue's last update,
+// unless someone has confirmed it unaffected since the decision. Nothing is inferred from wording; only timestamps and clicks.
+export function latestDecision(states) {
+  return states.decided.length ? states.decided[states.decided.length - 1] : null;
+}
+export function needsReview(decision, dependent, review) {
+  if (!decision || !dependent?.updated) return false;
+  if (review?.sourceId === decision.id) return false;
+  return Date.parse(dependent.updated) < Date.parse(decision.created);
+}

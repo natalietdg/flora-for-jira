@@ -71,7 +71,7 @@ When a source changes, the content that depends on it is marked "needs review" w
 
 How it fits each entry, with the evidence rule intact:
 
-- Jira: a Decided comment superseded by a newer Decided on the same question, or a Next comment replaced, marks every item in Affected work "needs review" (linked issues, named issues; later PRs and flags). The owner is the assignee. Cleared by a comment on the dependent issue or a "confirmed unaffected" click, which the app stores with who and when.
+- Jira (built 2026-11-12): the latest Decided comment newer than an affected issue's last update marks that issue "needs review" in Affected work, with two roles named apart: who wrote the decision (answers what it means) and who owns the dependent issue (answers whether it is affected). Confirmed unaffected is stored with who, when and which decision; Check with posts a comment on the dependent issue quoting the decision and mentioning both people. Earlier wording: a Decided superseded by a newer Decided marks every item in Affected work "needs review" (linked issues, named issues; later PRs and flags). The owner is the assignee. Cleared by a comment on the dependent issue or a "confirmed unaffected" click, which the app stores with who and when.
 - Policies: merging a proposal marks every page that links to the policy, or includes an excerpt of it, "needs review" (Confluence backlinks and excerpt includes are evidence; CQL finds them). Owner is the page owner. Cleared by an edit after the merge date or a "confirmed unaffected" click. Content outside Atlassian (expense form limits) cannot be flagged and the screen says so.
 
 ## Left out on purpose

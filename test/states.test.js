@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ownState, statesOf, stripLine } from '../src/states.js';
+import { latestDecision, needsReview, ownState, statesOf, stripLine } from '../src/states.js';
 import { adfToMarkdown, labelParagraph } from '../src/adf.js';
 
 const c = (id, markdown, author = 'Mei') => ({ id, author, authorId: author, created: '2026-11-04T09:00:00.000Z', markdown });
@@ -66,5 +66,22 @@ describe('adf', () => {
     const plain = { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'going with 3' }] }] };
     expect(adfToMarkdown(labelParagraph('Decided', plain))).toBe('**Decided:** going with 3');
     expect(adfToMarkdown(labelParagraph('Done', labelParagraph('Decided', plain)))).toBe('**Done:** going with 3');
+  });
+});
+
+describe('stale dependents', () => {
+  const decision = { id: 'd1', created: '2026-11-04T10:00:00.000Z' };
+  it('needs review when the decision is newer than the dependent\'s last update', () => {
+    expect(needsReview(decision, { updated: '2026-11-03T00:00:00.000Z' }, undefined)).toBe(true);
+    expect(needsReview(decision, { updated: '2026-11-06T00:00:00.000Z' }, undefined)).toBe(false);
+  });
+  it('is cleared by a confirmation for that decision, not an older one', () => {
+    expect(needsReview(decision, { updated: '2026-11-03T00:00:00.000Z' }, { sourceId: 'd1' })).toBe(false);
+    expect(needsReview(decision, { updated: '2026-11-03T00:00:00.000Z' }, { sourceId: 'd0' })).toBe(true);
+  });
+  it('never flags without a decision or an update time', () => {
+    expect(needsReview(null, { updated: '2026-11-03T00:00:00.000Z' }, undefined)).toBe(false);
+    expect(needsReview(decision, { updated: null }, undefined)).toBe(false);
+    expect(latestDecision({ decided: [] })).toBeNull();
   });
 });

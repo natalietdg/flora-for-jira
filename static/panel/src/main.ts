@@ -2,15 +2,15 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, statesOf } from '../../../src/states.js';
+import { STATE_WORDS, latestDecision, needsReview, statesOf } from '../../../src/states.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next';
 interface Comment { id: string; author: string; authorId: string | null; created: string; markdown: string }
 interface Stated extends Comment { state: State | null; text: string; taggedBy: string | null; settles?: Stated | null }
-interface Overlay { tags: Record<string, { label: State; by: string; at: string }>; settles: Record<string, string> }
+interface Overlay { tags: Record<string, { label: State; by: string; at: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string }> }
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string }
 interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; unmarked: number; total: number }
-interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; link: string | null }
+interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
 
 // The bridge only works inside Jira's iframe, so it loads lazily; a preview or the seeded demo never touches it.
 type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> } };
@@ -48,7 +48,7 @@ const DEMO: Discussion = {
   me: { accountId: 'mei', displayName: 'Mei' },
   summary: 'Payout retry rollout',
   project: 'Payments',
-  overlay: { tags: { c6: { label: 'open', by: 'Arjun', at: '2026-11-10T09:00:00.000Z' } }, settles: { c4: 'c3' } },
+  overlay: { tags: { c6: { label: 'open', by: 'Arjun', at: '2026-11-10T09:00:00.000Z' } }, settles: { c4: 'c3' }, reviews: {} },
   comments: [
     { id: 'c1', author: 'Mei', authorId: 'mei', created: '2026-11-04T09:00:00.000Z', markdown: 'Proposing we cap at 5 retries with backoff, thoughts?' },
     { id: 'c2', author: 'Arjun', authorId: 'arjun', created: '2026-11-04T09:20:00.000Z', markdown: '5 feels high given the partner rate limit, what about 3?' },
@@ -61,9 +61,9 @@ const DEMO: Discussion = {
   ],
 };
 const DEMO_RELATED: Related[] = [
-  { key: 'PAY-431', summary: 'Webhook retries', status: 'In review', category: 'indeterminate', owner: 'Arjun', link: 'is blocked by' },
-  { key: 'PAY-398', summary: 'Idempotency keys for payouts', status: 'Done', category: 'done', owner: 'Sam', link: null },
-  { key: 'PAY-440', summary: 'Runbook: payout retries', status: 'To do', category: 'new', owner: null, link: 'relates to' },
+  { key: 'PAY-431', summary: 'Webhook retries', status: 'In review', category: 'indeterminate', owner: 'Arjun', ownerId: 'arjun', updated: '2026-11-03T15:00:00.000Z', link: 'is blocked by' },
+  { key: 'PAY-398', summary: 'Idempotency keys for payouts', status: 'Done', category: 'done', owner: 'Sam', ownerId: 'sam', updated: '2026-11-06T09:00:00.000Z', link: null },
+  { key: 'PAY-440', summary: 'Runbook: payout retries', status: 'To do', category: 'new', owner: null, ownerId: null, updated: '2026-11-02T09:00:00.000Z', link: 'relates to' },
 ];
 
 async function load(): Promise<void> {
@@ -96,6 +96,23 @@ function stateSelect(current: State | null, onPick: (state: State | '') => void,
   for (const state of ['open', 'blocked', 'decided', 'done', 'next'] as State[]) select.append(new Option(STATE_WORDS[state], state, false, current === state));
   select.addEventListener('change', () => onPick(select.value as State | ''));
   return select;
+}
+
+// In the demo there is no Forge behind the panel, so overlay changes apply locally and comments are described, not posted.
+const demo = (): boolean => discussion === DEMO;
+
+async function confirmUnaffected(dependentKey: string, sourceId: string): Promise<void> {
+  if (!discussion) return;
+  if (demo()) { discussion.overlay.reviews[dependentKey] = { by: discussion.me.displayName, at: new Date().toISOString(), sourceId }; render(); return; }
+  const result = (await invoke('review', { issueKey, dependentKey, sourceId })) as { overlay: Overlay };
+  discussion.overlay = result.overlay;
+  render();
+}
+
+async function askOwner(dependentKey: string, sourceId: string, ownerId: string | null, note: HTMLElement, who: string): Promise<void> {
+  if (demo()) { note.textContent = `Demo: a comment would be posted on ${dependentKey} quoting the decision and mentioning ${who}.`; return; }
+  const result = (await invoke('askOwner', { issueKey, dependentKey, sourceId, ownerId })) as { ok?: boolean; error?: string };
+  note.textContent = result.error ?? `Comment posted on ${dependentKey}, mentioning ${who}.`;
 }
 
 async function settle(answerId: string, openId: string | null): Promise<void> {
@@ -279,9 +296,34 @@ function mentionedKeys(states: States): { key: string; by: Stated }[] {
 
 // Affected work: every issue Jira links to this one and every issue the stated comments name, with why it matters,
 // who owns it, and where it stands. A judge or a teammate acts from here instead of opening each one.
-function relatedCard(mentions: { key: string; by: Stated }[]): HTMLElement {
+// Stale dependents: the latest decision here is newer than this issue's last update, so it needs review by its owner,
+// until it is updated in Jira or someone confirms it unaffected. Two roles are named apart: who wrote the decision
+// (answers what it means) and who owns the dependent issue (answers whether it is affected).
+function staleness(issue: Related, decision: Stated | null): HTMLElement[] {
+  if (!discussion || !decision) return [];
+  const review = discussion.overlay.reviews?.[issue.key];
+  if (review?.sourceId === decision.id) return [el('p', 'small reviewed', `✓ Confirmed unaffected by ${review.by} · ${when(review.at)}`)];
+  if (!needsReview(decision, issue, review)) return [];
+  const flag = el('div', 'stale');
+  const head = el('p', 'stale-head');
+  head.append(lozenge('Needs review', 'warn'), el('span', 'small', `Decision of ${when(decision.created)} is newer than ${issue.key}’s last update, ${when(issue.updated ?? decision.created)}`));
+  const roles = [`${decision.author} (wrote the decision)`, ...(issue.owner ? [`${issue.owner} (owns ${issue.key})`] : [])];
+  const row = el('div', 'stale-actions');
+  const confirm = el('button', 'button', 'Confirmed unaffected');
+  confirm.type = 'button';
+  confirm.addEventListener('click', () => void confirmUnaffected(issue.key, decision.id));
+  const ask = el('button', 'button', `Check with ${roles.join(' and ')}`);
+  ask.type = 'button';
+  const note = el('p', 'small');
+  ask.addEventListener('click', () => void askOwner(issue.key, decision.id, issue.ownerId, note, roles.join(' and ')));
+  row.append(confirm, ask);
+  flag.append(head, row, note);
+  return [flag];
+}
+
+function relatedCard(mentions: { key: string; by: Stated }[], decision: Stated | null): HTMLElement {
   const card = el('aside', 'side');
-  card.append(el('h3', 'side-title', 'Affected work'), el('p', 'small side-sub', 'Linked in Jira or named in this discussion'));
+  card.append(el('h3', 'side-title', 'Affected work'), el('p', 'small side-sub', decision ? `Linked in Jira or named here · checked against the decision of ${when(decision.created)}` : 'Linked in Jira or named in this discussion'));
   const byKey = new Map(mentions.map((m) => [m.key, m.by]));
   const keys = [...new Set([...related.keys(), ...byKey.keys()])];
   for (const key of keys) {
@@ -299,9 +341,10 @@ function relatedCard(mentions: { key: string; by: Stated }[]): HTMLElement {
     if (by) block.append(el('p', 'rel-text', `${by.author} ${by.state === 'next' ? 'says the next step follows this issue' : by.state === 'blocked' ? 'reports this issue as the blocker' : 'names it'}. ${byline(by)}`));
     if (issue) {
       const owner = el('p', 'rel-owner');
-      if (issue.owner) owner.append(avatar(issue.owner), document.createTextNode(issue.owner));
-      else owner.append(el('span', 'small', 'Unassigned'));
+      if (issue.owner) owner.append(avatar(issue.owner), document.createTextNode(`${issue.owner} owns ${issue.key}`));
+      else owner.append(el('span', 'small', `${issue.key} is unassigned`));
       block.append(owner);
+      block.append(...staleness(issue, decision));
     }
     card.append(block);
   }
@@ -385,7 +428,7 @@ function render(): void {
     const side = el('div', 'sidebar');
     if (states.done.length || states.next) side.append(deliveryCard(states));
     const mentions = mentionedKeys(states);
-    if (mentions.length || related.size) side.append(relatedCard(mentions));
+    if (mentions.length || related.size) side.append(relatedCard(mentions, latestDecision(states) as Stated | null));
     grid.append(main, side);
     parts.push(grid);
   }
