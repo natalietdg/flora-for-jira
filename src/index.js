@@ -1,0 +1,88 @@
+// The Forge side: reads an issue's comments, stores reviewer overlays, writes a state label into the caller's own comment,
+// and serves the same states to the Rovo agent. The panel does the reading; this file only moves data.
+import Resolver from '@forge/resolver';
+import api, { route, storage } from '@forge/api';
+import { adfToMarkdown, labelParagraph } from './adf.js';
+import { statesOf } from './states.js';
+
+const resolver = new Resolver();
+
+const overlayKey = (issueKey) => `overlay:${issueKey}`;
+
+async function readComments(issueKey) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=created&maxResults=200`);
+  if (!res.ok) throw new Error(`Jira ${res.status} reading comments of ${issueKey}`);
+  const { comments = [] } = await res.json();
+  return comments.map((c) => ({
+    id: c.id,
+    author: c.author?.displayName ?? 'Unknown',
+    authorId: c.author?.accountId ?? null,
+    created: c.created,
+    markdown: adfToMarkdown(c.body),
+  }));
+}
+
+async function readOverlay(issueKey) {
+  return (await storage.get(overlayKey(issueKey))) ?? { tags: {}, settles: {} };
+}
+
+async function currentUser() {
+  const res = await api.asUser().requestJira(route`/rest/api/3/myself`);
+  const me = await res.json();
+  return { accountId: me.accountId, displayName: me.displayName };
+}
+
+// Everything the panel needs in one call: comments as markdown, the overlay, and who is looking.
+resolver.define('discussion', async ({ payload }) => {
+  const { issueKey } = payload;
+  const [comments, overlay, me] = await Promise.all([readComments(issueKey), readOverlay(issueKey), currentUser()]);
+  return { comments, overlay, me };
+});
+
+// Mark as…: writes the bold label into the caller's own comment, so the state lives in Jira and survives uninstall.
+resolver.define('markOwn', async ({ payload }) => {
+  const { issueKey, commentId, label } = payload;
+  const me = await currentUser();
+  const existing = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment/${commentId}`);
+  const comment = await existing.json();
+  if (comment.author?.accountId !== me.accountId) return { error: 'Only your own comments can be marked; tag someone else’s instead.' };
+  const body = labelParagraph(label, comment.body);
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment/${commentId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body }),
+  });
+  if (!res.ok) return { error: `Jira ${res.status} updating the comment` };
+  return { ok: true };
+});
+
+// Tag as…: a reviewer's overlay on someone else's comment, kept by the app with who tagged it and when.
+resolver.define('tag', async ({ payload }) => {
+  const { issueKey, commentId, label } = payload;
+  const me = await currentUser();
+  const overlay = await readOverlay(issueKey);
+  if (label) overlay.tags[commentId] = { label, by: me.displayName, at: new Date().toISOString() };
+  else delete overlay.tags[commentId];
+  await storage.set(overlayKey(issueKey), overlay);
+  return { overlay };
+});
+
+// Explicit pick: this Decided settles that Open question.
+resolver.define('settle', async ({ payload }) => {
+  const { issueKey, decidedId, openId } = payload;
+  const overlay = await readOverlay(issueKey);
+  if (openId) overlay.settles[decidedId] = openId;
+  else delete overlay.settles[decidedId];
+  await storage.set(overlayKey(issueKey), overlay);
+  return { overlay };
+});
+
+export const handler = resolver.getDefinitions();
+
+// The Rovo action: the same grouping the panel shows, as plain data.
+export async function getIssueStates(payload) {
+  const issueKey = payload?.issueKey ?? payload?.inputs?.issueKey;
+  if (!issueKey) return { error: 'issueKey is required' };
+  const [comments, overlay] = await Promise.all([readComments(issueKey), readOverlay(issueKey)]);
+  return statesOf(comments, overlay);
+}

@@ -1,0 +1,60 @@
+modules:
+  jira:issuePanel:
+    - key: petal-discussion-panel
+      resource: panel
+      resolver:
+        function: resolver
+      viewportSize: large
+      title: Discussion as states
+      icon: resource:panel;icon.svg
+  rovo:agent:
+    - key: petal-context-agent
+      name: Petal context
+      description: Answers what was decided, what is still open and what happens next on an issue, from its discussion states.
+      prompt: |
+        You answer questions about a Jira issue's discussion using the get-issue-states action.
+        Say what was decided, by whom and when, what question it settled and the option not taken.
+        List open questions and blockers plainly. Give the single Next action and its owner.
+        Never invent a state: if the action returns none, say the discussion has no marked states yet.
+      conversationStarters:
+        - What was decided on this issue?
+        - What is still open here?
+        - What happens next?
+      actions:
+        - get-issue-states
+  action:
+    - key: get-issue-states
+      name: Get the states of an issue's discussion
+      function: getIssueStates
+      actionVerb: GET
+      description: |
+        Returns the comments of an issue grouped by state (decided, open, blocked, done, next),
+        each with its author, date and the comment text.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: "The Jira issue key, for example PAY-412"
+
+resources:
+  - key: panel
+    path: static/panel/dist
+
+function:
+  - key: resolver
+    handler: index.handler
+  - key: getIssueStates
+    handler: index.getIssueStates
+
+app:
+  # Replaced by `forge register` on first deploy; the placeholder keeps `forge lint` honest until then.
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs22.x
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app

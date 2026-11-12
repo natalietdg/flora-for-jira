@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { ownState, statesOf, stripLine } from '../src/states.js';
+import { adfToMarkdown, labelParagraph } from '../src/adf.js';
+
+const c = (id, markdown, author = 'Mei') => ({ id, author, authorId: author, created: '2026-11-04T09:00:00.000Z', markdown });
+
+describe('ownState', () => {
+  it('reads the bold label a comment opens with, in any of its spellings', () => {
+    expect(ownState('**Decided:** max 3 retries')).toEqual({ state: 'decided', text: 'max 3 retries' });
+    expect(ownState('**Open question** do webhooks share the budget?')).toEqual({ state: 'open', text: 'do webhooks share the budget?' });
+    expect(ownState('**Blocker:** PAY-398')).toEqual({ state: 'blocked', text: 'PAY-398' });
+  });
+  it('leaves an unlabelled comment alone', () => {
+    expect(ownState('Proposing we cap at 5 retries')).toEqual({ state: null, text: 'Proposing we cap at 5 retries' });
+    expect(ownState('Not **decided** yet')).toEqual({ state: null, text: 'Not **decided** yet' });
+  });
+});
+
+describe('statesOf', () => {
+  const comments = [
+    c('1', 'Proposing we cap at 5 retries, thoughts?'),
+    c('2', '**Open:** do webhook retries share this budget?', 'Dana'),
+    c('3', '**Decided:** going with 3, exponential backoff'),
+    c('4', '**Blocked:** on PAY-398', 'Sam'),
+    c('5', '**Next:** ship behind flag payout-retry'),
+    c('6', 'When do we roll prod?', 'Sam'),
+  ];
+
+  it('groups by state, keeps one Next, and counts the unmarked', () => {
+    const s = statesOf(comments);
+    expect(s.open.map((x) => x.id)).toEqual(['2']);
+    expect(s.blocked.map((x) => x.id)).toEqual(['4']);
+    expect(s.decided.map((x) => x.id)).toEqual(['3']);
+    expect(s.next?.id).toBe('5');
+    expect(s.unmarked).toBe(2);
+    expect(stripLine(s)).toBe('1 decided · 1 open · 1 blocked · Next: ship behind flag payout-retry');
+  });
+
+  it('lets a reviewer tag fill in, never override, an author label', () => {
+    const overlay = { tags: { 6: { label: 'open', by: 'Arjun', at: 'x' }, 3: { label: 'done', by: 'Arjun', at: 'x' } }, settles: {} };
+    const s = statesOf(comments, overlay);
+    expect(s.open.map((x) => [x.id, x.taggedBy])).toEqual([['2', null], ['6', 'Arjun']]);
+    expect(s.decided.map((x) => x.id)).toEqual(['3']);
+  });
+
+  it('an explicit pick moves the open question under its decision', () => {
+    const s = statesOf(comments, { tags: {}, settles: { 3: '2' } });
+    expect(s.open).toEqual([]);
+    expect(s.decided[0].settles?.id).toBe('2');
+  });
+
+  it('says so when nothing is marked', () => {
+    expect(stripLine(statesOf([c('1', 'hi'), c('2', 'there')]))).toBe('2 comments, none marked yet');
+  });
+});
+
+describe('adf', () => {
+  const doc = { version: 1, type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Decided:', marks: [{ type: 'strong' }] }, { type: 'text', text: ' max 3 retries' }] },
+    { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'backoff' }] }] }] },
+  ] };
+  it('keeps bold as ** so the label parser sees it', () => {
+    expect(adfToMarkdown(doc)).toBe('**Decided:** max 3 retries\n\n- backoff');
+  });
+  it('prepends a label paragraph, replacing one that is already there', () => {
+    const plain = { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'going with 3' }] }] };
+    expect(adfToMarkdown(labelParagraph('Decided', plain))).toBe('**Decided:** going with 3');
+    expect(adfToMarkdown(labelParagraph('Done', labelParagraph('Decided', plain)))).toBe('**Done:** going with 3');
+  });
+});

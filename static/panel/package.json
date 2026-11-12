@@ -1,0 +1,20 @@
+{
+  "name": "petal-for-jira-panel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@forge/bridge": "^5.0.0",
+    "@fontsource-variable/fraunces": "^5.2.6",
+    "@fontsource-variable/newsreader": "^5.2.6"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^7.1.7"
+  }
+}
