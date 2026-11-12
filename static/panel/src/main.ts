@@ -3,8 +3,13 @@
 import '@fontsource-variable/newsreader/opsz.css';
 import '@fontsource-variable/fraunces/opsz.css';
 import './panel.css';
-import { invoke, view } from '@forge/bridge';
 import { STATE_WORDS, statesOf, stripLine } from '../../../src/states.js';
+
+// The bridge only works inside Jira's iframe, so it loads lazily; a preview or the seeded demo never touches it.
+type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> } };
+let bridge: Bridge | null = null;
+const invoke = async (key: string, payload?: Record<string, unknown>): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).invoke(key, payload);
+const view = { getContext: async (): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.getContext() };
 import { wordCount } from './petal/headline';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next';
@@ -27,7 +32,27 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 };
 const when = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
+// Outside Jira (a preview, the seeded demo, a judge's first look) the panel shows a sample thread instead of failing.
+const DEMO: Discussion = {
+  me: { accountId: 'mei', displayName: 'Mei' },
+  overlay: { tags: { c6: { label: 'open', by: 'Arjun', at: '2026-11-10T09:00:00.000Z' } }, settles: { c4: 'c3' } },
+  comments: [
+    { id: 'c1', author: 'Mei', authorId: 'mei', created: '2026-11-04T09:00:00.000Z', markdown: 'Proposing we cap at 5 retries with backoff, thoughts?' },
+    { id: 'c2', author: 'Arjun', authorId: 'arjun', created: '2026-11-04T09:20:00.000Z', markdown: '5 feels high given the partner rate limit, what about 3?' },
+    { id: 'c3', author: 'Dana', authorId: 'dana', created: '2026-11-04T09:40:00.000Z', markdown: '**Open:** do webhook retries share this budget?' },
+    { id: 'c4', author: 'Mei', authorId: 'mei', created: '2026-11-04T10:05:00.000Z', markdown: '**Decided:** max 3 retries, exponential backoff. Not taken: 5.' },
+    { id: 'c5', author: 'Sam', authorId: 'sam', created: '2026-11-05T08:00:00.000Z', markdown: '**Blocked:** on PAY-398, we need the idempotency keys first.' },
+    { id: 'c6', author: 'Sam', authorId: 'sam', created: '2026-11-10T11:00:00.000Z', markdown: 'When do we roll prod?' },
+    { id: 'c7', author: 'Mei', authorId: 'mei', created: '2026-11-10T11:30:00.000Z', markdown: '**Done:** PR #209 merged, flag payout-retry on in staging.' },
+    { id: 'c8', author: 'Mei', authorId: 'mei', created: '2026-11-11T09:00:00.000Z', markdown: '**Next:** roll the flag to 10% in production after PAY-431 lands.' },
+  ],
+};
+
 async function load(): Promise<void> {
+  const params = new URLSearchParams(location.search);
+  const theme = params.get('theme');
+  if (theme) document.documentElement.dataset.theme = theme; // a preview picks light or dark regardless of the Mac's setting
+  if (params.has('demo')) { issueKey = 'PAY-412'; discussion = DEMO; render(); return; }
   const context = (await view.getContext()) as { extension?: { issue?: { key?: string } } };
   issueKey = context.extension?.issue?.key ?? '';
   if (!issueKey) { panel.replaceChildren(el('p', 'error', 'No issue in context.')); return; }

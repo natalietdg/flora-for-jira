@@ -10,7 +10,7 @@
   --done-pill: #CBE6D3; --done-ink: #1D5632; --done-wash: #E5EFE1;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --reader-bg: #1F2638; --reader-fg: #BFD6F5; --muted: #95A3BE; --link: #F2B8CF; --code-bg: #2B3552; --rule: #343E58;
     --decide-pill: #5A2F4A; --decide-ink: #F9BED3; --decide-wash: #482C45;
     --watch-pill: #4B3627; --watch-ink: #F3C6A2; --watch-wash: #352E30;
