@@ -1,0 +1,71 @@
+// The one-click sample: a realistic, messy forty-comment issue, so a judge's first screen is full and the demo starts cold.
+// Labels are sparse on purpose: most comments are unmarked, the way real threads are, and a few are tagged by a reader later.
+const people = ['Mei', 'Arjun', 'Dana', 'Sam', 'Priya'];
+
+const THREAD = [
+  'Proposing we cap at 5 retries with backoff, thoughts?',
+  '5 feels high given the partner rate limit, what about 3?',
+  'Partner docs say 10 requests a second per key, so 3 should be fine.',
+  '**Open:** do webhook retries share this budget or get their own?',
+  'Good question, the webhook path is a different queue today.',
+  '**Decided:** max 3 retries, exponential backoff starting at 2s. Not taken: 5.',
+  'Does this cover the sandbox partner too? Their timeouts are weird.',
+  'Sandbox goes through the same client, so yes.',
+  '**Blocked:** on PAY-398, we need the idempotency keys before any retry is safe.',
+  'How far is PAY-398?',
+  'Keys are in review, should merge this week.',
+  'Reminder that finance wants a report of every retried payout.',
+  '**Open:** does the retry report need the partner reference or just our id?',
+  'Partner reference, they reconcile on it.',
+  'PAY-398 merged, unblocked.',
+  '**Done:** retry client wired, unit tests green, 42 of 42.',
+  'PR is up, #209. Two reviewers please.',
+  'Looking now.',
+  'Left two comments on the backoff math, otherwise good.',
+  'Fixed, re-requesting.',
+  'Still wondering about the webhook budget question above, nobody answered.',
+  'Approved.',
+  'Approved too.',
+  '**Done:** PR #209 merged to main.',
+  'Flag is payout-retry, on in staging only for now.',
+  'Staging run looks clean, 0 double payouts in 300 retries.',
+  'When do we roll prod?',
+  'After PAY-431 lands, they touch the same file and I want one rollout, not two.',
+  'What is PAY-431 again?',
+  'Webhook retries, Arjun has it, PR open.',
+  '**Open:** should prod start at 10% or 1%?',
+  'Finance is fine with 10% if the report is in place.',
+  'Report is in place, shipped with #209.',
+  '**Decided:** start production at 10%. Not taken: 1%.',
+  'Can we get a runbook entry before the rollout?',
+  'Yes, drafting it in the Payouts space.',
+  'Runbook page is up, linked from the epic.',
+  '**Done:** runbook written and reviewed.',
+  'One more: does support know about the new report?',
+  '**Next:** roll the flag to 10% in production once PAY-431 is merged, Mei owns it.',
+];
+
+export const SAMPLE_SUMMARY = 'Retry failed payouts automatically';
+
+// Forty comments, authors rotating, six hours apart for the first ten and two hours apart after that.
+export function sampleComments() {
+  let at = Date.parse('2026-11-04T09:00:00.000Z');
+  return THREAD.map((text, i) => {
+    if (i > 0) at += (i <= 10 ? 6 : 2) * 60 * 60 * 1000;
+    return { author: people[i % people.length], text, at: new Date(at).toISOString() };
+  });
+}
+
+// A comment body in Atlassian Document Format, with a leading **Label:** kept bold so the panel reads it.
+export function commentBody(text) {
+  const m = /^\*\*([^*]+)\*\*\s*(.*)$/s.exec(text);
+  const content = m
+    ? [{ type: 'text', text: m[1], marks: [{ type: 'strong' }] }, { type: 'text', text: ` ${m[2]}` }]
+    : [{ type: 'text', text }];
+  return { version: 1, type: 'doc', content: [{ type: 'paragraph', content }] };
+}
+
+export const SAMPLE_DESCRIPTION = {
+  version: 1, type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A sample issue created by Petal for Jira. Its forty comments are a realistic thread: a few carry states, most do not. Open the Discussion as states panel.' }] }],
+};

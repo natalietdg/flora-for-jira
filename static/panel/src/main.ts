@@ -21,6 +21,7 @@ const view = { getContext: async (): Promise<unknown> => (bridge ??= (await impo
 
 const panel = document.getElementById('panel') as HTMLElement;
 let issueKey = '';
+let projectKey = '';
 let discussion: Discussion | null = null;
 let timeline = false;
 
@@ -54,8 +55,9 @@ async function load(): Promise<void> {
   const theme = params.get('theme');
   if (theme) document.documentElement.dataset.theme = theme; // a preview picks light or dark regardless of the Mac's setting
   if (params.has('demo')) { issueKey = 'PAY-412'; discussion = DEMO; render(); return; }
-  const context = (await view.getContext()) as { extension?: { issue?: { key?: string } } };
+  const context = (await view.getContext()) as { extension?: { issue?: { key?: string }; project?: { key?: string } } };
   issueKey = context.extension?.issue?.key ?? '';
+  projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
   if (!issueKey) { panel.replaceChildren(el('p', 'error', 'No issue in context.')); return; }
   discussion = (await invoke('discussion', { issueKey })) as Discussion;
   render();
@@ -148,6 +150,15 @@ function render(): void {
     }
   } else if (states.total === 0) {
     body.push(el('p', 'empty', 'No comments yet. The first comment starts the thread view.'));
+    const seed = el('button', 'toggle', 'Create a sample issue in this project');
+    seed.type = 'button';
+    seed.addEventListener('click', async () => {
+      seed.disabled = true;
+      seed.textContent = 'Creating the sample issue and its forty comments…';
+      const result = (await invoke('seedSample', { projectKey })) as { key?: string; error?: string };
+      seed.textContent = result.error ? result.error : `Created ${result.key}. Open it and look at this panel.`;
+    });
+    body.push(seed);
   } else if (states.total === states.unmarked) {
     body.push(el('p', 'empty', 'Hover a comment and choose Mark as… to give it a state.'));
     body.push(...discussion.comments.map((c) => row({ ...c, state: null, text: c.markdown, taggedBy: null }, states)));

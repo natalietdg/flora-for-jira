@@ -4,6 +4,7 @@ import Resolver from '@forge/resolver';
 import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph } from './adf.js';
 import { statesOf } from './states.js';
+import { commentBody, sampleComments, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY } from './sample.js';
 
 const resolver = new Resolver();
 
@@ -75,6 +76,27 @@ resolver.define('settle', async ({ payload }) => {
   else delete overlay.settles[decidedId];
   await storage.set(overlayKey(issueKey), overlay);
   return { overlay };
+});
+
+// One click from the panel's empty state: a sample issue with its forty-comment thread, in the current project.
+resolver.define('seedSample', async ({ payload }) => {
+  const { projectKey } = payload;
+  const created = await api.asUser().requestJira(route`/rest/api/3/issue`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { project: { key: projectKey }, summary: SAMPLE_SUMMARY, description: SAMPLE_DESCRIPTION, issuetype: { name: 'Task' } } }),
+  });
+  if (!created.ok) return { error: `Jira ${created.status} creating the sample issue` };
+  const { key } = await created.json();
+  for (const comment of sampleComments()) {
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}/comment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: commentBody(comment.text) }),
+    });
+    if (!res.ok) return { error: `Jira ${res.status} adding a comment to ${key}`, key };
+  }
+  return { key };
 });
 
 export const handler = resolver.getDefinitions();
