@@ -90,9 +90,19 @@ function row(item: Stated, states: States): HTMLElement {
   const sentence = el('p', 'sentence', firstLine(item.text));
   if (item.state === 'open' || item.state === 'blocked') sentence.prepend(el('span', 'kind', item.state === 'open' ? 'Open' : 'Blocked')); // the section holds both; the label says which
   box.append(sentence);
-  if (item.state === 'decided' && item.settles) box.append(el('p', 'answers', `answers ${item.settles.author}: “${firstLine(item.settles.text)}”`));
+  if (item.state === 'decided' && item.settles) {
+    const answers = el('p', 'answers');
+    answers.append(el('span', 'answers-label', `Settles ${item.settles.author}’s question`), el('span', undefined, `“${firstLine(item.settles.text)}”`));
+    box.append(answers);
+  }
   // A Done is what its author reported, until Bitbucket or PostHog evidence backs it; the meta says so.
-  const meta = [item.state === 'done' ? `reported by ${item.author}` : item.author, when(item.created), item.taggedBy ? `tagged by ${item.taggedBy}` : ''].filter(Boolean).join(' · ');
+  const after = item.state === 'next' ? (item.text.match(/\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g) ?? []) : [];
+  const meta = [
+    item.state === 'done' ? `reported by ${item.author}` : item.state === 'next' ? `${item.author} owns it` : item.author,
+    when(item.created),
+    item.taggedBy ? `tagged by ${item.taggedBy}` : '',
+    after.length ? `starts after ${after.join(', ')}` : '',
+  ].filter(Boolean).join(' · ');
   box.append(el('p', 'meta', meta));
 
   const menu = el('div', 'menu');
@@ -110,6 +120,18 @@ function row(item: Stated, states: States): HTMLElement {
       if (discussion) discussion.overlay = result.overlay;
       render();
     }, 'Tag as…'));
+  }
+  if (item.state === 'open' && states.decided.length) {
+    const pick = el('select');
+    pick.append(new Option('Link an answer…', ''));
+    for (const decided of states.decided) pick.append(new Option(firstLine(decided.text), decided.id));
+    pick.addEventListener('change', async () => {
+      if (!pick.value) return;
+      const result = (await invoke('settle', { issueKey, decidedId: pick.value, openId: item.id })) as { overlay: Overlay };
+      if (discussion) discussion.overlay = result.overlay;
+      render();
+    });
+    menu.append(pick);
   }
   if (item.state === 'decided') {
     const pick = el('select');
@@ -145,9 +167,12 @@ function render(): void {
 
   const body: HTMLElement[] = [];
   if (timeline) {
+    const stated = new Map<string, Stated>([...states.open, ...states.blocked, ...states.decided, ...states.done, ...(states.next ? [states.next] : [])].map((item) => [item.id, item]));
     for (const c of discussion.comments) {
+      const item = stated.get(c.id);
       const box = el('article', 'row');
-      box.append(el('p', 'sentence', c.markdown.replace(/\*\*/g, '')), el('p', 'meta', `${c.author} · ${when(c.created)}`));
+      const label = item?.state ? STATE_WORDS[item.state] + (item.taggedBy ? ` · tagged by ${item.taggedBy}` : '') : 'Unmarked';
+      box.append(el('p', 'sentence', item ? firstLine(item.text) : c.markdown.replace(/\*\*/g, '')), el('p', 'meta', `${c.author} · ${when(c.created)} · ${label}`));
       body.push(box);
     }
   } else if (states.total === 0) {

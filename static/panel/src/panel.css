@@ -34,7 +34,8 @@ h2 + .row { border-top: 0; }
 .row-next { padding: 0.6em 1em; border: 2px solid var(--next-ink); border-radius: 14px; font-weight: 500; }
 .sentence { margin: 0; overflow-wrap: anywhere; }
 .kind { display: inline-block; margin-right: 0.6em; font: 600 10px/1.6 var(--ui-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--watch-ink); vertical-align: 0.15em; }
-.answers { margin: 0.15em 0 0; color: var(--muted); font-size: 0.9em; font-style: italic; }
+.answers { display: flex; flex-direction: column; gap: 2px; margin: 0.5em 0 0.2em; padding: 0.45em 0.8em; border-left: 3px solid var(--next-ink); background: var(--next-wash); border-radius: 0 10px 10px 0; font-size: 0.92em; font-style: italic; }
+.answers-label { font: 600 10px/1.6 var(--ui-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--next-ink); font-style: normal; }
 .meta { margin: 0.2em 0 0; color: var(--muted); font: 12px/1.45 var(--ui-font); }
 
 /* Controls appear only when the row is hovered or focused, so the page reads clean. */
