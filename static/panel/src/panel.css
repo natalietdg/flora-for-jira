@@ -33,6 +33,7 @@ h2 + .row { border-top: 0; }
 .row-open, .row-blocked { padding-left: 0.8em; border-left: 2px solid var(--watch-ink); border-top: 0; margin-top: 0.4em; background: var(--watch-wash); border-radius: 0 10px 10px 0; padding-right: 0.8em; }
 .row-next { padding: 0.6em 1em; border: 2px solid var(--next-ink); border-radius: 14px; font-weight: 500; }
 .sentence { margin: 0; overflow-wrap: anywhere; }
+.kind { display: inline-block; margin-right: 0.6em; font: 600 10px/1.6 var(--ui-font); letter-spacing: 0.08em; text-transform: uppercase; color: var(--watch-ink); vertical-align: 0.15em; }
 .answers { margin: 0.15em 0 0; color: var(--muted); font-size: 0.9em; font-style: italic; }
 .meta { margin: 0.2em 0 0; color: var(--muted); font: 12px/1.45 var(--ui-font); }
 

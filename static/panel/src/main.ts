@@ -42,7 +42,7 @@ const DEMO: Discussion = {
     { id: 'c1', author: 'Mei', authorId: 'mei', created: '2026-11-04T09:00:00.000Z', markdown: 'Proposing we cap at 5 retries with backoff, thoughts?' },
     { id: 'c2', author: 'Arjun', authorId: 'arjun', created: '2026-11-04T09:20:00.000Z', markdown: '5 feels high given the partner rate limit, what about 3?' },
     { id: 'c3', author: 'Dana', authorId: 'dana', created: '2026-11-04T09:40:00.000Z', markdown: '**Open:** do webhook retries share this budget?' },
-    { id: 'c4', author: 'Mei', authorId: 'mei', created: '2026-11-04T10:05:00.000Z', markdown: '**Decided:** max 3 retries, exponential backoff. Not taken: 5.' },
+    { id: 'c4', author: 'Mei', authorId: 'mei', created: '2026-11-04T10:05:00.000Z', markdown: '**Decided:** max 3 retries with exponential backoff, and webhook retries share that budget. Not taken: 5 retries, a separate webhook budget.' },
     { id: 'c5', author: 'Sam', authorId: 'sam', created: '2026-11-05T08:00:00.000Z', markdown: '**Blocked:** on PAY-398, we need the idempotency keys first.' },
     { id: 'c6', author: 'Sam', authorId: 'sam', created: '2026-11-10T11:00:00.000Z', markdown: 'When do we roll prod?' },
     { id: 'c7', author: 'Mei', authorId: 'mei', created: '2026-11-10T11:30:00.000Z', markdown: '**Done:** PR #209 merged, flag payout-retry on in staging.' },
@@ -67,9 +67,9 @@ async function load(): Promise<void> {
 function headline(states: States): string {
   const needs = states.open.length + states.blocked.length;
   const who = states.next?.author;
-  const count = ['', 'One thing needs', 'Two things need', 'Three things need'][needs] ?? `${needs} things need`;
-  if (needs && who) return `${count} an answer, and the next step is ${who}’s.`;
-  if (needs) return `${count} an answer.`;
+  const count = ['', 'One thing is', 'Two things are', 'Three things are'][needs] ?? `${needs} things are`;
+  if (needs && who) return `${count} still unresolved, and the next step is ${who}’s.`;
+  if (needs) return `${count} still unresolved.`;
   if (states.next && who) return `Nothing is open. The next step is ${who}’s.`;
   if (states.decided.length) return 'Nothing is open and nothing is next.';
   return `${states.total} comments, none marked yet.`;
@@ -88,9 +88,11 @@ function row(item: Stated, states: States): HTMLElement {
   const box = el('article', `row row-${item.state ?? 'none'}`);
   box.tabIndex = 0;
   const sentence = el('p', 'sentence', firstLine(item.text));
+  if (item.state === 'open' || item.state === 'blocked') sentence.prepend(el('span', 'kind', item.state === 'open' ? 'Open' : 'Blocked')); // the section holds both; the label says which
   box.append(sentence);
   if (item.state === 'decided' && item.settles) box.append(el('p', 'answers', `answers ${item.settles.author}: “${firstLine(item.settles.text)}”`));
-  const meta = [item.author, when(item.created), item.taggedBy ? `tagged by ${item.taggedBy}` : ''].filter(Boolean).join(' · ');
+  // A Done is what its author reported, until Bitbucket or PostHog evidence backs it; the meta says so.
+  const meta = [item.state === 'done' ? `reported by ${item.author}` : item.author, when(item.created), item.taggedBy ? `tagged by ${item.taggedBy}` : ''].filter(Boolean).join(' · ');
   box.append(el('p', 'meta', meta));
 
   const menu = el('div', 'menu');
@@ -163,7 +165,7 @@ function render(): void {
     body.push(el('p', 'empty', 'Hover a comment and choose Mark as… to give it a state.'));
     body.push(...discussion.comments.map((c) => row({ ...c, state: null, text: c.markdown, taggedBy: null }, states)));
   } else {
-    body.push(...section('Needs an answer', [...states.open, ...states.blocked], states, 'needs'));
+    body.push(...section('Still unresolved', [...states.open, ...states.blocked], states, 'needs'));
     if (states.next) body.push(el('h2', undefined, 'Next'), row(states.next, states));
     body.push(...section('Decided', states.decided, states), ...section('Done', states.done, states));
     if (states.unmarked) body.push(el('p', 'empty', `${states.unmarked} unmarked comment${states.unmarked === 1 ? '' : 's'} when read in order.`));
