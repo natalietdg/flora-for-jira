@@ -44,6 +44,27 @@ Not found on any listing: a question linked to the decision that answers it (Con
 
 What this changes in the claim: comment labels, approvals bound to versions and section-level sign-off are table stakes and are not pitched as new. The pitch for Petal is the chain: existing Jira comments, an explicit question-to-decision link, the unresolved work and its dependencies, and that context arriving by itself in the next place work happens (Rovo now, a coding session through `rovo:mcp`). The pitch for policies is the sentence-level loop: propose an exact change, review it while the current policy stays authoritative, then trace a live sentence to its approved change. Phase 5 (MCP) moves up in weight accordingly: it is the half of the chain nothing listed does.
 
+## The reframe (fifth pasted review, 2026-11-12)
+
+The thing to build is a view of a change and its downstream consequences, each with why it matters, what needs changing, who owns it, and whether it has been updated. The diff and the approval receipt become supporting evidence inside that view; a list of links would still leave the person reconstructing the context. The competitive question becomes: how completely do Converse, AppFox and Paperlatch surface the affected work and its readiness next to the proposed change? The comparison so far looked only at their approval mechanics; that check is still open.
+
+The #250 rule holds here too: an affected item appears only with evidence of the relation, never from wording or timing.
+
+*Table. What counts as evidence of an affected item, per entry.*
+
+| Entry | Affected item | Evidence that puts it in the view | Owner and readiness from |
+| --- | --- | --- | --- |
+| Petal for Jira | dependent ticket | a Jira issue link, or the key named in a stated comment | assignee, status |
+| Petal for Jira | PR or file | Jira dev-status (Bitbucket/GitHub) on the issue | PR state, reviewer |
+| Petal for Jira | flag rollout | PostHog flag named in a Done or Next comment, matched by exact flag key | flag state, rollout percentage |
+| Petal for Jira | runbook | a Confluence page linked from the issue (remote link) | page version date vs decision date |
+| Policies | handbook sections, procedures | Confluence pages that link to the policy page or quote its sentence (CQL) | page owner, last edited vs merge date |
+| Policies | implementation tasks | Jira issues linked to the proposal page | assignee, status |
+| Policies | acknowledgements | a per-person record the app writes when someone opens the merged version | the record itself |
+| Policies | expense-form limits, validation rules | outside Atlassian: shown only if a linked issue or page names them | not available; said so on screen |
+
+Built today in the panel: the Affected work card reads the issue's own links from Jira (link type as the reason), plus the issues the stated comments name, each with status and owner. PRs, flags and runbook pages are the next evidence sources, in that order.
+
 ## Left out on purpose
 
 - AI-guessed states (decision #250): a wrong Decided is worse than none.

@@ -102,6 +102,8 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--
 .rel .label { margin-bottom: 4px; }
 .rel-key { margin: 0 0 4px; }
 .rel-text { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
+.rel-owner { margin: 0; font-size: 12px; color: var(--fg); }
+.rel-owner:empty { display: none; }
 
 .ordered .section-head { margin-top: 0; }
 .ordered-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 16px; padding: 14px 0; border-top: 1px solid var(--line); }

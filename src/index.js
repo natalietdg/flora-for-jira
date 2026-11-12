@@ -85,16 +85,35 @@ resolver.define('settle', async ({ payload }) => {
   return { overlay };
 });
 
-// Related, brought here: summary and status of the issues a discussion names, so nobody opens them to find out.
+// Affected work: the issues this one is linked to in Jira, plus the ones its comments name, each with status and owner.
+// Link types come from Jira; nothing is inferred from timing or wording.
+const issueFields = 'summary,status,assignee';
+const brief = (issue) => ({ key: issue.key, summary: issue.fields?.summary ?? '', status: issue.fields?.status?.name ?? '', owner: issue.fields?.assignee?.displayName ?? null });
+
 resolver.define('related', async ({ payload }) => {
-  const keys = (payload.keys ?? []).slice(0, 10);
-  const found = await Promise.all(keys.map(async (key) => {
-    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=summary,status`);
-    if (!res.ok) return null;
-    const { fields = {} } = await res.json();
-    return { key, summary: fields.summary ?? '', status: fields.status?.name ?? '' };
+  const { issueKey, keys = [] } = payload;
+  const found = new Map();
+  const self = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=issuelinks`);
+  if (self.ok) {
+    const { fields = {} } = await self.json();
+    for (const link of fields.issuelinks ?? []) {
+      const other = link.outwardIssue ?? link.inwardIssue;
+      const relation = link.outwardIssue ? link.type?.outward : link.type?.inward;
+      if (other) found.set(other.key, { ...brief(other), owner: null, link: relation ?? link.type?.name ?? 'linked' });
+    }
+  }
+  const missing = [...new Set(keys)].filter((k) => !found.has(k)).slice(0, 10);
+  const named = await Promise.all(missing.map(async (key) => {
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=${issueFields}`);
+    return res.ok ? brief({ key, fields: (await res.json()).fields }) : null;
   }));
-  return found.filter(Boolean);
+  for (const issue of named) if (issue) found.set(issue.key, { ...issue, link: null });
+  // Linked issues come back without assignee on the link itself; one more read fills the owner in.
+  await Promise.all([...found.values()].filter((i) => i.link && i.owner === null).map(async (issue) => {
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issue.key}?fields=assignee`);
+    if (res.ok) issue.owner = (await res.json()).fields?.assignee?.displayName ?? null;
+  }));
+  return [...found.values()];
 });
 
 // One click from the panel's empty state: a sample issue with its forty-comment thread, in the current project.

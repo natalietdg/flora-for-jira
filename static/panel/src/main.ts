@@ -11,7 +11,7 @@ interface Stated extends Comment { state: State | null; text: string; taggedBy: 
 interface Overlay { tags: Record<string, { label: State; by: string; at: string }>; settles: Record<string, string> }
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string }
 interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; unmarked: number; total: number }
-interface Related { key: string; summary: string; status: string }
+interface Related { key: string; summary: string; status: string; owner: string | null; link: string | null }
 
 // The bridge only works inside Jira's iframe, so it loads lazily; a preview or the seeded demo never touches it.
 type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> } };
@@ -62,8 +62,9 @@ const DEMO: Discussion = {
   ],
 };
 const DEMO_RELATED: Related[] = [
-  { key: 'PAY-431', summary: 'Webhook retries', status: 'In review' },
-  { key: 'PAY-398', summary: 'Idempotency keys for payouts', status: 'Done' },
+  { key: 'PAY-431', summary: 'Webhook retries', status: 'In review', owner: 'Arjun', link: 'is blocked by' },
+  { key: 'PAY-398', summary: 'Idempotency keys for payouts', status: 'Done', owner: 'Sam', link: null },
+  { key: 'PAY-440', summary: 'Runbook: payout retries', status: 'To do', owner: null, link: 'relates to' },
 ];
 
 async function load(): Promise<void> {
@@ -85,8 +86,7 @@ async function reload(): Promise<void> {
   render();
   if (discussion === DEMO) return;
   const keys = mentionedKeys(statesOf(discussion.comments, discussion.overlay) as States).map((m) => m.key);
-  if (!keys.length) return;
-  const found = (await invoke('related', { keys })) as Related[];
+  const found = (await invoke('related', { issueKey, keys })) as Related[];
   related = new Map(found.map((r) => [r.key, r]));
   render();
 }
@@ -277,17 +277,24 @@ function mentionedKeys(states: States): { key: string; by: Stated }[] {
   return [...seen].map(([key, by]) => ({ key, by }));
 }
 
+// Affected work: every issue Jira links to this one and every issue the stated comments name, with why it matters,
+// who owns it, and where it stands. A judge or a teammate acts from here instead of opening each one.
 function relatedCard(mentions: { key: string; by: Stated }[]): HTMLElement {
   const card = el('aside', 'side');
-  card.append(el('h3', 'side-title', 'Related, brought here'));
-  for (const { key, by } of mentions) {
+  card.append(el('h3', 'side-title', 'Affected work'), el('p', 'small side-sub', 'Linked in Jira or named in this discussion'));
+  const byKey = new Map(mentions.map((m) => [m.key, m.by]));
+  const keys = [...new Set([...related.keys(), ...byKey.keys()])];
+  for (const key of keys) {
+    const issue = related.get(key);
+    const by = byKey.get(key);
     const block = el('div', 'rel');
-    block.append(label(ROLE[by.state ?? 'open']));
+    block.append(label(by ? ROLE[by.state ?? 'open'] : `${issue?.link ?? 'linked'} · from Jira`));
     const head = el('p', 'rel-key');
     head.append(el('b', 'key', key));
-    const issue = related.get(key);
-    if (issue) head.append(el('span', 'small', ` · ${issue.status} · ${issue.summary}`));
-    block.append(head, el('p', 'rel-text', `${by.author} ${by.state === 'next' ? 'says the next step follows this issue' : by.state === 'blocked' ? 'reports this issue as the blocker' : 'names it'}.`), el('p', 'small', byline(by)));
+    if (issue) head.append(el('span', 'small', ` · ${issue.status}${issue.summary ? ` · ${issue.summary}` : ''}`));
+    block.append(head);
+    if (by) block.append(el('p', 'rel-text', `${by.author} ${by.state === 'next' ? 'says the next step follows this issue' : by.state === 'blocked' ? 'reports this issue as the blocker' : 'names it'}. ${byline(by)}`));
+    if (issue) block.append(el('p', 'rel-owner', issue.owner ? `Owner ${issue.owner}` : 'No owner yet'));
     card.append(block);
   }
   return card;
@@ -368,7 +375,7 @@ function render(): void {
     const side = el('div', 'sidebar');
     if (states.done.length || states.next) side.append(deliveryCard(states));
     const mentions = mentionedKeys(states);
-    if (mentions.length) side.append(relatedCard(mentions));
+    if (mentions.length || related.size) side.append(relatedCard(mentions));
     grid.append(main, side);
     parts.push(grid);
   }
