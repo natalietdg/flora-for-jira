@@ -15,7 +15,7 @@ Codegeist 2026, Software Teams. Deadline 22 December 2026, 12:00 Pacific. Every 
 
 ## Phases (reordered 2026-11-12 after an external review she pasted)
 
-The pitch centres on **Settles**: Jira already summarises comments with AI, so the distinction is the explicit link between an unresolved question and the decision that answers it, and the Mark as / Tag as line between what an author declared and what a reader interpreted, visible everywhere.
+The pitch centres on **Settles**. Jira's AI summaries reduce the effort of reorienting; the distinction here is carrying explicit, attributable decisions into the next context automatically, with their relationships intact: a decision to its question, an action to its dependency, an approval to the wording it covered. Design rule for every screen: the context needed for the next action is already there when someone arrives. Supporting evidence can expand; essential context is visible. Thesis: the product pays the switching tax so the person does not. The demo shows one saved reconstruction: arrive at a ticket, understand the decision and the dependency, take the next action, without retracing the conversation.
 
 1. **Thread as states** (done in v0.1): resolver, `statesOf`, the panel as a page, Mark as / Tag as / Settles, read in order.
 2. **Deployed Rovo agent**: `get-issue-states` live on the dev site, answers link back to the comments. Needs `forge register` and deploy.

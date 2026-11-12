@@ -23,6 +23,13 @@ async function readComments(issueKey) {
   }));
 }
 
+async function readSummary(issueKey) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,project`);
+  if (!res.ok) return { summary: issueKey, project: '' };
+  const { fields = {} } = await res.json();
+  return { summary: fields.summary ?? issueKey, project: fields.project?.name ?? '' };
+}
+
 async function readOverlay(issueKey) {
   return (await storage.get(overlayKey(issueKey))) ?? { tags: {}, settles: {} };
 }
@@ -36,8 +43,8 @@ async function currentUser() {
 // Everything the panel needs in one call: comments as markdown, the overlay, and who is looking.
 resolver.define('discussion', async ({ payload }) => {
   const { issueKey } = payload;
-  const [comments, overlay, me] = await Promise.all([readComments(issueKey), readOverlay(issueKey), currentUser()]);
-  return { comments, overlay, me };
+  const [comments, overlay, me, issue] = await Promise.all([readComments(issueKey), readOverlay(issueKey), currentUser(), readSummary(issueKey)]);
+  return { comments, overlay, me, summary: issue.summary, project: issue.project };
 });
 
 // Mark as…: writes the bold label into the caller's own comment, so the state lives in Jira and survives uninstall.
