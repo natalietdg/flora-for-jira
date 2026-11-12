@@ -1,15 +1,9 @@
-// The issue panel: the comment thread read as states, Petal style. Open first, then Blocked, Decided, Done, one Next.
-// Nothing is hidden, only reordered: Timeline shows the raw thread again.
+// The issue panel: the comment thread read as a page, Petal style. One sentence says what matters, then
+// Needs an answer, Next, Decided, Done. A row is a sentence with who and when; its controls show on hover.
 import '@fontsource-variable/newsreader/opsz.css';
 import '@fontsource-variable/fraunces/opsz.css';
 import './panel.css';
 import { STATE_WORDS, statesOf, stripLine } from '../../../src/states.js';
-
-// The bridge only works inside Jira's iframe, so it loads lazily; a preview or the seeded demo never touches it.
-type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> } };
-let bridge: Bridge | null = null;
-const invoke = async (key: string, payload?: Record<string, unknown>): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).invoke(key, payload);
-const view = { getContext: async (): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.getContext() };
 import { wordCount } from './petal/headline';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next';
@@ -18,6 +12,12 @@ interface Stated extends Comment { state: State | null; text: string; taggedBy: 
 interface Overlay { tags: Record<string, { label: State; by: string; at: string }>; settles: Record<string, string> }
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string } }
 interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: Stated | null; unmarked: number; total: number }
+
+// The bridge only works inside Jira's iframe, so it loads lazily; a preview or the seeded demo never touches it.
+type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> } };
+let bridge: Bridge | null = null;
+const invoke = async (key: string, payload?: Record<string, unknown>): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).invoke(key, payload);
+const view = { getContext: async (): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.getContext() };
 
 const panel = document.getElementById('panel') as HTMLElement;
 let issueKey = '';
@@ -31,6 +31,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return node;
 };
 const when = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const firstLine = (text: string): string => { const line = text.split('\n')[0] ?? ''; return line.charAt(0).toUpperCase() + line.slice(1); };
 
 // Outside Jira (a preview, the seeded demo, a judge's first look) the panel shows a sample thread instead of failing.
 const DEMO: Discussion = {
@@ -60,94 +61,103 @@ async function load(): Promise<void> {
   render();
 }
 
-function selectState(current: State | null, onPick: (state: State | '') => void, prefix: string): HTMLSelectElement {
+// The one sentence the page opens with: what needs someone, then what happens next.
+function headline(states: States): string {
+  const needs = states.open.length + states.blocked.length;
+  const who = states.next?.author;
+  const count = ['', 'One thing needs', 'Two things need', 'Three things need'][needs] ?? `${needs} things need`;
+  if (needs && who) return `${count} an answer, and the next step is ${who}’s.`;
+  if (needs) return `${count} an answer.`;
+  if (states.next && who) return `Nothing is open. The next step is ${who}’s.`;
+  if (states.decided.length) return 'Nothing is open and nothing is next.';
+  return `${states.total} comments, none marked yet.`;
+}
+
+function stateSelect(current: State | null, onPick: (state: State | '') => void, empty: string): HTMLSelectElement {
   const select = el('select');
-  select.append(new Option(`${prefix}…`, ''));
+  select.append(new Option(empty, ''));
   for (const state of ['open', 'blocked', 'decided', 'done', 'next'] as State[]) select.append(new Option(STATE_WORDS[state], state, false, current === state));
   select.addEventListener('change', () => onPick(select.value as State | ''));
   return select;
 }
 
+// A row is one sentence, then who and when in small type. Its controls live in a menu that opens on hover or focus.
 function row(item: Stated, states: States): HTMLElement {
-  const box = el('div', `row row-${item.state ?? 'none'}`);
-  box.append(el('span', 'pill', item.state ? STATE_WORDS[item.state] : ''), el('span', 'text', item.text.split('\n')[0] ?? ''));
+  const box = el('article', `row row-${item.state ?? 'none'}`);
+  box.tabIndex = 0;
+  const sentence = el('p', 'sentence', firstLine(item.text));
+  box.append(sentence);
+  if (item.state === 'decided' && item.settles) box.append(el('p', 'answers', `answers ${item.settles.author}: “${firstLine(item.settles.text)}”`));
   const meta = [item.author, when(item.created), item.taggedBy ? `tagged by ${item.taggedBy}` : ''].filter(Boolean).join(' · ');
   box.append(el('p', 'meta', meta));
-  if (item.state === 'decided' && item.settles) box.append(el('p', 'settles', `settles: ${item.settles.text.split('\n')[0]} · ${item.settles.author}`));
-  const actions = el('div', 'actions');
+
+  const menu = el('div', 'menu');
   const mine = item.authorId === discussion?.me.accountId;
   if (mine) {
-    actions.append(el('span', 'label', 'Mark as'), selectState(item.state, async (state) => {
+    menu.append(stateSelect(item.state, async (state) => {
       if (!state) return;
       const result = (await invoke('markOwn', { issueKey, commentId: item.id, label: STATE_WORDS[state] })) as { error?: string };
-      if (result?.error) { actions.append(el('span', 'error', result.error)); return; }
+      if (result?.error) { menu.append(el('span', 'error', result.error)); return; }
       await load();
-    }, 'Mark as'));
+    }, 'Mark as…'));
   } else {
-    actions.append(el('span', 'label', 'Tag as'), selectState(item.taggedBy ? item.state : null, async (state) => {
+    menu.append(stateSelect(item.taggedBy ? item.state : null, async (state) => {
       const result = (await invoke('tag', { issueKey, commentId: item.id, label: state || null })) as { overlay: Overlay };
       if (discussion) discussion.overlay = result.overlay;
       render();
-    }, 'Tag as'));
+    }, 'Tag as…'));
   }
   if (item.state === 'decided') {
     const pick = el('select');
-    pick.append(new Option('Settles which open question?', ''));
-    for (const open of [...states.open, ...(item.settles ? [item.settles] : [])]) pick.append(new Option(open.text.split('\n')[0] ?? '', open.id, false, item.settles?.id === open.id));
+    pick.append(new Option('Answers which question?', ''));
+    for (const open of [...states.open, ...(item.settles ? [item.settles] : [])]) pick.append(new Option(firstLine(open.text), open.id, false, item.settles?.id === open.id));
     pick.addEventListener('change', async () => {
       const result = (await invoke('settle', { issueKey, decidedId: item.id, openId: pick.value || null })) as { overlay: Overlay };
       if (discussion) discussion.overlay = result.overlay;
       render();
     });
-    actions.append(pick);
+    menu.append(pick);
   }
-  box.append(actions);
+  box.append(menu);
   return box;
 }
 
-function section(title: string, items: Stated[], states: States): HTMLElement[] {
+function section(title: string, items: Stated[], states: States, tint?: string): HTMLElement[] {
   if (!items.length) return [];
-  const head = el('h2', undefined, title);
-  head.append(el('span', 'count', String(items.length)));
-  return [head, ...items.map((item) => row(item, states))];
+  return [el('h2', tint, title), ...items.map((item) => row(item, states))];
 }
 
 function render(): void {
   if (!discussion) return;
   const states = statesOf(discussion.comments, discussion.overlay) as States;
-  const strip = el('div', 'strip');
-  strip.append(el('span', undefined, stripLine(states)));
   const words = discussion.comments.reduce((sum, c) => sum + wordCount(c.markdown), 0);
-  strip.append(el('span', 'n', `· ${states.total} comments · ${words.toLocaleString()} words`));
-  const toggle = el('button', 'timeline', timeline ? 'States' : 'Timeline');
+
+  const kicker = el('p', 'kicker');
+  kicker.append(el('span', undefined, `${stripLine(states).replace(/ · Next: .*$/, '')} · ${states.total} comments · ${words.toLocaleString()} words`));
+  const toggle = el('button', 'toggle', timeline ? 'Read as states' : 'Read in order');
   toggle.type = 'button';
   toggle.addEventListener('click', () => { timeline = !timeline; render(); });
-  strip.append(toggle);
+  kicker.append(toggle);
 
   const body: HTMLElement[] = [];
   if (timeline) {
-    const list = el('ul', 'timeline-list');
     for (const c of discussion.comments) {
-      const li = el('li');
-      li.append(el('span', 'who', `${c.author} · ${when(c.created)}`), el('br'), document.createTextNode(c.markdown.replace(/\*\*/g, '')));
-      list.append(li);
+      const box = el('article', 'row');
+      box.append(el('p', 'sentence', c.markdown.replace(/\*\*/g, '')), el('p', 'meta', `${c.author} · ${when(c.created)}`));
+      body.push(box);
     }
-    body.push(list);
   } else if (states.total === 0) {
     body.push(el('p', 'empty', 'No comments yet. The first comment starts the thread view.'));
   } else if (states.total === states.unmarked) {
-    body.push(el('p', 'empty', `${states.total} comments, none marked yet. Open a comment's menu below and choose Mark as… to start.`));
+    body.push(el('p', 'empty', 'Hover a comment and choose Mark as… to give it a state.'));
     body.push(...discussion.comments.map((c) => row({ ...c, state: null, text: c.markdown, taggedBy: null }, states)));
   } else {
-    body.push(...section('Open', states.open, states), ...section('Blocked', states.blocked, states), ...section('Decided', states.decided, states), ...section('Done', states.done, states));
-    if (states.next) {
-      const next = el('p', 'next-line');
-      next.append(el('span', 'pill', 'Next'), document.createTextNode(`${next ? states.next.text.split('\n')[0] : ''} · ${states.next.author}`));
-      body.push(next);
-    }
-    if (states.unmarked) body.push(el('p', 'empty', `${states.unmarked} unmarked comment${states.unmarked === 1 ? '' : 's'} in the Timeline.`));
+    body.push(...section('Needs an answer', [...states.open, ...states.blocked], states, 'needs'));
+    if (states.next) body.push(el('h2', undefined, 'Next'), row(states.next, states));
+    body.push(...section('Decided', states.decided, states), ...section('Done', states.done, states));
+    if (states.unmarked) body.push(el('p', 'empty', `${states.unmarked} unmarked comment${states.unmarked === 1 ? '' : 's'} when read in order.`));
   }
-  panel.replaceChildren(strip, ...body);
+  panel.replaceChildren(kicker, el('h1', 'headline', timeline ? 'The thread, in order.' : headline(states)), ...body);
 }
 
 load().catch((error: Error) => panel.replaceChildren(el('p', 'error', `Couldn’t read this issue’s comments. ${error.message} · reload the page to retry`)));
