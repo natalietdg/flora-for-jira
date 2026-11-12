@@ -1,7 +1,6 @@
 // The issue panel as working context: the next move on top with what must happen before it, then what to carry forward,
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
-import '@fontsource-variable/newsreader/opsz.css';
 import './panel.css';
 import { STATE_WORDS, statesOf } from '../../../src/states.js';
 
@@ -11,7 +10,7 @@ interface Stated extends Comment { state: State | null; text: string; taggedBy: 
 interface Overlay { tags: Record<string, { label: State; by: string; at: string }>; settles: Record<string, string> }
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string }
 interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; unmarked: number; total: number }
-interface Related { key: string; summary: string; status: string; owner: string | null; link: string | null }
+interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; link: string | null }
 
 // The bridge only works inside Jira's iframe, so it loads lazily; a preview or the seeded demo never touches it.
 type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> } };
@@ -62,9 +61,9 @@ const DEMO: Discussion = {
   ],
 };
 const DEMO_RELATED: Related[] = [
-  { key: 'PAY-431', summary: 'Webhook retries', status: 'In review', owner: 'Arjun', link: 'is blocked by' },
-  { key: 'PAY-398', summary: 'Idempotency keys for payouts', status: 'Done', owner: 'Sam', link: null },
-  { key: 'PAY-440', summary: 'Runbook: payout retries', status: 'To do', owner: null, link: 'relates to' },
+  { key: 'PAY-431', summary: 'Webhook retries', status: 'In review', category: 'indeterminate', owner: 'Arjun', link: 'is blocked by' },
+  { key: 'PAY-398', summary: 'Idempotency keys for payouts', status: 'Done', category: 'done', owner: 'Sam', link: null },
+  { key: 'PAY-440', summary: 'Runbook: payout retries', status: 'To do', category: 'new', owner: null, link: 'relates to' },
 ];
 
 async function load(): Promise<void> {
@@ -178,16 +177,17 @@ function hero(next: Stated, states: States): HTMLElement {
   return card;
 }
 
-function cardHead(kind: string, item: Comment, className: string): HTMLElement {
+const lozenge = (text: string, kind: string): HTMLElement => el('span', `lozenge lz-${kind}`, text);
+function cardHead(kind: string, item: Comment, state: State): HTMLElement {
   const head = el('div', 'card-head');
-  head.append(el('span', `kind ${className}`, kind), el('span', 'date', byline(item)));
+  head.append(lozenge(kind, state), el('span', 'date', byline(item)));
   return head;
 }
 
 // Carry this forward: the decision as its title, the question it settles, what was ruled out, and the original wording.
 function decidedCard(item: Stated & { settles: Stated | null }, states: States): HTMLElement {
   const card = el('article', 'card card-decided');
-  card.append(cardHead('✓ Decided', item, 'kind-decided'));
+  card.append(cardHead('Decided', item, 'decided'));
   card.append(el('h3', 'card-title', firstLine(withoutRuledOut(item.text)).replace(/\.$/, '')));
   if (item.settles) {
     const settles = el('div', 'settles');
@@ -210,7 +210,7 @@ function decidedCard(item: Stated & { settles: Stated | null }, states: States):
 // Still unresolved: an open question with anything that came after it, or a blocker with the issue it names.
 function openCard(item: Stated, states: States): HTMLElement {
   const card = el('article', 'card card-open');
-  card.append(cardHead('○ Open question', item, 'kind-open'));
+  card.append(cardHead('Open question', item, 'open'));
   card.append(el('h3', 'card-title', firstLine(item.text)));
   card.append(el('p', 'small', item.taggedBy ? `Tagged by ${item.taggedBy}` : `${item.author} asked`));
   const next = states.next;
@@ -233,7 +233,7 @@ function openCard(item: Stated, states: States): HTMLElement {
 
 function blockedCard(item: Stated, states: States): HTMLElement {
   const card = el('article', 'card card-blocked');
-  card.append(cardHead('◷ Blocked', item, 'kind-blocked'));
+  card.append(cardHead('Blocked', item, 'blocked'));
   // "Blocked: on PAY-398, we need the keys" reads as "We need the keys", with PAY-398 as the chip below.
   const stripped = firstLine(item.text.replace(/^on\s+[A-Z][A-Z0-9]+-\d+,?\s*/i, ''));
   card.append(el('h3', 'card-title', stripped || firstLine(item.text)));
@@ -291,10 +291,18 @@ function relatedCard(mentions: { key: string; by: Stated }[]): HTMLElement {
     block.append(label(by ? ROLE[by.state ?? 'open'] : `${issue?.link ?? 'linked'} · from Jira`));
     const head = el('p', 'rel-key');
     head.append(el('b', 'key', key));
-    if (issue) head.append(el('span', 'small', ` · ${issue.status}${issue.summary ? ` · ${issue.summary}` : ''}`));
+    if (issue) {
+      head.append(lozenge(issue.status, issue.category ?? 'neutral'));
+      if (issue.summary) head.append(el('span', 'small', issue.summary));
+    }
     block.append(head);
     if (by) block.append(el('p', 'rel-text', `${by.author} ${by.state === 'next' ? 'says the next step follows this issue' : by.state === 'blocked' ? 'reports this issue as the blocker' : 'names it'}. ${byline(by)}`));
-    if (issue) block.append(el('p', 'rel-owner', issue.owner ? `Owner ${issue.owner}` : 'No owner yet'));
+    if (issue) {
+      const owner = el('p', 'rel-owner');
+      if (issue.owner) owner.append(avatar(issue.owner), document.createTextNode(issue.owner));
+      else owner.append(el('span', 'small', 'Unassigned'));
+      block.append(owner);
+    }
     card.append(block);
   }
   return card;
@@ -331,7 +339,9 @@ function orderedList(states: States): HTMLElement {
     const tag = item.state ? [STATE_WORDS[item.state], settled.has(c.id) ? 'settled' : '', item.taggedBy ? `tagged by ${item.taggedBy}` : '', item.state === 'done' ? 'reported' : ''].filter(Boolean).join(' · ') : 'Unmarked';
     const body = el('div');
     const meta = el('p', 'ordered-meta');
-    meta.append(el('b', undefined, c.author), el('span', undefined, tag));
+    meta.append(el('b', undefined, c.author));
+    if (item.state) meta.append(lozenge(STATE_WORDS[item.state], item.state));
+    meta.append(el('span', undefined, item.state ? tag.split(' · ').slice(1).join(' · ') : 'Unmarked'));
     body.append(meta, el('p', 'ordered-text', firstLine(item.text)));
     row.append(el('span', 'ordered-date', when(c.created)), body, actions(item, states));
     wrap.append(row);

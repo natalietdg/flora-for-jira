@@ -88,7 +88,7 @@ resolver.define('settle', async ({ payload }) => {
 // Affected work: the issues this one is linked to in Jira, plus the ones its comments name, each with status and owner.
 // Link types come from Jira; nothing is inferred from timing or wording.
 const issueFields = 'summary,status,assignee';
-const brief = (issue) => ({ key: issue.key, summary: issue.fields?.summary ?? '', status: issue.fields?.status?.name ?? '', owner: issue.fields?.assignee?.displayName ?? null });
+const brief = (issue) => ({ key: issue.key, summary: issue.fields?.summary ?? '', status: issue.fields?.status?.name ?? '', category: issue.fields?.status?.statusCategory?.key ?? null, owner: issue.fields?.assignee?.displayName ?? null });
 
 resolver.define('related', async ({ payload }) => {
   const { issueKey, keys = [] } = payload;
