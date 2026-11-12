@@ -1,5 +1,5 @@
-// The issue panel, as cards: Needs attention and Decided on the left, Next move and Reported complete on the right.
-// At a glance reorders; Read in order shows the original comments with their labels. Nothing is hidden.
+// The issue panel as working context: the next move on top with what must happen before it, then what to carry forward,
+// what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import '@fontsource-variable/newsreader/opsz.css';
 import './panel.css';
@@ -10,7 +10,8 @@ interface Comment { id: string; author: string; authorId: string | null; created
 interface Stated extends Comment { state: State | null; text: string; taggedBy: string | null; settles?: Stated | null }
 interface Overlay { tags: Record<string, { label: State; by: string; at: string }>; settles: Record<string, string> }
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string }
-interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: Stated | null; unmarked: number; total: number }
+interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; unmarked: number; total: number }
+interface Related { key: string; summary: string; status: string }
 
 // The bridge only works inside Jira's iframe, so it loads lazily; a preview or the seeded demo never touches it.
 type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> } };
@@ -22,6 +23,7 @@ const panel = document.getElementById('panel') as HTMLElement;
 let issueKey = '';
 let projectKey = '';
 let discussion: Discussion | null = null;
+let related = new Map<string, Related>();
 let inOrder = false;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -31,9 +33,16 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return node;
 };
 const when = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const byline = (item: Comment): string => `${item.author} · ${when(item.created)}`;
 const firstLine = (text: string): string => { const line = text.split('\n')[0] ?? ''; return line.charAt(0).toUpperCase() + line.slice(1); };
 const initials = (name: string): string => name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase();
 const ISSUE_KEY = /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g;
+const keysIn = (text: string): string[] => [...new Set(text.match(ISSUE_KEY) ?? [])].filter((k) => k !== issueKey);
+// "Not taken: …" is the one convention read from a decision's text: the options it ruled out, as the author wrote them.
+const NOT_TAKEN = /\bnot taken:\s*(.+)$/is;
+const ruledOut = (text: string): string | null => NOT_TAKEN.exec(text)?.[1]?.trim().replace(/\.$/, '') ?? null;
+const withoutRuledOut = (text: string): string => text.replace(NOT_TAKEN, '').trim();
+const AFTER = /[.,]?\s+(after|once|when)\s+.*$/i;
 
 // Outside Jira (a preview, the seeded demo, a judge's first look) the panel shows a sample thread instead of failing.
 const DEMO: Discussion = {
@@ -49,27 +58,36 @@ const DEMO: Discussion = {
     { id: 'c5', author: 'Sam', authorId: 'sam', created: '2026-11-05T08:00:00.000Z', markdown: '**Blocked:** on PAY-398, we need the idempotency keys first.' },
     { id: 'c6', author: 'Sam', authorId: 'sam', created: '2026-11-10T11:00:00.000Z', markdown: 'When do we roll to production?' },
     { id: 'c7', author: 'Mei', authorId: 'mei', created: '2026-11-10T11:30:00.000Z', markdown: '**Done:** PR #209 merged, flag payout-retry enabled in staging.' },
-    { id: 'c8', author: 'Mei', authorId: 'mei', created: '2026-11-11T09:00:00.000Z', markdown: '**Next:** roll out to 10% in production, after PAY-431 lands.' },
+    { id: 'c8', author: 'Mei', authorId: 'mei', created: '2026-11-11T09:00:00.000Z', markdown: '**Next:** roll the flag to 10% in production, after PAY-431 lands.' },
   ],
 };
+const DEMO_RELATED: Related[] = [
+  { key: 'PAY-431', summary: 'Webhook retries', status: 'In review' },
+  { key: 'PAY-398', summary: 'Idempotency keys for payouts', status: 'Done' },
+];
 
 async function load(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const theme = params.get('theme');
   if (theme) document.documentElement.dataset.theme = theme;
   inOrder = location.hash === '#order';
-  if (params.has('demo')) { issueKey = 'PAY-412'; projectKey = 'PAY'; discussion = DEMO; render(); return; }
+  if (params.has('demo')) { issueKey = 'PAY-412'; projectKey = 'PAY'; discussion = DEMO; related = new Map(DEMO_RELATED.map((r) => [r.key, r])); render(); return; }
   const context = (await view.getContext()) as { extension?: { issue?: { key?: string }; project?: { key?: string } } };
   issueKey = context.extension?.issue?.key ?? '';
   projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
   if (!issueKey) { panel.replaceChildren(el('p', 'error', 'No issue in context.')); return; }
-  discussion = (await invoke('discussion', { issueKey })) as Discussion;
-  render();
+  await reload();
 }
 
+// Related issues load after the first paint; the panel never waits on them.
 async function reload(): Promise<void> {
-  if (discussion === DEMO) { render(); return; }
-  discussion = (await invoke('discussion', { issueKey })) as Discussion;
+  if (discussion !== DEMO) discussion = (await invoke('discussion', { issueKey })) as Discussion;
+  render();
+  if (discussion === DEMO) return;
+  const keys = mentionedKeys(statesOf(discussion.comments, discussion.overlay) as States).map((m) => m.key);
+  if (!keys.length) return;
+  const found = (await invoke('related', { keys })) as Related[];
+  related = new Map(found.map((r) => [r.key, r]));
   render();
 }
 
@@ -79,6 +97,12 @@ function stateSelect(current: State | null, onPick: (state: State | '') => void,
   for (const state of ['open', 'blocked', 'decided', 'done', 'next'] as State[]) select.append(new Option(STATE_WORDS[state], state, false, current === state));
   select.addEventListener('change', () => onPick(select.value as State | ''));
   return select;
+}
+
+async function settle(answerId: string, openId: string | null): Promise<void> {
+  const result = (await invoke('settle', { issueKey, decidedId: answerId, openId })) as { overlay: Overlay };
+  if (discussion) discussion.overlay = result.overlay;
+  render();
 }
 
 // The row of small actions at the foot of a card: Mark as on your own comment, Tag as on others', links to settle.
@@ -101,90 +125,169 @@ function actions(item: Stated, states: States): HTMLElement {
   }
   if (item.state === 'open' && states.decided.length) {
     const pick = el('select', 'pick');
-    pick.append(new Option('Link an answer', ''));
+    pick.append(new Option('Link a decision as the answer', ''));
     for (const decided of states.decided) pick.append(new Option(firstLine(decided.text), decided.id));
-    pick.addEventListener('change', async () => {
-      if (!pick.value) return;
-      const result = (await invoke('settle', { issueKey, decidedId: pick.value, openId: item.id })) as { overlay: Overlay };
-      if (discussion) discussion.overlay = result.overlay;
-      render();
-    });
+    pick.addEventListener('change', () => { if (pick.value) void settle(pick.value, item.id); });
     row.append(pick);
   }
-  if (item.state === 'decided') {
+  if (item.state === 'decided' || item.state === 'next') {
     const pick = el('select', 'pick');
     pick.append(new Option('Settles which question?', ''));
     for (const open of [...states.open, ...(item.settles ? [item.settles] : [])]) pick.append(new Option(firstLine(open.text), open.id, false, item.settles?.id === open.id));
-    pick.addEventListener('change', async () => {
-      const result = (await invoke('settle', { issueKey, decidedId: item.id, openId: pick.value || null })) as { overlay: Overlay };
-      if (discussion) discussion.overlay = result.overlay;
-      render();
-    });
+    pick.addEventListener('change', () => void settle(item.id, pick.value || null));
     row.append(pick);
   }
   return row;
 }
 
-const avatar = (name: string): HTMLElement => el('span', 'avatar', initials(name));
+const avatar = (name: string, className = 'avatar'): HTMLElement => el('span', className, initials(name));
+const label = (text: string, className = 'label'): HTMLElement => el('p', className, text);
 
-// A Needs attention card: kind, date, the sentence, who and how it got its state, then the actions.
-function attentionCard(item: Stated, states: States): HTMLElement {
-  const card = el('article', `card card-${item.state}`);
-  const head = el('div', 'card-head');
-  head.append(el('span', 'kind', item.state === 'open' ? 'Open question' : 'Blocked'), el('span', 'date', when(item.created)));
-  card.append(head, el('h3', 'card-title', firstLine(item.text)));
-  const who = el('div', 'who');
-  const keys = item.text.match(ISSUE_KEY) ?? [];
-  if (item.state === 'blocked' && keys.length) who.append(el('span', 'chip', keys[0]), el('span', 'who-text', `Dependency reported by ${item.author}`));
-  else who.append(avatar(item.author), el('span', 'who-text', `${item.author} ${item.state === 'open' ? 'asked' : 'reported'}`));
-  if (item.taggedBy) who.append(el('span', 'tagged', `Tagged by ${item.taggedBy}`));
-  card.append(who, actions(item, states));
+// Text with its issue keys emphasised, so the eye lands on what the sentence depends on.
+function withKeys(text: string): HTMLElement {
+  const span = el('span');
+  let last = 0;
+  for (const m of text.matchAll(ISSUE_KEY)) {
+    span.append(document.createTextNode(text.slice(last, m.index)), el('b', 'key', m[0]));
+    last = (m.index ?? 0) + m[0].length;
+  }
+  span.append(document.createTextNode(text.slice(last)));
+  return span;
+}
+
+// The hero: the next move in large type, who owns it, and on the right what its own sentence says must happen first.
+function hero(next: Stated, states: States): HTMLElement {
+  const card = el('section', 'hero');
+  const left = el('div', 'hero-main');
+  left.append(label(`Next move · ${byline(next)}`));
+  left.append(el('h2', 'hero-title', firstLine(next.text).replace(AFTER, '').replace(/\.$/, '') + '.'));
+  const owner = el('div', 'owner');
+  owner.append(avatar(next.author), el('span', 'owner-text', `${next.author} owns the next step`));
+  left.append(owner, actions(next, states));
+  card.append(left);
+  const keys = keysIn(next.text);
+  if (keys.length) {
+    const right = el('div', 'hero-before');
+    right.append(label('Before this can happen'));
+    right.append(el('p', 'before-key', `● ${keys[0]} must land`));
+    const quote = el('q', 'before-quote');
+    quote.append(withKeys(firstLine(next.text)));
+    right.append(quote, el('p', 'small', `${next.author}’s next-step comment · ${when(next.created)}`));
+    card.append(right);
+  }
   return card;
 }
 
-// A Decided card: the decision as the title, then the question it settles, called out.
+function cardHead(kind: string, item: Comment, className: string): HTMLElement {
+  const head = el('div', 'card-head');
+  head.append(el('span', `kind ${className}`, kind), el('span', 'date', byline(item)));
+  return head;
+}
+
+// Carry this forward: the decision as its title, the question it settles, what was ruled out, and the original wording.
 function decidedCard(item: Stated & { settles: Stated | null }, states: States): HTMLElement {
   const card = el('article', 'card card-decided');
-  const head = el('div', 'card-head');
-  head.append(el('span', 'kind', '✓ Decision'), el('span', 'date', `${item.author} · ${when(item.created)}`));
-  card.append(head, el('h3', 'card-title', firstLine(item.text)));
+  card.append(cardHead('✓ Decided', item, 'kind-decided'));
+  card.append(el('h3', 'card-title', firstLine(withoutRuledOut(item.text)).replace(/\.$/, '')));
   if (item.settles) {
     const settles = el('div', 'settles');
-    settles.append(el('span', 'settles-label', `↳ Settles ${item.settles.author}’s question`), el('q', 'settles-q', firstLine(item.settles.text)));
+    const q = el('q', 'settles-q', firstLine(item.settles.text));
+    settles.append(label('↳ Settles', 'label label-settles'), q, el('p', 'small', `${item.settles.author}’s question · ${when(item.settles.created)}`));
     card.append(settles);
   }
-  card.append(actions(item, states));
+  const out = ruledOut(item.text);
+  if (out) {
+    const line = el('p', 'ruled');
+    line.append(el('span', 'small', 'Ruled out'), document.createTextNode(` ${out.replace(/,\s*/g, ' · ')}`));
+    card.append(line);
+  }
+  const original = el('details', 'original');
+  original.append(el('summary', undefined, 'Original decision'), el('p', 'original-text', item.text));
+  card.append(original, actions(item, states));
   return card;
 }
 
-// The Next move card: the step in large type, its owner, and what it starts after, read from issue keys in its text.
-function nextCard(item: Stated, states: States): HTMLElement {
-  const card = el('aside', 'side next');
-  card.append(el('p', 'side-label', 'Next move'));
-  card.append(el('h3', 'next-title', firstLine(item.text).replace(/[.,]?\s+(after|once|when)\s+.*$/i, '').replace(/\.$/, '')));
-  card.append(el('p', 'next-sub', `${discussion?.project || projectKey} · ${when(item.created)}`));
-  const owner = el('div', 'owner');
-  owner.append(avatar(item.author), el('span', 'side-label', 'Owner'), el('span', 'owner-name', item.author));
-  card.append(owner);
-  const keys = item.text.match(ISSUE_KEY) ?? [];
-  if (keys.length) {
-    const after = el('div', 'after');
-    after.append(el('span', 'side-label', 'Starts after'), el('span', 'chip', keys[0]), el('span', undefined, 'lands'));
+// Still unresolved: an open question with anything that came after it, or a blocker with the issue it names.
+function openCard(item: Stated, states: States): HTMLElement {
+  const card = el('article', 'card card-open');
+  card.append(cardHead('○ Open question', item, 'kind-open'));
+  card.append(el('h3', 'card-title', firstLine(item.text)));
+  card.append(el('p', 'small', item.taggedBy ? `Tagged by ${item.taggedBy}` : `${item.author} asked`));
+  const next = states.next;
+  if (next && next.created > item.created) {
+    const after = el('div', 'came-after');
+    after.append(label(`↳ ${next.author}’s next step came after this question`, 'label label-after'));
+    const text = el('p', 'came-after-text');
+    text.append(withKeys(firstLine(next.text)));
+    const foot = el('div', 'came-after-foot');
+    const link = el('button', 'button', 'Link as the answer ↗');
+    link.type = 'button';
+    link.addEventListener('click', () => void settle(next.id, item.id));
+    foot.append(el('span', 'small', `${byline(next)} · not yet linked`), link);
+    after.append(text, foot);
     card.append(after);
   }
   card.append(actions(item, states));
   return card;
 }
 
-// Reported complete: each Done as its author reported it, until evidence from Bitbucket or PostHog backs it.
-function reportedCard(items: Stated[], states: States): HTMLElement {
-  const card = el('aside', 'side reported');
-  const head = el('div', 'side-head');
-  head.append(el('span', 'side-title', 'Reported complete'), el('span', 'tick', '✓'));
-  card.append(head);
-  for (const item of items) {
-    const block = el('div', 'reported-item');
-    block.append(el('p', 'reported-text', firstLine(item.text)), el('p', 'reported-by', `Reported by ${item.author} · ${when(item.created)}`), actions(item, states));
+function blockedCard(item: Stated, states: States): HTMLElement {
+  const card = el('article', 'card card-blocked');
+  card.append(cardHead('◷ Blocked', item, 'kind-blocked'));
+  // "Blocked: on PAY-398, we need the keys" reads as "We need the keys", with PAY-398 as the chip below.
+  const stripped = firstLine(item.text.replace(/^on\s+[A-Z][A-Z0-9]+-\d+,?\s*/i, ''));
+  card.append(el('h3', 'card-title', stripped || firstLine(item.text)));
+  const keys = keysIn(item.text);
+  const who = el('div', 'who');
+  if (keys.length) who.append(el('span', 'chip', keys[0]));
+  who.append(el('q', 'who-quote', firstLine(item.text)));
+  card.append(who, actions(item, states));
+  return card;
+}
+
+// Delivery context: each Done as its author reported it, then the next move, as a timeline. Evidence from Bitbucket or PostHog comes later.
+function deliveryCard(states: States): HTMLElement {
+  const card = el('aside', 'side');
+  const latest = states.done[states.done.length - 1] ?? states.next;
+  card.append(el('h3', 'side-title', 'Delivery context'));
+  if (latest) card.append(el('p', 'small side-sub', `From ${latest.author}’s update · ${when(latest.created)}`));
+  const list = el('ol', 'timeline');
+  for (const item of states.done) {
+    const row = el('li', 'tl tl-done');
+    row.append(el('span', 'tl-mark', '✓'), el('p', 'tl-text', firstLine(item.text)), el('p', 'small', `Reported by ${item.author}`), actions(item, states));
+    list.append(row);
+  }
+  if (states.next) {
+    const keys = keysIn(states.next.text);
+    const row = el('li', 'tl tl-next');
+    row.append(el('span', 'tl-mark', '◷'), el('p', 'tl-text', `Next: ${firstLine(states.next.text).replace(AFTER, '').replace(/\.$/, '')}`));
+    row.append(el('p', 'small', keys.length ? `Starts after ${keys[0]} lands` : `${states.next.author} owns it`));
+    list.append(row);
+  }
+  card.append(list);
+  return card;
+}
+
+// Every issue this discussion names, with the role the naming comment gives it.
+const ROLE: Record<State, string> = { next: 'Prerequisite for the next step', blocked: 'Blocker in this discussion', decided: 'Named in a decision', open: 'Named in a question', done: 'Named in a report' };
+function mentionedKeys(states: States): { key: string; by: Stated }[] {
+  const seen = new Map<string, Stated>();
+  const stated: Stated[] = [...(states.next ? [states.next] : []), ...states.blocked, ...states.decided, ...states.open, ...states.done];
+  for (const item of stated) for (const key of keysIn(item.text)) if (!seen.has(key)) seen.set(key, item);
+  return [...seen].map(([key, by]) => ({ key, by }));
+}
+
+function relatedCard(mentions: { key: string; by: Stated }[]): HTMLElement {
+  const card = el('aside', 'side');
+  card.append(el('h3', 'side-title', 'Related, brought here'));
+  for (const { key, by } of mentions) {
+    const block = el('div', 'rel');
+    block.append(label(ROLE[by.state ?? 'open']));
+    const head = el('p', 'rel-key');
+    head.append(el('b', 'key', key));
+    const issue = related.get(key);
+    if (issue) head.append(el('span', 'small', ` · ${issue.status} · ${issue.summary}`));
+    block.append(head, el('p', 'rel-text', `${by.author} ${by.state === 'next' ? 'says the next step follows this issue' : by.state === 'blocked' ? 'reports this issue as the blocker' : 'names it'}.`), el('p', 'small', byline(by)));
     card.append(block);
   }
   return card;
@@ -194,41 +297,46 @@ function header(states: States): HTMLElement[] {
   const unresolved = states.open.length + states.blocked.length;
   const crumbs = el('p', 'crumbs', `${discussion?.project || projectKey} / Issue discussion`);
   const title = el('h1', 'title');
-  title.append(document.createTextNode(discussion?.summary ?? issueKey));
+  title.append(el('span', undefined, discussion?.summary ?? issueKey));
   if (unresolved) title.append(el('span', 'badge', `${unresolved} unresolved`));
-  const tabs = el('div', 'tabs');
-  const glance = el('button', `tab${inOrder ? '' : ' on'}`, 'At a glance');
-  const order = el('button', `tab${inOrder ? ' on' : ''}`);
-  order.append(document.createTextNode('Read in order '), el('span', 'count', String(states.total)));
-  glance.type = order.type = 'button';
-  glance.addEventListener('click', () => { inOrder = false; render(); });
-  order.addEventListener('click', () => { inOrder = true; render(); });
+  const context = el('button', `tab${inOrder ? '' : ' on'}`, 'Working context');
+  const thread = el('button', `tab tab-right${inOrder ? ' on' : ''}`);
+  thread.append(document.createTextNode('Original thread '), el('span', 'count', String(states.total)));
+  context.type = thread.type = 'button';
+  context.addEventListener('click', () => { inOrder = false; render(); });
+  thread.addEventListener('click', () => { inOrder = true; render(); });
   const bar = el('div', 'tabbar');
-  tabs.append(glance, order);
-  bar.append(tabs, el('span', 'preserved', 'Original comments preserved'));
+  bar.append(context, thread);
   return [crumbs, title, bar];
 }
 
 function orderedList(states: States): HTMLElement {
-  const settledOpens = states.decided.map((d) => d.settles).filter((o): o is Stated => Boolean(o));
+  const settledOpens = [...states.decided, ...(states.next ? [states.next] : [])].map((d) => d.settles).filter((o): o is Stated => Boolean(o));
   const stated = new Map<string, Stated>([...states.open, ...settledOpens, ...states.blocked, ...states.decided, ...states.done, ...(states.next ? [states.next] : [])].map((item) => [item.id, item]));
   const settled = new Set(settledOpens.map((o) => o.id));
   const wrap = el('section', 'ordered');
   const head = el('div', 'section-head');
-  head.append(el('h2', undefined, 'The original discussion'), el('span', 'muted', `${states.total} comments · chronological order`));
+  head.append(el('h2', undefined, 'Original thread'), el('span', 'small', `${states.total} comments · chronological order · nothing hidden`));
   wrap.append(head);
   for (const c of discussion?.comments ?? []) {
     const item = stated.get(c.id) ?? { ...c, state: null, text: c.markdown.replace(/\*\*/g, ''), taggedBy: null };
     const row = el('div', 'ordered-row');
-    const label = item.state ? [STATE_WORDS[item.state], settled.has(c.id) ? 'settled' : '', item.taggedBy ? `tagged by ${item.taggedBy}` : '', item.state === 'done' ? 'reported' : ''].filter(Boolean).join(' · ') : 'Unmarked';
+    const tag = item.state ? [STATE_WORDS[item.state], settled.has(c.id) ? 'settled' : '', item.taggedBy ? `tagged by ${item.taggedBy}` : '', item.state === 'done' ? 'reported' : ''].filter(Boolean).join(' · ') : 'Unmarked';
     const body = el('div');
     const meta = el('p', 'ordered-meta');
-    meta.append(el('b', undefined, c.author), el('span', undefined, label));
+    meta.append(el('b', undefined, c.author), el('span', undefined, tag));
     body.append(meta, el('p', 'ordered-text', firstLine(item.text)));
     row.append(el('span', 'ordered-date', when(c.created)), body, actions(item, states));
     wrap.append(row);
   }
   return wrap;
+}
+
+function section(name: string, count?: number): HTMLElement {
+  const head = el('div', 'section-head');
+  head.append(el('h2', undefined, name));
+  if (count !== undefined) head.append(el('span', 'count', String(count)));
+  return head;
 }
 
 function render(): void {
@@ -240,7 +348,7 @@ function render(): void {
     parts.push(orderedList(states));
   } else if (states.total === 0) {
     parts.push(el('p', 'muted', 'No comments yet. The first comment starts the thread view.'));
-    const seed = el('button', 'tab on', 'Create a sample issue in this project');
+    const seed = el('button', 'button', 'Create a sample issue in this project');
     seed.type = 'button';
     seed.addEventListener('click', async () => {
       seed.disabled = true;
@@ -250,30 +358,24 @@ function render(): void {
     });
     parts.push(seed);
   } else {
+    if (states.next) parts.push(hero(states.next, states));
     const grid = el('div', 'grid');
     const main = el('div', 'main');
-    const attention = [...states.open, ...states.blocked];
-    if (attention.length) {
-      const head = el('div', 'section-head');
-      head.append(el('h2', undefined, 'Needs attention'), el('span', 'count', String(attention.length)));
-      main.append(head, ...attention.map((item) => attentionCard(item, states)));
-    }
-    if (states.decided.length) {
-      const head = el('div', 'section-head');
-      head.append(el('h2', undefined, 'Decided'), el('span', 'count', String(states.decided.length)));
-      main.append(head, ...states.decided.map((item) => decidedCard(item, states)));
-    }
-    if (!attention.length && !states.decided.length) main.append(el('p', 'muted', 'Nothing marked yet. Switch to Read in order and use Mark as or Tag as on a comment.'));
+    if (states.decided.length) main.append(section('Carry this forward'), ...states.decided.map((item) => decidedCard(item, states)));
+    const unresolved = [...states.open, ...states.blocked];
+    if (unresolved.length) main.append(section('Still unresolved', unresolved.length), ...states.open.map((item) => openCard(item, states)), ...states.blocked.map((item) => blockedCard(item, states)));
+    if (!states.decided.length && !unresolved.length) main.append(el('p', 'muted', 'Nothing marked yet. Open the original thread and use Mark as or Tag as on a comment.'));
     const side = el('div', 'sidebar');
-    if (states.next) side.append(nextCard(states.next, states));
-    if (states.done.length) side.append(reportedCard(states.done, states));
+    if (states.done.length || states.next) side.append(deliveryCard(states));
+    const mentions = mentionedKeys(states);
+    if (mentions.length) side.append(relatedCard(mentions));
     grid.append(main, side);
     parts.push(grid);
   }
 
   const foot = el('div', 'foot');
-  foot.append(el('span', 'muted', `○ ${states.unmarked} unmarked comment${states.unmarked === 1 ? '' : 's'}`));
-  const all = el('button', 'link', inOrder ? 'Back to At a glance →' : `Read all ${states.total} comments →`);
+  foot.append(el('span', 'small', `${states.total} original comment${states.total === 1 ? '' : 's'} · ${states.unmarked} unmarked`));
+  const all = el('button', 'link', inOrder ? '← Back to working context' : 'States preserve the people and comments behind them. Read the thread →');
   all.type = 'button';
   all.addEventListener('click', () => { inOrder = !inOrder; render(); });
   foot.append(all);

@@ -30,7 +30,8 @@ export function statesOf(comments, overlay = { tags: {}, settles: {} }) {
   const group = (state) => all.filter((c) => c.state === state);
   const decided = group('decided').map((c) => ({ ...c, settles: byId.get(overlay.settles?.[c.id]) ?? null }));
   const nextAll = group('next');
-  const next = nextAll.length ? nextAll[nextAll.length - 1] : null; // one per issue: the latest wins
+  const latest = nextAll.length ? nextAll[nextAll.length - 1] : null; // one per issue: the latest wins
+  const next = latest ? { ...latest, settles: byId.get(overlay.settles?.[latest.id]) ?? null } : null; // a next step can answer a question too
   return {
     open: group('open').filter((c) => !settled.has(c.id)),
     blocked: group('blocked'),

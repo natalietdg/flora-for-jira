@@ -85,6 +85,18 @@ resolver.define('settle', async ({ payload }) => {
   return { overlay };
 });
 
+// Related, brought here: summary and status of the issues a discussion names, so nobody opens them to find out.
+resolver.define('related', async ({ payload }) => {
+  const keys = (payload.keys ?? []).slice(0, 10);
+  const found = await Promise.all(keys.map(async (key) => {
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=summary,status`);
+    if (!res.ok) return null;
+    const { fields = {} } = await res.json();
+    return { key, summary: fields.summary ?? '', status: fields.status?.name ?? '' };
+  }));
+  return found.filter(Boolean);
+});
+
 // One click from the panel's empty state: a sample issue with its forty-comment thread, in the current project.
 resolver.define('seedSample', async ({ payload }) => {
   const { projectKey } = payload;
