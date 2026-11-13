@@ -104,7 +104,7 @@ async function load(): Promise<void> {
   if (modal?.focusModal) { inModal = true; issueKey = modal.issueKey ?? ''; projectKey = modal.projectKey ?? ''; if (issueKey) await reload(); else await loadFocusPage(); return; }
   if (!issueKey) { await loadFocusPage(); return; }
   await reload();
-  if (focusOf().date !== todayStr() && focusOf().askDaily !== false) void openDayModal();
+  if (shouldAsk(focusOf())) void openDayModal();
 }
 
 // Related issues load after the first paint; the panel never waits on them.
@@ -552,6 +552,8 @@ function focusItems(states: States): FocusItem[] {
   return items;
 }
 const focusOf = (): Focus => discussion?.focus ?? { date: null, expanded: true, lanes: { today: [], tomorrow: [], later: [] } };
+// Ask at the start of a day only when there is something to ask about; never on a first visit with nothing placed.
+const shouldAsk = (f: Focus): boolean => f.date !== todayStr() && f.askDaily !== false && f.lanes.today.length + f.lanes.tomorrow.length > 0;
 async function saveFocus(focus: Focus): Promise<void> {
   if (!discussion) return;
   discussion.focus = focus;
@@ -606,7 +608,7 @@ function focusBox(states: States): HTMLElement {
   const box = el('section', 'focus');
   const head = el('div', 'section-head');
   const me = discussion?.me.displayName ?? 'you';
-  if (f.date !== todayStr() && f.askDaily === false) { void saveFocus({ ...rolled(f), expanded: false }); }
+  if (f.date !== todayStr() && !shouldAsk(f)) { void saveFocus({ ...rolled(f), expanded: f.expanded }); }
   if (f.date !== todayStr()) { head.append(el('h2', undefined, 'Today'), el('span', 'small', 'waiting for your start-of-day choice')); box.append(head); return box; }
   // 2. Continue mode: just Today, compact, one click to edit.
   if (!f.expanded) {
@@ -650,7 +652,7 @@ let inModal = false;
 const modalPayload = (): Record<string, unknown> => ({ focusModal: true, issueKey, projectKey });
 async function openDayModal(): Promise<void> {
   const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge);
-  await new b.Modal({ resource: 'panel', size: 'large', context: modalPayload(), onClose: () => void reload() }).open();
+  await new b.Modal({ resource: 'panel', size: 'large', context: modalPayload(), onClose: async () => { await reload(); const f = focusOf(); if (f.date !== todayStr()) await saveFocus({ ...rolled(f), expanded: false }); } }).open();
 }
 async function closeDayModal(): Promise<void> {
   if (inModal && !demo()) { await (bridge as Bridge).view.close(); return; }
@@ -794,7 +796,7 @@ function render(): void {
   const parts: HTMLElement[] = [...header(states)];
 
   if (inModal) { panel.replaceChildren(dayModalContent(states)); return; }
-  const newDay = (focusOf().date !== todayStr() && focusOf().askDaily !== false) || modalMode === 'lanes';
+  const newDay = shouldAsk(focusOf()) || modalMode === 'lanes';
   if (focusOnly) {
     panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'My focus'), focusBox(states), el('p', 'small muted', 'Placed by you on each issue’s panel, or here. Ask Rovo “What is my focus today?” anywhere it runs.'));
     if (newDay && demo()) panel.append(dayOverlay(states));
