@@ -257,3 +257,5 @@ body { font: 14px/21px var(--ui); }
 
 .why { margin: 0 0 8px; font-size: 13px; line-height: 18px; }
 .why .small { margin-right: 8px; }
+.modal .today-row { flex-direction: column; align-items: stretch; gap: 6px; } /* the start-of-day list reads top to bottom, one item per line */
+.modal .today-chip { padding: 8px 12px; }
