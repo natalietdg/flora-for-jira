@@ -11,7 +11,7 @@ interface Overlay { tags: Record<string, { label: State; by: string; at: string 
 interface FocusItem { ref: string; issueKey: string; kind: string; text: string; who: string; lz: string }
 interface Lanes { today: FocusItem[]; tomorrow: FocusItem[]; later: FocusItem[] }
 type Lane = keyof Lanes;
-interface Focus { date: string | null; expanded: boolean; lanes: Lanes }
+interface Focus { date: string | null; expanded: boolean; lanes: Lanes; askDaily?: boolean } // askDaily false: no start-of-day modal for this person
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; focus?: Focus }
 interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; unmarked: number; total: number }
 interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
@@ -104,7 +104,7 @@ async function load(): Promise<void> {
   if (modal?.focusModal) { inModal = true; issueKey = modal.issueKey ?? ''; projectKey = modal.projectKey ?? ''; if (issueKey) await reload(); else await loadFocusPage(); return; }
   if (!issueKey) { await loadFocusPage(); return; }
   await reload();
-  if (focusOf().date !== todayStr()) void openDayModal();
+  if (focusOf().date !== todayStr() && focusOf().askDaily !== false) void openDayModal();
 }
 
 // Related issues load after the first paint; the panel never waits on them.
@@ -606,6 +606,7 @@ function focusBox(states: States): HTMLElement {
   const box = el('section', 'focus');
   const head = el('div', 'section-head');
   const me = discussion?.me.displayName ?? 'you';
+  if (f.date !== todayStr() && f.askDaily === false) { void saveFocus({ ...rolled(f), expanded: false }); }
   if (f.date !== todayStr()) { head.append(el('h2', undefined, 'Today'), el('span', 'small', 'waiting for your start-of-day choice')); box.append(head); return box; }
   // 2. Continue mode: just Today, compact, one click to edit.
   if (!f.expanded) {
@@ -623,6 +624,7 @@ function focusBox(states: States): HTMLElement {
   head.append(el('h2', undefined, 'Your focus'), el('span', 'small', `${me} only · drag, or pick a day`));
   const done = el('button', 'link', 'Done'); done.type = 'button';
   done.addEventListener('click', () => void saveFocus({ ...f, expanded: false }));
+  if (f.askDaily === false) { const on = el('button', 'link', 'Ask me at the start of the day again'); on.type = 'button'; on.addEventListener('click', () => void saveFocus({ ...f, askDaily: true })); head.append(on); }
   head.append(done);
   const lanes = el('div', 'lanes');
   lanes.append(laneColumn('today', 'Today', f.lanes.today), laneColumn('tomorrow', 'Tomorrow', f.lanes.tomorrow), laneColumn('later', 'Later', f.lanes.later));
@@ -674,6 +676,9 @@ function dayModalContent(states: States): HTMLElement {
     const keep = el('button', 'button', count ? 'Continue with it' : 'Continue without'); keep.type = 'button';
     keep.addEventListener('click', () => { void saveFocus({ ...rolled(f), expanded: false }).then(closeDayModal); });
     row.append(review, keep);
+    const off = el('button', 'link', 'Don’t ask me at the start of the day'); off.type = 'button';
+    off.addEventListener('click', () => { void saveFocus({ ...rolled(f), expanded: false, askDaily: false }).then(closeDayModal); });
+    row.append(off);
     wrap.append(row);
     return wrap;
   }
@@ -789,7 +794,7 @@ function render(): void {
   const parts: HTMLElement[] = [...header(states)];
 
   if (inModal) { panel.replaceChildren(dayModalContent(states)); return; }
-  const newDay = focusOf().date !== todayStr() || modalMode === 'lanes';
+  const newDay = (focusOf().date !== todayStr() && focusOf().askDaily !== false) || modalMode === 'lanes';
   if (focusOnly) {
     panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'My focus'), focusBox(states), el('p', 'small muted', 'Placed by you on each issue’s panel, or here. Ask Rovo “What is my focus today?” anywhere it runs.'));
     if (newDay && demo()) panel.append(dayOverlay(states));
