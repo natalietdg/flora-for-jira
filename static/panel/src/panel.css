@@ -216,3 +216,34 @@ body { font: 14px/21px var(--ui); }
 .stale-actions .button { font-size: 13px; padding: 5px 10px; }
 .compose { margin-top: 4px; padding-top: 10px; border-top: 1px solid rgba(9, 30, 66, 0.14); }
 .compose-actions { display: flex; align-items: center; gap: 12px; }
+
+/* Focus lanes and drag to mark. */
+.focus { margin: 0 0 24px; }
+.lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 640px) { .lanes { grid-template-columns: 1fr; } }
+.lane { min-height: 96px; padding: 10px 12px 12px; border-radius: 6px; border: 1px dashed var(--line); background: var(--inset); display: flex; flex-direction: column; gap: 8px; }
+.lane-today { border-style: solid; border-color: var(--brand); background: var(--brand-bg); }
+.lane .label { margin: 0; }
+.lane-today .label { color: var(--brand); }
+.lane-empty { margin: auto 0; text-align: center; color: var(--faint); }
+.focus-item { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); box-shadow: 0 1px 1px rgba(9, 30, 66, 0.06); cursor: grab; display: grid; gap: 4px; }
+.focus-item.dragging { opacity: 0.4; }
+.focus-top { margin: 0; display: flex; align-items: center; gap: 8px; }
+.focus-text { margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.pick-lane { font-size: 12px; padding: 3px 6px; min-height: 26px; width: max-content; }
+.tray { margin-top: 12px; padding: 10px 12px; border-radius: 6px; border: 1px dashed var(--line); }
+.tray .label { margin-bottom: 8px; }
+.tray-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.over { outline: 2px solid var(--brand); outline-offset: 2px; }
+.dropbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0 10px; margin-bottom: 4px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.drop { padding: 6px 10px; border: 1px dashed transparent; cursor: default; }
+.drop.over { border-color: currentColor; outline: 0; }
+.ordered-row[draggable="true"] { cursor: grab; }
+.ordered-row.dragging { opacity: 0.4; }
+
+.day-prompt { padding: 16px 20px; border-radius: 6px; background: var(--brand-bg); border-left: 3px solid var(--brand); display: grid; gap: 12px; }
+.day-text { margin: 0; font: 500 15px/22px var(--ui); }
+.today-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.today-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); font-size: 13px; line-height: 18px; }
+.focus .section-head .link { margin-left: auto; }
+.button.primary { background: var(--brand); color: #fff; }

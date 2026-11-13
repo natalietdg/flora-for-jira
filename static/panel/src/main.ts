@@ -8,7 +8,11 @@ type State = 'open' | 'blocked' | 'decided' | 'done' | 'next';
 interface Comment { id: string; author: string; authorId: string | null; created: string; markdown: string }
 interface Stated extends Comment { state: State | null; text: string; taggedBy: string | null; settles?: Stated | null }
 interface Overlay { tags: Record<string, { label: State; by: string; at: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string; reason?: string }>; owners: Record<string, { accountId: string; name: string; by: string; at: string }>; touches: Record<string, { keys: string[]; by: string; at: string }>; sources: Record<string, { url: string; by: string; at: string }> }
-interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string }
+interface FocusItem { ref: string; issueKey: string; kind: string; text: string; who: string; lz: string }
+interface Lanes { today: FocusItem[]; tomorrow: FocusItem[]; later: FocusItem[] }
+type Lane = keyof Lanes;
+interface Focus { date: string | null; expanded: boolean; lanes: Lanes }
+interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; focus?: Focus }
 interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; unmarked: number; total: number }
 interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
 
@@ -49,6 +53,11 @@ const DEMO: Discussion = {
   me: { accountId: 'mei', displayName: 'Mei' },
   summary: 'Payout retry rollout',
   project: 'Payments',
+  // Set yesterday, so the demo opens on the start-of-day prompt; one item comes from another issue.
+  focus: { date: '2026-11-12', expanded: true, lanes: {
+    today: [{ ref: 'PAY-412|dep:PAY-431', issueKey: 'PAY-412', kind: 'Needs review', text: 'PAY-431 · Webhook retries', who: 'Arjun', lz: 'warn' }, { ref: 'PAY-420|next:c3', issueKey: 'PAY-420', kind: 'Next', text: 'Send the partner the new rate-limit numbers.', who: 'Mei', lz: 'next' }],
+    tomorrow: [{ ref: 'PAY-412|next:c8', issueKey: 'PAY-412', kind: 'Next', text: 'Roll the flag to 10% in production, after PAY-431 lands.', who: 'Mei', lz: 'next' }],
+    later: [] } },
   overlay: { tags: { c6: { label: 'open', by: 'Arjun', at: '2026-11-10T09:00:00.000Z' } }, settles: { c4: 'c3' }, reviews: {}, owners: { c4: { accountId: 'mei', name: 'Mei', by: 'Arjun', at: '2026-11-04T10:10:00.000Z' } }, touches: { c4: { keys: ['PAY-431', 'PAY-440'], by: 'Arjun', at: '2026-11-04T10:12:00.000Z' } }, sources: { c4: { url: 'https://paymentsteam.slack.com/archives/C01PAY/p1762250700000100', by: 'Arjun', at: '2026-11-04T10:06:00.000Z' } } },
   comments: [
     { id: 'c1', author: 'Mei', authorId: 'mei', created: '2026-11-04T09:00:00.000Z', markdown: 'Proposing we cap at 5 retries with backoff, thoughts?' },
@@ -71,13 +80,14 @@ async function load(): Promise<void> {
   const params = new URLSearchParams(location.search);
   // Published as a Claude artifact: a global marks demo mode and the hash picks the view (#working, #unmarked).
   const host = window as unknown as { __PETAL_DEMO__?: string };
-  if (host.__PETAL_DEMO__ && !params.has('demo')) params.set('demo', location.hash === '#unmarked' ? 'unlabelled' : '1');
+  if (host.__PETAL_DEMO__ && !params.has('demo')) params.set('demo', location.hash === '#unmarked' ? 'unlabelled' : location.hash === '#focus' ? 'focus' : '1');
   const theme = params.get('theme');
   if (theme) document.documentElement.dataset.theme = theme;
   inOrder = location.hash === '#order';
   if (params.has('demo')) {
     isDemo = true; issueKey = 'PAY-412'; projectKey = 'PAY'; related = new Map(DEMO_RELATED.map((r) => [r.key, r]));
     // ?demo=unlabelled: the same thread before anyone marked anything, the way most real threads arrive.
+    if (params.get('demo') === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     discussion = params.get('demo') === 'unlabelled'
       ? { ...DEMO, overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, comments: DEMO.comments.map((c) => ({ ...c, markdown: c.markdown.replace(/^\*\*[^*]+\*\*\s*/, '') })) }
       : DEMO;
@@ -86,11 +96,20 @@ async function load(): Promise<void> {
   const context = (await view.getContext()) as { extension?: { issue?: { key?: string }; project?: { key?: string } } };
   issueKey = context.extension?.issue?.key ?? '';
   projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
-  if (!issueKey) { panel.replaceChildren(el('p', 'error', 'No issue in context.')); return; }
+  if (!issueKey) { await loadFocusPage(); return; }
   await reload();
 }
 
 // Related issues load after the first paint; the panel never waits on them.
+// The My focus page: the same box, no issue behind it, so no tray; items link back to their issues.
+let focusOnly = false;
+async function loadFocusPage(): Promise<void> {
+  focusOnly = true;
+  const { me, focus } = (await invoke('myFocus')) as { me: Discussion['me']; focus: Focus };
+  discussion = { comments: [], overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, me, summary: 'My focus', project: '', focus };
+  render();
+}
+
 async function reload(): Promise<void> {
   if (discussion !== DEMO) discussion = (await invoke('discussion', { issueKey })) as Discussion;
   render();
@@ -505,6 +524,154 @@ function unlabelled(states: States): HTMLElement[] {
   return parts;
 }
 
+// ---- Focus: one person's Today / Tomorrow / Later across issues, placed by hand. On a new day Tomorrow rolls into
+// Today and the person is asked once: review it, or continue with it. Nothing is suggested or inferred.
+const todayStr = (): string => new Date().toISOString().slice(0, 10);
+function focusItems(states: States): FocusItem[] {
+  const items: FocusItem[] = [];
+  const ref = (id: string): string => `${issueKey}|${id}`;
+  if (states.next) items.push({ ref: ref(`next:${states.next.id}`), issueKey, kind: 'Next', text: firstLine(states.next.text), who: states.next.author, lz: 'next' });
+  for (const o of states.open) items.push({ ref: ref(`open:${o.id}`), issueKey, kind: 'Open question', text: firstLine(o.text), who: o.author, lz: 'open' });
+  for (const b of states.blocked) items.push({ ref: ref(`blocked:${b.id}`), issueKey, kind: 'Blocked', text: firstLine(b.text), who: b.author, lz: 'blocked' });
+  for (const issue of related.values()) {
+    const decision = discussion ? (decisionFor(states, discussion.overlay, issue.key) as Stated | null) : null;
+    if (decision && needsReview(decision, issue, discussion?.overlay.reviews?.[issue.key])) items.push({ ref: ref(`dep:${issue.key}`), issueKey, kind: 'Needs review', text: `${issue.key} · ${issue.summary}`, who: issue.owner ?? 'unassigned', lz: 'warn' });
+  }
+  return items;
+}
+const focusOf = (): Focus => discussion?.focus ?? { date: null, expanded: true, lanes: { today: [], tomorrow: [], later: [] } };
+async function saveFocus(focus: Focus): Promise<void> {
+  if (!discussion) return;
+  discussion.focus = focus;
+  if (!demo()) { const result = (await invoke('focus', { focus })) as { focus: Focus }; discussion.focus = result.focus; }
+  render();
+}
+function placeFocus(item: FocusItem, lane: Lane | null, before: string | null): Promise<void> {
+  const f = focusOf();
+  const lanes: Lanes = { today: [], tomorrow: [], later: [] };
+  for (const k of ['today', 'tomorrow', 'later'] as Lane[]) lanes[k] = f.lanes[k].filter((x) => x.ref !== item.ref);
+  if (lane) { const list = lanes[lane]; const at = before ? list.findIndex((x) => x.ref === before) : -1; if (at >= 0) list.splice(at, 0, item); else list.push(item); }
+  return saveFocus({ ...f, lanes });
+}
+// A new day: Tomorrow becomes Today, Later stays. The person then reviews or continues.
+function rolled(f: Focus): Focus {
+  return { ...f, date: todayStr(), lanes: { today: [...f.lanes.today, ...f.lanes.tomorrow], tomorrow: [], later: f.lanes.later } };
+}
+let dragging: FocusItem | string | null = null;
+function dragSource(node: HTMLElement, payload: FocusItem | string): void {
+  node.draggable = true;
+  node.addEventListener('dragstart', (e) => { dragging = payload; node.classList.add('dragging'); e.dataTransfer?.setData('text/plain', typeof payload === 'string' ? payload : payload.ref); });
+  node.addEventListener('dragend', () => { dragging = null; node.classList.remove('dragging'); });
+}
+function dropTarget(node: HTMLElement, onDrop: (payload: FocusItem | string) => void): void {
+  node.addEventListener('dragover', (e) => { e.preventDefault(); node.classList.add('over'); });
+  node.addEventListener('dragleave', () => node.classList.remove('over'));
+  node.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); node.classList.remove('over'); if (dragging !== null) onDrop(dragging); });
+}
+function focusCard(item: FocusItem, lane: Lane | null): HTMLElement {
+  const c = el('div', 'focus-item');
+  const top = el('p', 'focus-top');
+  top.append(lozenge(item.kind, item.lz), el('b', 'key', item.issueKey), el('span', 'small', item.who));
+  c.append(top, el('p', 'focus-text', item.text));
+  const pick = el('select', 'pick pick-lane');
+  for (const [v, t] of [['', 'Not placed'], ['today', 'Today'], ['tomorrow', 'Tomorrow'], ['later', 'Later']] as const) pick.append(new Option(t, v, false, (lane ?? '') === v));
+  pick.addEventListener('change', () => void placeFocus(item, (pick.value || null) as Lane | null, null));
+  c.append(pick);
+  dragSource(c, item);
+  dropTarget(c, (p) => { if (typeof p !== 'string' && p.ref !== item.ref) void placeFocus(p, lane, item.ref); });
+  return c;
+}
+function laneColumn(lane: Lane, title: string, items: FocusItem[]): HTMLElement {
+  const col = el('div', `lane lane-${lane}`);
+  col.append(el('p', 'label', title));
+  for (const item of items) col.append(focusCard(item, lane));
+  if (!items.length) col.append(el('p', 'small lane-empty', 'Drop here'));
+  dropTarget(col, (p) => { if (typeof p !== 'string') void placeFocus(p, lane, null); });
+  return col;
+}
+function focusBox(states: States): HTMLElement {
+  const f = focusOf();
+  const box = el('section', 'focus');
+  const head = el('div', 'section-head');
+  const me = discussion?.me.displayName ?? 'you';
+  // 1. A new day: ask once, then roll Tomorrow into Today.
+  if (f.date !== todayStr()) {
+    const carried = f.lanes.tomorrow.length;
+    const count = f.lanes.today.length + carried;
+    head.append(el('h2', undefined, 'Start of day'), el('span', 'small', me));
+    const prompt = el('div', 'day-prompt');
+    prompt.append(el('p', 'day-text', count ? `${count} item${count === 1 ? '' : 's'} in Today${carried ? `, ${carried} carried over from Tomorrow` : ''}. Review the list, or continue with it?` : 'Nothing in your focus yet. Place what you will work on today?'));
+    const row = el('div', 'compose-actions');
+    const review = el('button', 'button primary', count ? 'Review today’s focus' : 'Place items'); review.type = 'button';
+    review.addEventListener('click', () => void saveFocus({ ...rolled(f), expanded: true }));
+    const keep = el('button', 'button', 'Continue with it'); keep.type = 'button';
+    keep.addEventListener('click', () => void saveFocus({ ...rolled(f), expanded: false }));
+    row.append(review, keep);
+    prompt.append(row);
+    box.append(head, prompt);
+    return box;
+  }
+  // 2. Continue mode: just Today, compact, one click to edit.
+  if (!f.expanded) {
+    head.append(el('h2', undefined, 'Today'), el('span', 'small', `${f.lanes.today.length} item${f.lanes.today.length === 1 ? '' : 's'} · ${me}`));
+    const edit = el('button', 'link', 'Edit focus'); edit.type = 'button';
+    edit.addEventListener('click', () => void saveFocus({ ...f, expanded: true }));
+    head.append(edit);
+    const row = el('div', 'today-row');
+    for (const item of f.lanes.today) { const chip = el('span', 'today-chip'); chip.append(lozenge(item.kind, item.lz), el('b', 'key', item.issueKey), document.createTextNode(` ${item.text}`)); row.append(chip); }
+    if (!f.lanes.today.length) row.append(el('span', 'small', 'Nothing placed for today'));
+    box.append(head, row);
+    return box;
+  }
+  // 3. Review mode: three lanes and the tray of this issue's candidates.
+  head.append(el('h2', undefined, 'Your focus'), el('span', 'small', `${me} only · drag, or pick a day`));
+  const done = el('button', 'link', 'Done'); done.type = 'button';
+  done.addEventListener('click', () => void saveFocus({ ...f, expanded: false }));
+  head.append(done);
+  const lanes = el('div', 'lanes');
+  lanes.append(laneColumn('today', 'Today', f.lanes.today), laneColumn('tomorrow', 'Tomorrow', f.lanes.tomorrow), laneColumn('later', 'Later', f.lanes.later));
+  box.append(head, lanes);
+  const placed = new Set([...f.lanes.today, ...f.lanes.tomorrow, ...f.lanes.later].map((i) => i.ref));
+  const rest = focusItems(states).filter((i) => !placed.has(i.ref));
+  if (rest.length) {
+    const tray = el('div', 'tray');
+    tray.append(el('p', 'label', `On ${issueKey}, not placed · ${rest.length}`));
+    const list = el('div', 'tray-list');
+    for (const item of rest) list.append(focusCard(item, null));
+    tray.append(list);
+    dropTarget(tray, (p) => { if (typeof p !== 'string') void placeFocus(p, null, null); });
+    box.append(tray);
+  }
+  return box;
+}
+
+// ---- Drag to mark: drop a comment from the thread onto a state; your own gets Mark as, anyone else's gets Tag as.
+async function markByDrop(commentId: string, state: State): Promise<void> {
+  if (!discussion) return;
+  const c = discussion.comments.find((x) => x.id === commentId);
+  if (!c) return;
+  const mine = c.authorId === discussion.me.accountId;
+  if (demo()) {
+    if (mine) c.markdown = `**${STATE_WORDS[state]}:** ${c.markdown.replace(/^\*\*[^*]+\*\*\s*/, '')}`;
+    else discussion.overlay.tags[commentId] = { label: state, by: discussion.me.displayName, at: new Date().toISOString() };
+    render(); return;
+  }
+  if (mine) { await invoke('markOwn', { issueKey, commentId, label: STATE_WORDS[state] }); await reload(); return; }
+  const result = (await invoke('tag', { issueKey, commentId, label: state })) as { overlay: Overlay };
+  discussion.overlay = result.overlay;
+  render();
+}
+function dropBar(): HTMLElement {
+  const bar = el('div', 'dropbar');
+  bar.append(el('span', 'small', 'Drag a comment onto a state:'));
+  for (const state of ['open', 'blocked', 'decided', 'done', 'next'] as State[]) {
+    const t = el('span', `drop lozenge lz-${state}`, STATE_WORDS[state]);
+    dropTarget(t, (p) => { if (typeof p === 'string') void markByDrop(p, state); });
+    bar.append(t);
+  }
+  return bar;
+}
+
 function header(states: States): HTMLElement[] {
   const unresolved = states.open.length + states.blocked.length;
   const crumbs = el('p', 'crumbs', `${discussion?.project || projectKey} / Issue discussion`);
@@ -529,7 +696,7 @@ function orderedList(states: States): HTMLElement {
   const wrap = el('section', 'ordered');
   const head = el('div', 'section-head');
   head.append(el('h2', undefined, 'Original thread'), el('span', 'small', `${states.total} comments · chronological order · nothing hidden`));
-  wrap.append(head);
+  wrap.append(head, dropBar());
   for (const c of discussion?.comments ?? []) {
     const item = stated.get(c.id) ?? { ...c, state: null, text: c.markdown.replace(/\*\*/g, ''), taggedBy: null };
     const row = el('div', 'ordered-row');
@@ -541,6 +708,7 @@ function orderedList(states: States): HTMLElement {
     meta.append(el('span', undefined, item.state ? tag.split(' · ').slice(1).join(' · ') : 'Unmarked'));
     body.append(meta, el('p', 'ordered-text', firstLine(item.text)));
     row.append(el('span', 'ordered-date', when(c.created)), body, actions(item, states));
+    dragSource(row, c.id);
     wrap.append(row);
   }
   return wrap;
@@ -558,6 +726,10 @@ function render(): void {
   const states = statesOf(discussion.comments, discussion.overlay) as States;
   const parts: HTMLElement[] = [...header(states)];
 
+  if (focusOnly) {
+    panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'My focus'), focusBox(states), el('p', 'small muted', 'Placed by you on each issue’s panel, or here. Ask Rovo “What is my focus today?” anywhere it runs.'));
+    return;
+  }
   if (inOrder) {
     parts.push(orderedList(states));
   } else if (states.total === 0) {
@@ -572,6 +744,7 @@ function render(): void {
     });
     parts.push(seed);
   } else {
+    parts.push(focusBox(states));
     if (states.next) parts.push(hero(states.next, states));
     const grid = el('div', 'grid');
     const main = el('div', 'main');

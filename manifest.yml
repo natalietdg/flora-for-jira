@@ -7,6 +7,12 @@ modules:
       viewportSize: large
       title: Discussion as states
       icon: resource:panel;icon.svg
+  jira:globalPage:
+    - key: petal-focus-page
+      resource: panel
+      resolver:
+        function: resolver
+      title: My focus
   rovo:agent:
     - key: petal-context-agent
       name: Petal context
@@ -27,9 +33,11 @@ modules:
         - What is still open here?
         - What happens next?
         - Record a decision we made in Slack
+        - What is my focus today?
       actions:
         - get-issue-states
         - record-decision
+        - get-my-focus
   action:
     - key: get-issue-states
       name: Get the states of an issue's discussion
@@ -73,12 +81,20 @@ modules:
           type: string
           required: false
           description: "Where it was decided: a Slack permalink or meeting note URL"
+    - key: get-my-focus
+      name: Get the user's focus for today
+      function: getMyFocus
+      actionVerb: GET
+      description: |
+        Returns the issues and items the user placed in their Today, Tomorrow and Later lanes, and the date they last
+        set it. Only what the user placed by hand; nothing is suggested.
   rovo:mcp:
     - key: petal-mcp
       name: Petal for Jira
       tools:
         - get-issue-states
         - record-decision
+        - get-my-focus
 
 resources:
   - key: panel
@@ -91,6 +107,8 @@ function:
     handler: index.getIssueStates
   - key: recordDecision
     handler: index.recordDecision
+  - key: getMyFocus
+    handler: index.getMyFocus
 
 app:
   # Replaced by `forge register` on first deploy; the placeholder keeps `forge lint` honest until then.

@@ -34,6 +34,12 @@ async function readOverlay(issueKey) {
   return { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, ...((await storage.get(overlayKey(issueKey))) ?? {}) };
 }
 
+// Focus: one person's Today / Tomorrow / Later lanes across every issue, placed only by their own drag.
+// Items carry the issue key and text so the box renders anywhere: an issue panel, the My focus page, Rovo.
+const focusKey = (accountId) => `focus:${accountId}`;
+const emptyFocus = () => ({ date: null, expanded: true, lanes: { today: [], tomorrow: [], later: [] } });
+const readFocus = async (accountId) => ({ ...emptyFocus(), ...((await storage.get(focusKey(accountId))) ?? {}) });
+
 async function currentUser() {
   const res = await api.asUser().requestJira(route`/rest/api/3/myself`);
   const me = await res.json();
@@ -44,7 +50,17 @@ async function currentUser() {
 resolver.define('discussion', async ({ payload }) => {
   const { issueKey } = payload;
   const [comments, overlay, me, issue] = await Promise.all([readComments(issueKey), readOverlay(issueKey), currentUser(), readSummary(issueKey)]);
-  return { comments, overlay, me, summary: issue.summary, project: issue.project };
+  const focus = await readFocus(me.accountId);
+  return { comments, overlay, me, summary: issue.summary, project: issue.project, focus };
+});
+
+// The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
+resolver.define('myFocus', async () => { const me = await currentUser(); return { me, focus: await readFocus(me.accountId) }; });
+resolver.define('focus', async ({ payload }) => {
+  const me = await currentUser();
+  const focus = { ...emptyFocus(), ...payload.focus };
+  await storage.set(focusKey(me.accountId), focus);
+  return { focus };
 });
 
 // Mark as…: writes the bold label into the caller's own comment, so the state lives in Jira and survives uninstall.
@@ -228,6 +244,14 @@ export async function recordDecision(payload) {
     await storage.set(overlayKey(issueKey), overlay);
   }
   return { commentId: comment.id, message: `Recorded as a Decided comment on ${issueKey}. In the panel, pick the question it settles and the issues it touches.` };
+}
+
+// The Rovo action and MCP tool: "what is my focus today", as the person placed it. Empty lanes stay empty.
+export async function getMyFocus() {
+  const me = await currentUser();
+  const focus = await readFocus(me.accountId);
+  const lane = (items) => items.map((i) => `${i.issueKey}: ${i.kind} · ${i.text}`);
+  return { setOn: focus.date, today: lane(focus.lanes.today), tomorrow: lane(focus.lanes.tomorrow), later: lane(focus.lanes.later) };
 }
 
 // The Rovo action: the same grouping the panel shows, as plain data.
