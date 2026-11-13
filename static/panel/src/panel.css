@@ -126,6 +126,13 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .rel-text { margin: 0 0 4px; font-size: 13px; line-height: 18px; color: var(--muted); }
 .rel-owner { margin: 0; font-size: 12px; line-height: 16px; color: var(--fg); display: flex; align-items: center; gap: 6px; }
 .rel-owner .avatar { width: 20px; height: 20px; font-size: 9px; }
+.touches { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 0; }
+.touches .chip { cursor: pointer; opacity: .55; background: transparent; }
+.touches .chip.chip-on { opacity: 1; border-color: var(--brand); color: var(--brand); }
+.source a { color: var(--brand); text-decoration: none; }
+.source input { font: inherit; width: 60%; padding: 2px 6px; border: 1px solid var(--border); border-radius: 3px; margin-right: 6px; }
+.compose { display: grid; gap: 6px; margin-top: 8px; }
+.compose textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--border); border-radius: 3px; background: inherit; color: inherit; }
 .stale { margin-top: 8px; padding: 8px 10px; border-radius: 3px; background: var(--warn-bg); border-left: 3px solid var(--warn); }
 .stale-head { margin: 0 0 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .stale-actions { display: flex; gap: 6px; flex-wrap: wrap; }

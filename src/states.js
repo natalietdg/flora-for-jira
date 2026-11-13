@@ -53,10 +53,15 @@ export function stripLine(states) {
   return parts.join(' · ') || `${states.total} comments, none marked yet`;
 }
 
-// Stale dependents: an affected issue needs review when the latest decision here is newer than that issue's last update,
-// unless someone has confirmed it unaffected since the decision. Nothing is inferred from wording; only timestamps and clicks.
+// Stale dependents: a decision names the issues it touches (an explicit pick kept in the overlay). An issue needs review
+// when the latest decision touching it is newer than the issue's last update, unless someone confirmed it unaffected
+// against that decision. Nothing is inferred from wording; only picks, timestamps and clicks.
 export function latestDecision(states) {
   return states.decided.length ? states.decided[states.decided.length - 1] : null;
+}
+export function decisionFor(states, overlay, key) {
+  const touching = states.decided.filter((d) => (overlay?.touches?.[d.id]?.keys ?? []).includes(key));
+  return touching.length ? touching[touching.length - 1] : null;
 }
 export function needsReview(decision, dependent, review) {
   if (!decision || !dependent?.updated) return false;

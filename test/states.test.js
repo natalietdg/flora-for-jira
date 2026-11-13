@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { latestDecision, needsReview, ownState, statesOf, stripLine } from '../src/states.js';
+import { decisionFor, latestDecision, needsReview, ownState, statesOf, stripLine } from '../src/states.js';
 import { adfToMarkdown, labelParagraph } from '../src/adf.js';
 
 const c = (id, markdown, author = 'Mei') => ({ id, author, authorId: author, created: '2026-11-04T09:00:00.000Z', markdown });
@@ -83,5 +83,19 @@ describe('stale dependents', () => {
     expect(needsReview(null, { updated: '2026-11-03T00:00:00.000Z' }, undefined)).toBe(false);
     expect(needsReview(decision, { updated: null }, undefined)).toBe(false);
     expect(latestDecision({ decided: [] })).toBeNull();
+  });
+});
+
+describe('decisionFor', () => {
+  it('uses the latest decision that picked the issue, never the newest decision on the thread', () => {
+    const states = statesOf([c('d1', '**Decided:** retry budget is 3'), c('d2', '**Decided:** start production at 10%')]);
+    const overlay = { touches: { d1: { keys: ['PAY-431'] } } };
+    expect(decisionFor(states, overlay, 'PAY-431').id).toBe('d1');
+    expect(decisionFor(states, overlay, 'PAY-398')).toBeNull();
+    expect(decisionFor(states, {}, 'PAY-431')).toBeNull();
+  });
+  it('returns the later decision when two pick the same issue', () => {
+    const states = statesOf([c('d1', '**Decided:** a'), c('d2', '**Decided:** b')]);
+    expect(decisionFor(states, { touches: { d1: { keys: ['X-1'] }, d2: { keys: ['X-1'] } } }, 'X-1').id).toBe('d2');
   });
 });
