@@ -154,3 +154,44 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
 .link { font: 500 12px/16px var(--ui); color: var(--brand); background: none; border: 0; cursor: pointer; padding: 0; text-align: right; }
 .link:hover { text-decoration: underline; }
+
+/* Rhythm: a 4px grid, three sizes (20/28 title, 16/24 card title, 14/21 body, 12/16 small), 24px between sections,
+   12px between cards, 16x20 inside a card. One scale for every screen so nothing sits closer or looser than its neighbour. */
+body { font: 14px/21px var(--ui); }
+.panel { padding: 12px 0 24px; }
+.crumbs { margin-bottom: 4px; }
+.title { margin: 0 0 12px; font: 600 20px/28px var(--ui); letter-spacing: -0.01em; }
+.tabbar { margin-bottom: 20px; }
+.tab { padding: 8px 10px 10px; }
+.hero { margin-bottom: 24px; padding: 20px 24px; gap: 0 28px; }
+.hero-title { font: 600 20px/28px var(--ui); text-wrap: balance; }
+.hero-main { gap: 8px; }
+.hero-before { gap: 8px; }
+.grid { gap: 24px; }
+.section-head { margin: 0 0 12px; }
+.card + .section-head { margin-top: 28px; }
+.section-head h2 { font: 600 16px/24px var(--ui); }
+.card { margin: 0 0 12px; padding: 16px 20px; }
+.card-head { margin-bottom: 8px; }
+.card-title { margin: 0 0 8px; font: 600 16px/24px var(--ui); text-wrap: balance; }
+.owner-line { margin: 0 0 10px; }
+.settles { margin: 12px 0 10px; padding: 12px 14px; gap: 4px; }
+.ruled { margin: 6px 0 10px; }
+.touches { margin: 10px 0 4px; }
+.source { margin: 0 0 8px; }
+.original { margin-top: 8px; }
+.card-actions { margin-top: 12px; }
+.card-plain .card-text { margin: 8px 0 4px; }
+.side { margin: 0 0 16px; padding: 16px 20px; }
+.side-sub { margin-bottom: 12px; }
+.rel { padding: 12px 0; }
+.rel:last-child { padding-bottom: 0; }
+.rel .label { margin-bottom: 4px; }
+.rel-key { margin: 0 0 6px; }
+.rel-text { margin: 0 0 6px; }
+.stale { margin-top: 10px; padding: 10px 12px; }
+.stale-head { margin-bottom: 8px; }
+.small { line-height: 16px; }
+.foot { margin-top: 24px; padding-top: 12px; }
+.ordered-row { padding: 12px 0; }
+.tl { padding: 6px 0 12px 26px; }

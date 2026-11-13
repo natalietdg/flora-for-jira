@@ -297,7 +297,7 @@ function decidedCard(item: Stated & { settles: Stated | null }, states: States):
   const card = el('article', 'card card-decided');
   card.append(cardHead('Decided', item, 'decided'));
   card.append(el('h3', 'card-title', firstLine(withoutRuledOut(item.text)).replace(/\.$/, '')));
-  card.append(ownerLine(item), touchesLine(item), sourceLine(item));
+  card.append(ownerLine(item));
   if (item.settles) {
     const settles = el('div', 'settles');
     const q = el('q', 'settles-q', firstLine(item.settles.text));
@@ -310,6 +310,7 @@ function decidedCard(item: Stated & { settles: Stated | null }, states: States):
     line.append(el('span', 'small', 'Ruled out'), document.createTextNode(` ${out.replace(/,\s*/g, ' · ')}`));
     card.append(line);
   }
+  card.append(touchesLine(item), sourceLine(item));
   const original = el('details', 'original');
   original.append(el('summary', undefined, 'Original decision'), el('p', 'original-text', item.text));
   card.append(original, actions(item, states));
@@ -561,9 +562,9 @@ function render(): void {
     if (unresolved.length) main.append(section('Still unresolved', unresolved.length), ...states.open.map((item) => openCard(item, states)), ...states.blocked.map((item) => blockedCard(item, states)));
     if (!states.decided.length && !unresolved.length) main.append(...unlabelled(states));
     const side = el('div', 'sidebar');
-    if (states.done.length || states.next) side.append(deliveryCard(states));
     const mentions = mentionedKeys(states);
     if (related.size) side.append(relatedCard(mentions, states));
+    if (states.done.length || states.next) side.append(deliveryCard(states));
     grid.append(main, side);
     parts.push(grid);
   }
