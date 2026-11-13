@@ -152,6 +152,7 @@ async function settle(answerId: string, openId: string | null): Promise<void> {
 // The row of small actions at the foot of a card: Mark as on your own comment, Tag as on others', links to settle.
 function actions(item: Stated, states: States): HTMLElement {
   const row = el('div', 'card-actions');
+  const field = (name: string, control: HTMLElement): HTMLElement => { const f = el('label', 'field'); f.append(el('span', undefined, name), control); return f; };
   const mine = item.authorId === discussion?.me.accountId;
   if (mine) {
     row.append(stateSelect(item.state, async (state) => {
@@ -169,18 +170,18 @@ function actions(item: Stated, states: States): HTMLElement {
   }
   if (item.state === 'open' && states.decided.length) {
     const pick = el('select', 'pick');
-    pick.append(new Option('Link a decision as the answer', ''));
+    pick.append(new Option('Choose a decision', ''));
     for (const decided of states.decided) pick.append(new Option(firstLine(decided.text), decided.id));
     pick.addEventListener('change', () => { if (pick.value) void settle(pick.value, item.id); });
-    row.append(pick);
+    row.append(field('Answered by', pick));
   }
-  if (item.state === 'decided') row.append(ownerSelect(item));
+  if (item.state === 'decided') row.append(field('Owner', ownerSelect(item)));
   if (item.state === 'decided' || item.state === 'next') {
     const pick = el('select', 'pick');
-    pick.append(new Option('Settles which question?', ''));
+    pick.append(new Option('Choose a question', ''));
     for (const open of [...states.open, ...(item.settles ? [item.settles] : [])]) pick.append(new Option(firstLine(open.text), open.id, false, item.settles?.id === open.id));
     pick.addEventListener('change', () => void settle(item.id, pick.value || null));
-    row.append(pick);
+    row.append(field('Answers', pick));
   }
   return row;
 }
@@ -201,21 +202,34 @@ function withKeys(text: string): HTMLElement {
 }
 
 // The hero: the next move in large type, who owns it, and on the right what its own sentence says must happen first.
-function hero(next: Stated, states: States): HTMLElement {
+function hero(next: Stated & { settles: Stated | null }, states: States): HTMLElement {
   const card = el('section', 'hero');
   const left = el('div', 'hero-main');
-  left.append(label(`Next move · ${byline(next)}`));
+  left.append(label('Next', 'label hero-label'));
   left.append(el('h2', 'hero-title', firstLine(next.text).replace(/\.$/, '') + '.'));
-  const owner = el('div', 'owner');
-  owner.append(avatar(next.author), el('span', 'owner-text', `${next.author} owns the next step`));
-  left.append(owner, actions(next, states));
+  const meta = el('p', 'hero-meta');
+  meta.append(avatar(next.author), document.createTextNode(`${next.author} · ${when(next.created)}`));
+  left.append(meta);
+  // Which question this answers: the explicit Settles pick, or how many open questions still wait.
+  if (next.settles) {
+    const q = el('p', 'hero-q');
+    q.append(el('span', 'hero-q-label', 'Answers'), el('q', undefined, firstLine(next.settles.text)), el('span', 'small', ` ${next.settles.author} · ${when(next.settles.created)}`));
+    left.append(q);
+  } else if (states.open.length) {
+    left.append(el('p', 'hero-q small', `${states.open.length} open question${states.open.length === 1 ? '' : 's'} not answered yet · below under Still unresolved`));
+  }
+  left.append(actions(next, states));
   card.append(left);
   const blockers = [...related.values()].filter((r) => BLOCKING.test(r.link ?? ''));
   if (blockers.length) {
     const right = el('div', 'hero-before');
-    right.append(label('Before this can happen'));
-    for (const b of blockers) right.append(el('p', 'before-key', `● ${b.key} must land · ${b.status}${b.owner ? ` · ${b.owner}` : ' · unassigned'}`));
-    right.append(el('p', 'small', `From Jira’s issue links: this issue ${blockers.map((b) => `${b.link} ${b.key}`).join(' and ')}`));
+    right.append(label('Waiting on'));
+    for (const b of blockers) {
+      const line = el('p', 'before-key');
+      line.append(el('b', 'key', b.key), document.createTextNode(`: ${b.status} · ${b.owner ?? 'unassigned'}`));
+      right.append(line);
+    }
+    right.append(el('p', 'small', `Jira link: this issue is blocked by ${blockers.map((b) => b.key).join(' and ')}`));
     card.append(right);
   }
   return card;
@@ -238,7 +252,7 @@ function ownerLine(item: Stated): HTMLElement {
 }
 function ownerSelect(item: Stated): HTMLSelectElement {
   const pick = el('select', 'pick');
-  pick.append(new Option('Decision owner…', ''));
+  pick.append(new Option('Not set', ''));
   const people = new Map<string, string>();
   for (const c of discussion?.comments ?? []) if (c.authorId) people.set(c.authorId, c.author);
   const current = decisionOwner(item);
@@ -275,9 +289,10 @@ function sourceLine(item: Stated): HTMLElement {
   const line = el('p', 'small source');
   const src = discussion?.overlay.sources?.[item.id];
   if (src) {
-    const a = el('a', undefined, src.url.replace(/^https?:\/\//, '').slice(0, 64));
+    let host = src.url; try { host = new URL(src.url).hostname.replace(/^www\./, ''); } catch { /* shown as typed */ }
+    const a = el('a', undefined, `Made in ${host} ↗`);
     a.href = src.url; a.target = '_blank'; a.rel = 'noopener';
-    line.append(document.createTextNode('Made in '), a, document.createTextNode(` · link added by ${src.by}`));
+    line.append(a, document.createTextNode(` · link added by ${src.by}`));
     return line;
   }
   const add = el('button', 'link', 'Decided elsewhere? Add the Slack or meeting link…');
@@ -396,11 +411,14 @@ const textarea = (value: string, placeholder: string, rows = 3): HTMLTextAreaEle
 function staleness(issue: Related, decision: Stated | null): HTMLElement[] {
   if (!discussion || !decision) return [];
   const review = discussion.overlay.reviews?.[issue.key];
-  if (review?.sourceId === decision.id) return [el('p', 'small reviewed', `✓ Confirmed unaffected by ${review.by} · ${when(review.at)}${review.reason ? ` · “${review.reason}”` : ''}`)];
+  if (review?.sourceId === decision.id) return [el('p', 'small reviewed', `✓ Unaffected by the decision of ${when(decision.created)} · ${review.by}, ${when(review.at)}${review.reason ? ` · “${review.reason}”` : ''}`)];
   if (!needsReview(decision, issue, review)) return [];
   const flag = el('div', 'stale');
   const head = el('p', 'stale-head');
-  head.append(lozenge('Needs review', 'warn'), el('span', 'small', `Decision of ${when(decision.created)} is newer than ${issue.key}’s last update, ${when(issue.updated ?? decision.created)}`));
+  head.append(lozenge('Needs review', 'warn'), el('span', 'small', `decision of ${when(decision.created)}`));
+  // The decision itself, so the reviewer sees what changed without leaving the card.
+  const quote = el('q', 'stale-quote', firstLine(withoutRuledOut(decision.text)));
+  const why = el('p', 'small', `${issue.key} was last updated ${when(issue.updated ?? decision.created)}, before this decision.`);
   // One name, all its roles: "Arjun (recorded it, owns PAY-431)" rather than Arjun twice.
   const owner = decisionOwner(decision);
   const byName = new Map<string, string[]>();
@@ -409,33 +427,33 @@ function staleness(issue: Related, decision: Stated | null): HTMLElement[] {
   else add(decision.author, owner ? 'owns the decision' : 'recorded it, owner not set');
   if (issue.owner) add(issue.owner, `owns ${issue.key}`);
   const roles = [...byName].map(([name, rs]) => `${name} (${rs.join(', ')})`);
+  const names = [...byName.keys()].join(' and ');
   const row = el('div', 'stale-actions');
   const form = el('div', 'compose');
   form.hidden = true;
   const note = el('p', 'small');
   const cancel = (): void => { form.hidden = true; form.replaceChildren(); };
-  const cancelButton = (): HTMLButtonElement => { const b = el('button', 'link', 'Cancel'); b.type = 'button'; b.addEventListener('click', cancel); return b; };
-  const confirm = el('button', 'button', 'Confirmed unaffected');
+  const buttons = (primary: HTMLButtonElement): HTMLElement => { const r = el('div', 'compose-actions'); const c = el('button', 'link', 'Cancel'); c.type = 'button'; c.addEventListener('click', cancel); r.append(primary, c); return r; };
+  const confirm = el('button', 'button', 'Unaffected ✓');
   confirm.type = 'button';
   confirm.addEventListener('click', () => {
-    const reason = textarea('', `One line on why ${issue.key} is unaffected; it is kept with the confirmation`, 2);
-    const save = el('button', 'button', 'Save confirmation'); save.type = 'button';
+    const reason = textarea('', `Why ${issue.key} is unaffected, in one line`, 2);
+    const save = el('button', 'button', 'Save'); save.type = 'button';
     save.addEventListener('click', () => void confirmUnaffected(issue.key, decision.id, reason.value.trim()));
-    form.replaceChildren(label(`Why is ${issue.key} unaffected by the decision of ${when(decision.created)}?`, 'small'), reason, save, cancelButton());
+    form.replaceChildren(label(`Mark ${issue.key} unaffected`, 'small'), reason, buttons(save));
     form.hidden = false;
   });
-  const who = roles.join(' and ');
-  const ask = el('button', 'button', `Check with ${who}`);
+  const ask = el('button', 'button', `Ask ${names}`);
   ask.type = 'button';
   ask.addEventListener('click', () => {
-    const message = textarea(`Needs review: the decision of ${when(decision.created)} on ${issueKey} is newer than ${issue.key}’s last update. Does ${issue.key} need changing, or is it unaffected?`, 'Your question, in your words');
+    const message = textarea(`The decision of ${when(decision.created)} on ${issueKey} is newer than ${issue.key}’s last update. Does ${issue.key} need changing, or is it unaffected?`, 'Your question, in your words');
     const post = el('button', 'button', `Post on ${issue.key}`); post.type = 'button';
-    post.addEventListener('click', () => { void askOwner(issue.key, decision.id, issue.ownerId, note, who, message.value); cancel(); });
-    form.replaceChildren(label(`Comment on ${issue.key} · mentions ${who} · quotes the decision under it`, 'small'), message, post, cancelButton());
+    post.addEventListener('click', () => { void askOwner(issue.key, decision.id, issue.ownerId, note, names, message.value); cancel(); });
+    form.replaceChildren(label(`Comment to post on ${issue.key}`, 'small'), message, el('p', 'small', `Mentions ${roles.join(', ')} · the decision is quoted under it`), buttons(post));
     form.hidden = false;
   });
   row.append(confirm, ask);
-  flag.append(head, row, form, note);
+  flag.append(head, quote, why, row, form, note);
   return [flag];
 }
 
