@@ -184,11 +184,13 @@ function actions(item: Stated, states: States): HTMLElement {
   if (mine) {
     row.append(stateSelect(item.state, async (state) => {
       if (!state) return;
+      if (state === 'decided') { row.append(whyForm(item)); return; }
       if (demo()) { await markByDrop(item.id, state); return; }
       const result = (await invoke('markOwn', { issueKey, commentId: item.id, label: STATE_WORDS[state] })) as { error?: string };
       if (result?.error) { row.append(el('span', 'error', result.error)); return; }
       await reload();
     }, 'Mark as…'));
+    if (item.state === 'decided' && !reasonOf(item.text)) { const add = el('button', 'link', 'Add why'); add.type = 'button'; add.addEventListener('click', () => row.append(whyForm(item))); row.append(add); }
   } else {
     row.append(stateSelect(item.taggedBy ? item.state : null, async (state) => {
       if (demo() && discussion) { if (state) await markByDrop(item.id, state); else { delete discussion.overlay.tags[item.id]; render(); } return; }
@@ -295,6 +297,33 @@ function ownerSelect(item: Stated): HTMLSelectElement {
     render();
   });
   return pick;
+}
+
+// Marking your own comment Decided asks why it won and what was ruled out, in the same gesture; both are optional
+// and go into the comment itself as "Because:" and "Not taken:", so they survive without the app.
+function whyForm(item: Stated): HTMLElement {
+  const form = el('div', 'compose');
+  const reason = el('input'); reason.placeholder = 'Because… (why this option won, optional)';
+  const notTaken = el('input'); notTaken.placeholder = 'Not taken: … (the options ruled out, optional)';
+  const save = el('button', 'button primary', 'Mark as Decided'); save.type = 'button';
+  const cancel = el('button', 'link', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => form.remove());
+  save.addEventListener('click', async () => {
+    if (!discussion) return;
+    if (demo()) {
+      const c = discussion.comments.find((x) => x.id === item.id);
+      if (c) {
+        const clause = (name: string, value: string): string => (value.trim() ? ` ${name}: ${value.trim().replace(/\.$/, '')}.` : '');
+        c.markdown = `**Decided:** ${withoutReason(c.markdown.replace(/^\*\*[^*]+\*\*\s*/, ''))}${clause('Because', reason.value)}${clause('Not taken', notTaken.value)}`;
+      }
+      render(); return;
+    }
+    const result = (await invoke('markOwn', { issueKey, commentId: item.id, label: 'Decided', reason: reason.value, notTaken: notTaken.value })) as { error?: string };
+    if (result?.error) { form.append(el('span', 'error', result.error)); return; }
+    await reload();
+  });
+  const actionsRow = el('div', 'compose-actions'); actionsRow.append(save, cancel);
+  form.append(label('Why did this win?', 'small'), reason, notTaken, actionsRow);
+  return form;
 }
 
 // Touches: the decision's own pick of the affected issues it changes, as toggles over Affected work. Nothing is pre-ticked.

@@ -65,12 +65,16 @@ resolver.define('focus', async ({ payload }) => {
 
 // Mark as…: writes the bold label into the caller's own comment, so the state lives in Jira and survives uninstall.
 resolver.define('markOwn', async ({ payload }) => {
-  const { issueKey, commentId, label } = payload;
+  const { issueKey, commentId, label, reason, notTaken } = payload;
   const me = await currentUser();
   const existing = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment/${commentId}`);
   const comment = await existing.json();
   if (comment.author?.accountId !== me.accountId) return { error: 'Only your own comments can be marked; tag someone else’s instead.' };
   const body = labelParagraph(label, comment.body);
+  // A Decided can carry its why and what was ruled out, as a second paragraph in the same conventions the panel reads.
+  const clause = (name, value) => (value?.trim() ? `${name}: ${value.trim().replace(/\.$/, '')}.` : '');
+  const extra = [clause('Because', reason), clause('Not taken', notTaken)].filter(Boolean).join(' ');
+  if (extra) body.content.push({ type: 'paragraph', content: [{ type: 'text', text: extra }] });
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment/${commentId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
