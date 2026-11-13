@@ -37,6 +37,6 @@ Demo without Jira: `cd static/panel && npx vite preview` then `/?demo`, `/?demo=
 
 ## Scopes and storage
 
-`read:jira-work`, `write:jira-work`, `storage:app`. Everything the app stores (tags, settles, owners, touches, reviews, sources, focus) lives in Forge storage on your site. Labels go into your own comments and survive uninstall. No outbound calls.
+`read:jira-work`, `write:jira-work`, `storage:app`. Tags, settles, owners, touches, reviews and sources are stored as a property on the issue itself, so they stay with the issue after uninstall; labels go into your own comments. Only your focus lanes live in Forge storage. No outbound calls.
 
 `BUILD-PLAN.md` holds the decisions this was built from, the prior art checked on the Marketplace, what people complain about, and what is left out on purpose.

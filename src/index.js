@@ -8,7 +8,15 @@ import { commentBody, sampleComments, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY } from 
 
 const resolver = new Resolver();
 
-const overlayKey = (issueKey) => `overlay:${issueKey}`;
+const PROPERTY = 'petal-overlay'; // issue property key: tags, settles, owners, touches, reviews, sources
+async function writeOverlay(issueKey, overlay) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(overlay),
+  });
+  if (!res.ok) throw new Error(`Jira ${res.status} saving the panel’s picks on ${issueKey}`);
+}
 
 async function readComments(issueKey) {
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=created&maxResults=200`);
@@ -31,7 +39,10 @@ async function readSummary(issueKey) {
 }
 
 async function readOverlay(issueKey) {
-  return { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, ...((await storage.get(overlayKey(issueKey))) ?? {}) };
+  // The overlay is a Jira issue property, so it stays on the issue after the app is uninstalled, next to the comments.
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY}`);
+  const stored = res.ok ? (await res.json()).value ?? {} : {};
+  return { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, ...stored };
 }
 
 // Focus: one person's Today / Tomorrow / Later lanes across every issue, placed only by their own drag.
@@ -91,7 +102,7 @@ resolver.define('tag', async ({ payload }) => {
   const overlay = await readOverlay(issueKey);
   if (label) overlay.tags[commentId] = { label, by: me.displayName, at: new Date().toISOString() };
   else delete overlay.tags[commentId];
-  await storage.set(overlayKey(issueKey), overlay);
+  await writeOverlay(issueKey, overlay);
   return { overlay };
 });
 
@@ -101,7 +112,7 @@ resolver.define('settle', async ({ payload }) => {
   const overlay = await readOverlay(issueKey);
   if (openId) overlay.settles[decidedId] = openId;
   else delete overlay.settles[decidedId];
-  await storage.set(overlayKey(issueKey), overlay);
+  await writeOverlay(issueKey, overlay);
   return { overlay };
 });
 
@@ -145,7 +156,7 @@ resolver.define('own', async ({ payload }) => {
   const overlay = await readOverlay(issueKey);
   if (ownerId) overlay.owners[commentId] = { accountId: ownerId, name: ownerName, by: me.displayName, at: new Date().toISOString() };
   else delete overlay.owners[commentId];
-  await storage.set(overlayKey(issueKey), overlay);
+  await writeOverlay(issueKey, overlay);
   return { overlay };
 });
 
@@ -156,7 +167,7 @@ resolver.define('touch', async ({ payload }) => {
   const overlay = await readOverlay(issueKey);
   if (keys.length) overlay.touches[decidedId] = { keys: [...new Set(keys)], by: me.displayName, at: new Date().toISOString() };
   else delete overlay.touches[decidedId];
-  await storage.set(overlayKey(issueKey), overlay);
+  await writeOverlay(issueKey, overlay);
   return { overlay };
 });
 
@@ -168,7 +179,7 @@ resolver.define('source', async ({ payload }) => {
   if (url && !/^https?:\/\//i.test(url)) return { error: 'A source is a link, starting with http:// or https://.' };
   if (url) overlay.sources[commentId] = { url, by: me.displayName, at: new Date().toISOString() };
   else delete overlay.sources[commentId];
-  await storage.set(overlayKey(issueKey), overlay);
+  await writeOverlay(issueKey, overlay);
   return { overlay };
 });
 
@@ -178,7 +189,7 @@ resolver.define('review', async ({ payload }) => {
   const me = await currentUser();
   const overlay = await readOverlay(issueKey);
   overlay.reviews[dependentKey] = { by: me.displayName, at: new Date().toISOString(), sourceId, reason: reason.trim() };
-  await storage.set(overlayKey(issueKey), overlay);
+  await writeOverlay(issueKey, overlay);
   return { overlay };
 });
 
@@ -246,7 +257,7 @@ export async function recordDecision(payload) {
   if (sourceUrl && /^https?:\/\//i.test(sourceUrl)) {
     const overlay = await readOverlay(issueKey);
     overlay.sources[comment.id] = { url: sourceUrl, by: comment.author?.displayName ?? 'Rovo', at: new Date().toISOString() };
-    await storage.set(overlayKey(issueKey), overlay);
+    await writeOverlay(issueKey, overlay);
   }
   return { commentId: comment.id, message: `Recorded as a Decided comment on ${issueKey}. In the panel, pick the question it settles and the issues it touches.` };
 }
