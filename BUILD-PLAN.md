@@ -65,7 +65,7 @@ The #250 rule holds here too: an affected item appears only with evidence of the
 
 Built today in the panel: the Affected work card reads the issue's own links from Jira (link type as the reason), plus the issues the stated comments name, each with status and owner. PRs, flags and runbook pages are the next evidence sources, in that order.
 
-## Stale dependents (her idea, 2026-11-12): cache invalidation for company knowledge
+## Stale dependents (pasted from an external review on 2026-11-12; her call was to build it): cache invalidation for company knowledge
 
 When a source changes, the content that depends on it is marked "needs review" with a named owner, and stays marked until it is updated or confirmed unaffected. Checked on the Marketplace the same day: every staleness app is time-based or view-based (Stale Content Auditor 5 installs, Page Review & Outdated Pages, Better Content Archiving 1,083 installs, Pulse Content Health 143, Scroll Content Manager 2,477). Owners and "still accurate, one click" exist; a change in a source flagging its dependents does not appear on any listing. AppFox and AURA expire an approval when the approved page itself is edited, which is the page invalidating itself, not its dependents.
 
