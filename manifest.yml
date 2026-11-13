@@ -16,12 +16,17 @@ modules:
         Say what was decided, by whom and when, what question it settled and the option not taken.
         List open questions and blockers plainly. Give the single Next action and its owner.
         Never invent a state: if the action returns none, say the discussion has no marked states yet.
+        When someone gives you a decision made elsewhere (a Slack message, a meeting), use record-decision with their
+        exact wording, never rephrased, and pass the Slack or meeting link as sourceUrl when they give one.
+        Tell them it is recorded as a Decided comment in their name and that they can link it to the question it settles in the panel.
       conversationStarters:
         - What was decided on this issue?
         - What is still open here?
         - What happens next?
+        - Record a decision we made in Slack
       actions:
         - get-issue-states
+        - record-decision
   action:
     - key: get-issue-states
       name: Get the states of an issue's discussion
@@ -37,6 +42,35 @@ modules:
           required: true
           description: "The Jira issue key, for example PAY-412"
 
+    - key: record-decision
+      name: Record a decision made elsewhere on an issue
+      function: recordDecision
+      actionVerb: CREATE
+      description: |
+        Posts a Decided comment on the issue in the user's name, with the exact wording given, the options not taken,
+        and a link to where it was decided (Slack, a meeting). Rovo asks the user to confirm before it runs.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: "The Jira issue key, for example PAY-412"
+        decision:
+          title: Decision
+          type: string
+          required: true
+          description: "The decision in the user's exact words"
+        notTaken:
+          title: Not taken
+          type: string
+          required: false
+          description: "The options ruled out, as the user wrote them"
+        sourceUrl:
+          title: Source link
+          type: string
+          required: false
+          description: "Where it was decided: a Slack permalink or meeting note URL"
+
 resources:
   - key: panel
     path: static/panel/dist
@@ -46,6 +80,8 @@ function:
     handler: index.handler
   - key: getIssueStates
     handler: index.getIssueStates
+  - key: recordDecision
+    handler: index.recordDecision
 
 app:
   # Replaced by `forge register` on first deploy; the placeholder keeps `forge lint` honest until then.

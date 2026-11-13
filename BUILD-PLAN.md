@@ -74,6 +74,18 @@ How it fits each entry, with the evidence rule intact:
 - Jira (built 2026-11-12): the latest Decided comment newer than an affected issue's last update marks that issue "needs review" in Affected work, with two roles named apart: who wrote the decision (answers what it means) and who owns the dependent issue (answers whether it is affected). Confirmed unaffected is stored with who, when and which decision; Check with posts a comment on the dependent issue quoting the decision and mentioning both people. Earlier wording: a Decided superseded by a newer Decided marks every item in Affected work "needs review" (linked issues, named issues; later PRs and flags). The owner is the assignee. Cleared by a comment on the dependent issue or a "confirmed unaffected" click, which the app stores with who and when.
 - Policies: merging a proposal marks every page that links to the policy, or includes an excerpt of it, "needs review" (Confluence backlinks and excerpt includes are evidence; CQL finds them). Owner is the page owner. Cleared by an edit after the merge date or a "confirmed unaffected" click. Content outside Atlassian (expense form limits) cannot be flagged and the screen says so.
 
+## What people actually complain about (2026-11-13)
+
+Three read-only sweeps of Atlassian Community, Hacker News and the Arctic Shift Reddit archive (reddit.com itself was unreachable), quotes fetched rather than taken from snippets. The audit entry is #293.
+
+Jira, in order of recurrence and heat: the decision is in the thread but not retrievable (pin-a-comment has 407 votes since 2020); any added structure gets skipped and people read the thread anyway; decisions made in Slack or a call never reach the ticket; the "why" is missing for the next person; decision logs in Confluence exist and nobody updates them; dependencies live in heads, not fields. AI summaries are resented for being forced on, slow, un-closeable and for fabricating content. No complaint was found anywhere for "the dependent ticket was never updated after a decision changed"; stale dependents are our idea, not an observed pain, and are pitched last.
+
+Confluence: approval is a label on a page, not on a version; there is no way to propose a change without editing the live page (CONFCLOUD-82676, 20 votes, no reply); nobody knows which of three pages is current; page history cannot say what changed and why; readers cannot say "I read version 8" and owners cannot see who has not; approvers are not notified and do not respond; admins want publish held until go-live. Comala and AppFox are called expensive, cloud-crippled and confusing; the native beta is Premium-only and gates only the first publish.
+
+Pitch order after this: Jira, the decision reaches the ticket (Rovo record-decision from a pasted Slack message), the decision linked to its question, why it was decided, then affected work, then stale dependents. Policies, propose from your own draft without touching the live page, approvals bound to that wording, receipts an auditor can read, effective date, then read receipts.
+
+Changes queued from it, in order: (1) Rovo `record-decision` action, built; (2) a useful first screen on an unmarked thread, built; (3) pitch order, this section; (4) Policies: one Confluence comment mentioning each reviewer when a proposal opens; (5) merge held until the effective date by a scheduled trigger; (6) per-version "I've read this" with a who-has-not list; (7) a printable diff for approvers outside Confluence. Left out: cross-page contradiction detection, self-approval for one-person teams.
+
 ## Left out on purpose
 
 - AI-guessed states (decision #250): a wrong Decided is worse than none.

@@ -72,7 +72,14 @@ async function load(): Promise<void> {
   const theme = params.get('theme');
   if (theme) document.documentElement.dataset.theme = theme;
   inOrder = location.hash === '#order';
-  if (params.has('demo')) { issueKey = 'PAY-412'; projectKey = 'PAY'; discussion = DEMO; related = new Map(DEMO_RELATED.map((r) => [r.key, r])); render(); return; }
+  if (params.has('demo')) {
+    isDemo = true; issueKey = 'PAY-412'; projectKey = 'PAY'; related = new Map(DEMO_RELATED.map((r) => [r.key, r]));
+    // ?demo=unlabelled: the same thread before anyone marked anything, the way most real threads arrive.
+    discussion = params.get('demo') === 'unlabelled'
+      ? { ...DEMO, overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, comments: DEMO.comments.map((c) => ({ ...c, markdown: c.markdown.replace(/^\*\*[^*]+\*\*\s*/, '') })) }
+      : DEMO;
+    render(); return;
+  }
   const context = (await view.getContext()) as { extension?: { issue?: { key?: string }; project?: { key?: string } } };
   issueKey = context.extension?.issue?.key ?? '';
   projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
@@ -100,7 +107,8 @@ function stateSelect(current: State | null, onPick: (state: State | '') => void,
 }
 
 // In the demo there is no Forge behind the panel, so overlay changes apply locally and comments are described, not posted.
-const demo = (): boolean => discussion === DEMO;
+let isDemo = false;
+const demo = (): boolean => isDemo;
 
 async function confirmUnaffected(dependentKey: string, sourceId: string, reason: string): Promise<void> {
   if (!discussion) return;
@@ -453,6 +461,28 @@ function relatedCard(mentions: { key: string; by: Stated }[], states: States): H
   return card;
 }
 
+// Nothing marked yet: most real threads arrive like this. The latest word from each person, with the issues it names,
+// is still worth reading, and Mark as or Tag as sits on each card so the first state is one click away.
+function unlabelled(states: States): HTMLElement[] {
+  const latest = new Map<string, Comment>();
+  for (const c of discussion?.comments ?? []) latest.set(c.author, c);
+  const people = [...latest.values()].sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+  const parts: HTMLElement[] = [section('Latest from each person', people.length)];
+  parts.push(el('p', 'small muted', states.total ? 'Nothing is marked yet. Mark your own comment or tag someone else’s as Decided, Open, Blocked, Done or Next, and this view reorganises around it.' : ''));
+  for (const c of people) {
+    const item: Stated = { ...c, state: null, text: c.markdown.replace(/\*\*/g, ''), taggedBy: null };
+    const card = el('article', 'card card-plain');
+    const head = el('div', 'card-head');
+    head.append(avatar(c.author), el('b', undefined, c.author), el('span', 'date', when(c.created)));
+    card.append(head, el('p', 'card-text', firstLine(item.text)));
+    const keys = keysIn(item.text).filter((k) => related.has(k));
+    if (keys.length) card.append(el('p', 'small', `Names ${keys.join(', ')}`));
+    card.append(actions(item, states));
+    parts.push(card);
+  }
+  return parts;
+}
+
 function header(states: States): HTMLElement[] {
   const unresolved = states.open.length + states.blocked.length;
   const crumbs = el('p', 'crumbs', `${discussion?.project || projectKey} / Issue discussion`);
@@ -526,7 +556,7 @@ function render(): void {
     if (states.decided.length) main.append(section('Carry this forward'), ...states.decided.map((item) => decidedCard(item, states)));
     const unresolved = [...states.open, ...states.blocked];
     if (unresolved.length) main.append(section('Still unresolved', unresolved.length), ...states.open.map((item) => openCard(item, states)), ...states.blocked.map((item) => blockedCard(item, states)));
-    if (!states.decided.length && !unresolved.length) main.append(el('p', 'muted', 'Nothing marked yet. Open the original thread and use Mark as or Tag as on a comment.'));
+    if (!states.decided.length && !unresolved.length) main.append(...unlabelled(states));
     const side = el('div', 'sidebar');
     if (states.done.length || states.next) side.append(deliveryCard(states));
     const mentions = mentionedKeys(states);

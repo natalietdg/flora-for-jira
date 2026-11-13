@@ -208,6 +208,28 @@ resolver.define('seedSample', async ({ payload }) => {
 
 export const handler = resolver.getDefinitions();
 
+// The Rovo action that brings a Slack or meeting decision into the ticket: a Decided comment in the user's own words,
+// posted as the user after Rovo's confirmation step, with the source link kept beside it. Nothing is rephrased.
+export async function recordDecision(payload) {
+  const input = payload?.inputs ?? payload ?? {};
+  const { issueKey, decision, notTaken, sourceUrl } = input;
+  if (!issueKey || !decision?.trim()) return { error: 'issueKey and decision are required' };
+  const text = `**Decided:** ${decision.trim()}${notTaken?.trim() ? ` Not taken: ${notTaken.trim().replace(/\.$/, '')}.` : ''}`;
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body: commentBody(text) }),
+  });
+  if (!res.ok) return { error: `Jira ${res.status} posting the decision on ${issueKey}` };
+  const comment = await res.json();
+  if (sourceUrl && /^https?:\/\//i.test(sourceUrl)) {
+    const overlay = await readOverlay(issueKey);
+    overlay.sources[comment.id] = { url: sourceUrl, by: comment.author?.displayName ?? 'Rovo', at: new Date().toISOString() };
+    await storage.set(overlayKey(issueKey), overlay);
+  }
+  return { commentId: comment.id, message: `Recorded as a Decided comment on ${issueKey}. In the panel, pick the question it settles and the issues it touches.` };
+}
+
 // The Rovo action: the same grouping the panel shows, as plain data.
 export async function getIssueStates(payload) {
   const issueKey = payload?.issueKey ?? payload?.inputs?.issueKey;

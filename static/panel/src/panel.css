@@ -126,6 +126,9 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .rel-text { margin: 0 0 4px; font-size: 13px; line-height: 18px; color: var(--muted); }
 .rel-owner { margin: 0; font-size: 12px; line-height: 16px; color: var(--fg); display: flex; align-items: center; gap: 6px; }
 .rel-owner .avatar { width: 20px; height: 20px; font-size: 9px; }
+.card-plain .card-head { display: flex; align-items: center; gap: 8px; }
+.card-plain .card-text { margin: 6px 0 4px; }
+.card-plain .card-actions { display: flex; } /* on an unmarked thread the first Mark as is the point, so it is always visible */
 .touches { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 0; }
 .touches .chip { cursor: pointer; opacity: .55; background: transparent; }
 .touches .chip.chip-on { opacity: 1; border-color: var(--brand); color: var(--brand); }
