@@ -17,7 +17,7 @@ interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settl
 interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
 
 // The bridge only works inside Jira's iframe, so it loads lazily; a preview or the seeded demo never touches it.
-type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown> } };
+type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown>; close: (payload?: unknown) => Promise<void> }; Modal: new (opts: { resource: string; size?: string; context?: Record<string, unknown>; onClose?: (payload?: unknown) => void }) => { open: () => Promise<void> } };
 let bridge: Bridge | null = null;
 const invoke = async (key: string, payload?: Record<string, unknown>): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).invoke(key, payload);
 const view = { getContext: async (): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.getContext() };
@@ -96,8 +96,11 @@ async function load(): Promise<void> {
   const context = (await view.getContext()) as { extension?: { issue?: { key?: string }; project?: { key?: string } } };
   issueKey = context.extension?.issue?.key ?? '';
   projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
+  const modal = (context as { extension?: { modal?: { focusModal?: boolean; issueKey?: string; projectKey?: string } } }).extension?.modal;
+  if (modal?.focusModal) { inModal = true; issueKey = modal.issueKey ?? ''; projectKey = modal.projectKey ?? ''; if (issueKey) await reload(); else await loadFocusPage(); return; }
   if (!issueKey) { await loadFocusPage(); return; }
   await reload();
+  if (focusOf().date !== todayStr()) void openDayModal();
 }
 
 // Related issues load after the first paint; the panel never waits on them.
@@ -594,23 +597,7 @@ function focusBox(states: States): HTMLElement {
   const box = el('section', 'focus');
   const head = el('div', 'section-head');
   const me = discussion?.me.displayName ?? 'you';
-  // 1. A new day: ask once, then roll Tomorrow into Today.
-  if (f.date !== todayStr()) {
-    const carried = f.lanes.tomorrow.length;
-    const count = f.lanes.today.length + carried;
-    head.append(el('h2', undefined, 'Start of day'), el('span', 'small', me));
-    const prompt = el('div', 'day-prompt');
-    prompt.append(el('p', 'day-text', count ? `${count} item${count === 1 ? '' : 's'} in Today${carried ? `, ${carried} carried over from Tomorrow` : ''}. Review the list, or continue with it?` : 'Nothing in your focus yet. Place what you will work on today?'));
-    const row = el('div', 'compose-actions');
-    const review = el('button', 'button primary', count ? 'Review today’s focus' : 'Place items'); review.type = 'button';
-    review.addEventListener('click', () => void saveFocus({ ...rolled(f), expanded: true }));
-    const keep = el('button', 'button', 'Continue with it'); keep.type = 'button';
-    keep.addEventListener('click', () => void saveFocus({ ...rolled(f), expanded: false }));
-    row.append(review, keep);
-    prompt.append(row);
-    box.append(head, prompt);
-    return box;
-  }
+  if (f.date !== todayStr()) { head.append(el('h2', undefined, 'Today'), el('span', 'small', 'waiting for your start-of-day choice')); box.append(head); return box; }
   // 2. Continue mode: just Today, compact, one click to edit.
   if (!f.expanded) {
     head.append(el('h2', undefined, 'Today'), el('span', 'small', `${f.lanes.today.length} item${f.lanes.today.length === 1 ? '' : 's'} · ${me}`));
@@ -643,6 +630,72 @@ function focusBox(states: States): HTMLElement {
     box.append(tray);
   }
   return box;
+}
+
+// ---- Start of day: the first landing of a new day opens a modal. Inside Jira it is a real modal from the Forge
+// bridge, loading this same resource with focusModal in its context; in the demo it is an overlay over the panel.
+let modalMode: 'prompt' | 'lanes' = 'prompt';
+let inModal = false;
+const modalPayload = (): Record<string, unknown> => ({ focusModal: true, issueKey, projectKey });
+async function openDayModal(): Promise<void> {
+  const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge);
+  await new b.Modal({ resource: 'panel', size: 'large', context: modalPayload(), onClose: () => void reload() }).open();
+}
+async function closeDayModal(): Promise<void> {
+  if (inModal && !demo()) { await (bridge as Bridge).view.close(); return; }
+  modalMode = 'prompt';
+  render();
+}
+function dayModalContent(states: States): HTMLElement {
+  const f = focusOf();
+  const me = discussion?.me.displayName ?? 'you';
+  const wrap = el('div', 'modal-body');
+  if (modalMode === 'prompt') {
+    const carried = f.lanes.tomorrow.length;
+    const count = f.lanes.today.length + carried;
+    wrap.append(el('p', 'label', `Start of day · ${me}`));
+    wrap.append(el('h2', 'modal-title', count ? `${count} item${count === 1 ? '' : 's'} in your focus for today` : 'Nothing in your focus yet'));
+    wrap.append(el('p', 'modal-text', count ? `${carried ? `${carried} carried over from Tomorrow. ` : ''}Review the list, or continue with it as it is?` : 'Place what you will work on today, or continue without a list.'));
+    const preview = el('div', 'today-row');
+    for (const item of [...f.lanes.today, ...f.lanes.tomorrow]) { const chip = el('span', 'today-chip'); chip.append(lozenge(item.kind, item.lz), el('b', 'key', item.issueKey), document.createTextNode(` ${item.text}`)); preview.append(chip); }
+    if (count) wrap.append(preview);
+    const row = el('div', 'compose-actions');
+    const review = el('button', 'button primary', count ? 'Review today’s focus' : 'Place items'); review.type = 'button';
+    review.addEventListener('click', () => { modalMode = 'lanes'; void saveFocus({ ...rolled(f), expanded: true }); });
+    const keep = el('button', 'button', count ? 'Continue with it' : 'Continue without'); keep.type = 'button';
+    keep.addEventListener('click', () => { void saveFocus({ ...rolled(f), expanded: false }).then(closeDayModal); });
+    row.append(review, keep);
+    wrap.append(row);
+    return wrap;
+  }
+  wrap.append(el('p', 'label', `Today’s focus · ${me}`));
+  const lanes = el('div', 'lanes');
+  lanes.append(laneColumn('today', 'Today', f.lanes.today), laneColumn('tomorrow', 'Tomorrow', f.lanes.tomorrow), laneColumn('later', 'Later', f.lanes.later));
+  wrap.append(lanes);
+  const placed = new Set([...f.lanes.today, ...f.lanes.tomorrow, ...f.lanes.later].map((i) => i.ref));
+  const rest = issueKey ? focusItems(states).filter((i) => !placed.has(i.ref)) : [];
+  if (rest.length) {
+    const tray = el('div', 'tray');
+    tray.append(el('p', 'label', `On ${issueKey}, not placed · ${rest.length}`));
+    const list = el('div', 'tray-list');
+    for (const item of rest) list.append(focusCard(item, null));
+    tray.append(list);
+    dropTarget(tray, (p) => { if (typeof p !== 'string') void placeFocus(p, null, null); });
+    wrap.append(tray);
+  }
+  const done = el('button', 'button primary', 'Done for today'); done.type = 'button';
+  done.addEventListener('click', () => { void saveFocus({ ...focusOf(), expanded: false }).then(closeDayModal); });
+  const row = el('div', 'compose-actions'); row.append(done);
+  wrap.append(row);
+  return wrap;
+}
+function dayOverlay(states: States): HTMLElement {
+  const backdrop = el('div', 'modal-backdrop');
+  const box = el('div', 'modal');
+  box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+  box.append(dayModalContent(states));
+  backdrop.append(box);
+  return backdrop;
 }
 
 // ---- Drag to mark: drop a comment from the thread onto a state; your own gets Mark as, anyone else's gets Tag as.
@@ -726,8 +779,11 @@ function render(): void {
   const states = statesOf(discussion.comments, discussion.overlay) as States;
   const parts: HTMLElement[] = [...header(states)];
 
+  if (inModal) { panel.replaceChildren(dayModalContent(states)); return; }
+  const newDay = focusOf().date !== todayStr() || modalMode === 'lanes';
   if (focusOnly) {
     panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'My focus'), focusBox(states), el('p', 'small muted', 'Placed by you on each issue’s panel, or here. Ask Rovo “What is my focus today?” anywhere it runs.'));
+    if (newDay && demo()) panel.append(dayOverlay(states));
     return;
   }
   if (inOrder) {
@@ -767,6 +823,7 @@ function render(): void {
   all.addEventListener('click', () => { inOrder = !inOrder; render(); });
   foot.append(all);
   parts.push(foot);
+  if (newDay && demo()) parts.push(dayOverlay(states));
   panel.replaceChildren(...parts);
 }
 
