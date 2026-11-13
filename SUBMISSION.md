@@ -29,3 +29,17 @@ Users do not want structure they have to maintain. The panel has to be useful on
 ## What's next
 
 PRs from Jira dev-status and feature flags as affected work, with the same evidence rule. The focus list in the Rovo Slack app.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  J[Jira issue: comments, links, remote links] -->|REST, as the user| R[Forge resolver]
+  R --> P[Issue panel / My focus page]
+  R --> S[(Issue property: picks)]
+  R --> F[(Forge storage: focus per person)]
+  A[Rovo agent: states, record decision, my focus] --> R
+  M[Rovo MCP] --> A
+  P -->|Mark as, labels| J
+  P -->|Check with, record| J
+```

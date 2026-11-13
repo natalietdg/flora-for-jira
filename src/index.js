@@ -146,7 +146,11 @@ resolver.define('related', async ({ payload }) => {
     const { fields = {} } = await res.json();
     Object.assign(issue, { owner: fields.assignee?.displayName ?? null, ownerId: fields.assignee?.accountId ?? null, updated: fields.updated ?? null });
   }));
-  return [...found.values()];
+  // Pages linked from the issue (Confluence pages, runbooks): the remote link is the evidence; no page is read.
+  const pages = [];
+  const remote = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`);
+  if (remote.ok) for (const r of await remote.json()) if (r.object?.url) pages.push({ title: r.object.title ?? r.object.url, url: r.object.url, app: r.application?.name ?? null, relationship: r.relationship ?? null });
+  return { issues: [...found.values()], pages };
 });
 
 // Decision owner: who owns the decision, set explicitly, apart from who typed the comment that records it.

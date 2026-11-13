@@ -27,6 +27,8 @@ let issueKey = '';
 let projectKey = '';
 let discussion: Discussion | null = null;
 let related = new Map<string, Related>();
+interface LinkedPage { title: string; url: string; app: string | null; relationship: string | null }
+let pages: LinkedPage[] = [];
 let inOrder = false;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -90,6 +92,7 @@ async function load(): Promise<void> {
   inOrder = location.hash === '#order';
   if (params.has('demo')) {
     isDemo = true; issueKey = 'PAY-412'; projectKey = 'PAY'; related = new Map(DEMO_RELATED.map((r) => [r.key, r]));
+    pages = [{ title: 'Runbook: payout retries', url: 'https://example.atlassian.net/wiki/spaces/PAY/pages/4210/Runbook+payout+retries', app: 'Confluence', relationship: 'mentioned in' }];
     // ?demo=unlabelled: the same thread before anyone marked anything, the way most real threads arrive.
     if (params.get('demo') === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     discussion = params.get('demo') === 'unlabelled'
@@ -122,8 +125,9 @@ async function reload(): Promise<void> {
   render();
   if (discussion === DEMO) return;
   const keys = mentionedKeys(statesOf(discussion.comments, discussion.overlay) as States).map((m) => m.key);
-  const found = (await invoke('related', { issueKey, keys })) as Related[];
-  related = new Map(found.map((r) => [r.key, r]));
+  const found = (await invoke('related', { issueKey, keys })) as { issues: Related[]; pages: LinkedPage[] };
+  related = new Map(found.issues.map((r) => [r.key, r]));
+  pages = found.pages;
   render();
 }
 
@@ -540,6 +544,15 @@ function relatedCard(mentions: { key: string; by: Stated }[], states: States): H
     if (!decision) block.append(el('p', 'small muted', 'No decision picks this issue yet'));
     card.append(block);
   }
+  for (const page of pages) {
+    const block = el('div', 'rel');
+    block.append(label(`${page.relationship ?? 'linked'} · ${page.app ?? 'page'} · from Jira`));
+    const head = el('p', 'rel-key');
+    const a = el('a', 'key', page.title); a.href = page.url; a.target = '_blank'; a.rel = 'noopener';
+    head.append(a);
+    block.append(head, el('p', 'small muted', 'Linked from this issue. Whether it reflects the decision is for its owner to say; the app does not read it.'));
+    card.append(block);
+  }
   return card;
 }
 
@@ -855,7 +868,7 @@ function render(): void {
     if (!states.decided.length && !unresolved.length) main.append(...unlabelled(states));
     const side = el('div', 'sidebar');
     const mentions = mentionedKeys(states);
-    if (related.size) side.append(relatedCard(mentions, states));
+    if (related.size || pages.length) side.append(relatedCard(mentions, states));
     if (states.done.length || states.next) side.append(deliveryCard(states));
     grid.append(main, side);
     parts.push(grid);
