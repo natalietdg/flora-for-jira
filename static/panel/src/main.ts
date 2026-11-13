@@ -45,6 +45,10 @@ const keysIn = (text: string): string[] => [...new Set(text.match(ISSUE_KEY) ?? 
 const NOT_TAKEN = /\bnot taken:\s*(.+)$/is;
 const ruledOut = (text: string): string | null => NOT_TAKEN.exec(text)?.[1]?.trim().replace(/\.$/, '') ?? null;
 const withoutRuledOut = (text: string): string => text.replace(NOT_TAKEN, '').trim();
+// "Because: …" is the other convention: why the chosen option won, as the author wrote it.
+const BECAUSE = /\bbecause:\s*(.+)$/is;
+const reasonOf = (text: string): string | null => BECAUSE.exec(withoutRuledOut(text))?.[1]?.trim().replace(/\.$/, '') ?? null;
+const withoutReason = (text: string): string => withoutRuledOut(text).replace(BECAUSE, '').trim();
 // A precondition is shown only from a Jira link that says this issue is blocked; never from the wording of a comment.
 const BLOCKING = /^is blocked by$/i;
 
@@ -63,7 +67,7 @@ const DEMO: Discussion = {
     { id: 'c1', author: 'Mei', authorId: 'mei', created: '2026-11-04T09:00:00.000Z', markdown: 'Proposing we cap at 5 retries with backoff, thoughts?' },
     { id: 'c2', author: 'Arjun', authorId: 'arjun', created: '2026-11-04T09:20:00.000Z', markdown: '5 feels high given the partner rate limit, what about 3?' },
     { id: 'c3', author: 'Dana', authorId: 'dana', created: '2026-11-04T09:40:00.000Z', markdown: '**Open:** do webhook retries share this budget?' },
-    { id: 'c4', author: 'Arjun', authorId: 'arjun', created: '2026-11-04T10:05:00.000Z', markdown: '**Decided:** one shared retry budget: max 3 retries with exponential backoff, and webhook retries share it. Not taken: 5 retries, a separate webhook budget.' },
+    { id: 'c4', author: 'Arjun', authorId: 'arjun', created: '2026-11-04T10:05:00.000Z', markdown: '**Decided:** one shared retry budget: max 3 retries with exponential backoff, and webhook retries share it. Because: the partner allows 10 requests a second per key, so 3 is safe for both paths. Not taken: 5 retries, a separate webhook budget.' },
     { id: 'c5', author: 'Sam', authorId: 'sam', created: '2026-11-05T08:00:00.000Z', markdown: '**Blocked:** on PAY-398, we need the idempotency keys first.' },
     { id: 'c6', author: 'Sam', authorId: 'sam', created: '2026-11-10T11:00:00.000Z', markdown: 'When do we roll to production?' },
     { id: 'c7', author: 'Mei', authorId: 'mei', created: '2026-11-10T11:30:00.000Z', markdown: '**Done:** PR #209 merged, flag payout-retry enabled in staging.' },
@@ -166,6 +170,7 @@ async function setSource(commentId: string, url: string): Promise<void> {
 }
 
 async function settle(answerId: string, openId: string | null): Promise<void> {
+  if (demo() && discussion) { if (openId) discussion.overlay.settles[answerId] = openId; else delete discussion.overlay.settles[answerId]; render(); return; }
   const result = (await invoke('settle', { issueKey, decidedId: answerId, openId })) as { overlay: Overlay };
   if (discussion) discussion.overlay = result.overlay;
   render();
@@ -179,12 +184,14 @@ function actions(item: Stated, states: States): HTMLElement {
   if (mine) {
     row.append(stateSelect(item.state, async (state) => {
       if (!state) return;
+      if (demo()) { await markByDrop(item.id, state); return; }
       const result = (await invoke('markOwn', { issueKey, commentId: item.id, label: STATE_WORDS[state] })) as { error?: string };
       if (result?.error) { row.append(el('span', 'error', result.error)); return; }
       await reload();
     }, 'Mark as…'));
   } else {
     row.append(stateSelect(item.taggedBy ? item.state : null, async (state) => {
+      if (demo() && discussion) { if (state) await markByDrop(item.id, state); else { delete discussion.overlay.tags[item.id]; render(); } return; }
       const result = (await invoke('tag', { issueKey, commentId: item.id, label: state || null })) as { overlay: Overlay };
       if (discussion) discussion.overlay = result.overlay;
       render();
@@ -333,7 +340,9 @@ function sourceLine(item: Stated): HTMLElement {
 function decidedCard(item: Stated & { settles: Stated | null }, states: States): HTMLElement {
   const card = el('article', 'card card-decided');
   card.append(cardHead('Decided', item, 'decided'));
-  card.append(el('h3', 'card-title', firstLine(withoutRuledOut(item.text)).replace(/\.$/, '')));
+  card.append(el('h3', 'card-title', firstLine(withoutReason(item.text)).replace(/\.$/, '')));
+  const why = reasonOf(item.text);
+  if (why) { const line = el('p', 'why'); line.append(el('span', 'small', 'Because'), document.createTextNode(` ${why}`)); card.append(line); }
   card.append(ownerLine(item));
   if (item.settles) {
     const settles = el('div', 'settles');
@@ -439,7 +448,7 @@ function staleness(issue: Related, decision: Stated | null): HTMLElement[] {
   const head = el('p', 'stale-head');
   head.append(lozenge('Needs review', 'warn'), el('span', 'small', `decision of ${when(decision.created)}`));
   // The decision itself, so the reviewer sees what changed without leaving the card.
-  const quote = el('q', 'stale-quote', firstLine(withoutRuledOut(decision.text)));
+  const quote = el('q', 'stale-quote', firstLine(withoutReason(decision.text)));
   const why = el('p', 'small', `${issue.key} was last updated ${when(issue.updated ?? decision.created)}, before this decision.`);
   // One name, all its roles: "Arjun (recorded it, owns PAY-431)" rather than Arjun twice.
   const owner = decisionOwner(decision);
@@ -529,7 +538,7 @@ function unlabelled(states: States): HTMLElement[] {
 
 // ---- Focus: one person's Today / Tomorrow / Later across issues, placed by hand. On a new day Tomorrow rolls into
 // Today and the person is asked once: review it, or continue with it. Nothing is suggested or inferred.
-const todayStr = (): string => new Date().toISOString().slice(0, 10);
+const todayStr = (): string => { const d = new Date(); const two = (n: number): string => String(n).padStart(2, '0'); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 function focusItems(states: States): FocusItem[] {
   const items: FocusItem[] = [];
   const ref = (id: string): string => `${issueKey}|${id}`;
