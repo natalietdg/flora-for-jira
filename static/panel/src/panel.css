@@ -254,3 +254,6 @@ body { font: 14px/21px var(--ui); }
 .modal-body { display: grid; gap: 14px; }
 .modal-title { margin: 0; font: 600 20px/28px var(--ui); text-wrap: balance; }
 .modal-text { margin: 0; font-size: 14px; line-height: 21px; color: var(--muted); }
+
+.why { margin: 0 0 8px; font-size: 13px; line-height: 18px; }
+.why .small { margin-right: 8px; }

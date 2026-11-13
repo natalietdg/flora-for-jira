@@ -58,8 +58,8 @@ modules:
       function: recordDecision
       actionVerb: CREATE
       description: |
-        Posts a Decided comment on the issue in the user's name, with the exact wording given, the options not taken,
-        and a link to where it was decided (Slack, a meeting). Rovo asks the user to confirm before it runs.
+        Posts a Decided comment on the issue in the user's name, with the exact wording given, why it won (Because),
+        the options not taken, and a link to where it was decided (Slack, a meeting). Rovo asks the user to confirm before it runs.
       inputs:
         issueKey:
           title: Issue key
@@ -71,6 +71,11 @@ modules:
           type: string
           required: true
           description: "The decision in the user's exact words"
+        reason:
+          title: Because
+          type: string
+          required: false
+          description: "Why the chosen option won, in the user's words"
         notTaken:
           title: Not taken
           type: string

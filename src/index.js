@@ -228,9 +228,10 @@ export const handler = resolver.getDefinitions();
 // posted as the user after Rovo's confirmation step, with the source link kept beside it. Nothing is rephrased.
 export async function recordDecision(payload) {
   const input = payload?.inputs ?? payload ?? {};
-  const { issueKey, decision, notTaken, sourceUrl } = input;
+  const { issueKey, decision, reason, notTaken, sourceUrl } = input;
   if (!issueKey || !decision?.trim()) return { error: 'issueKey and decision are required' };
-  const text = `**Decided:** ${decision.trim()}${notTaken?.trim() ? ` Not taken: ${notTaken.trim().replace(/\.$/, '')}.` : ''}`;
+  const clause = (name, value) => (value?.trim() ? ` ${name}: ${value.trim().replace(/\.$/, '')}.` : '');
+  const text = `**Decided:** ${decision.trim()}${clause('Because', reason)}${clause('Not taken', notTaken)}`;
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
