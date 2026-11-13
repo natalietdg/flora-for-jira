@@ -195,3 +195,6 @@ body { font: 14px/21px var(--ui); }
 .foot { margin-top: 24px; padding-top: 12px; }
 .ordered-row { padding: 12px 0; }
 .tl { padding: 6px 0 12px 26px; }
+.section-head { align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.section-head h2 { flex: none; }
+.stale .button, .hero .pick, .hero .button { background: var(--button); color: var(--fg); } /* tokens, so dark mode has no pale blocks */
