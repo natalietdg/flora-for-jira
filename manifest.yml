@@ -70,6 +70,12 @@ modules:
           type: string
           required: false
           description: "Where it was decided: a Slack permalink or meeting note URL"
+  rovo:mcp:
+    - key: petal-mcp
+      name: Petal for Jira
+      tools:
+        - get-issue-states
+        - record-decision
 
 resources:
   - key: panel
