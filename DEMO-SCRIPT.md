@@ -44,4 +44,4 @@ Ask Rovo "What is my focus today?"; it answers from the same list.
 ## 4:00 Close (30 s)
 
 Back to Working context, full screen.
-"Three scopes. Nothing leaves Atlassian. Nothing is inferred. The context for the next action is there when you arrive, and the thread is still one tab away."
+"Nothing is inferred. The only thing that leaves Atlassian is one line per event to the Slack or Teams channel you chose, and the only thing that comes in is a signed Slack command. The context for the next action is there when you arrive, and the thread is still one tab away."

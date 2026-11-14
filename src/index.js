@@ -318,11 +318,11 @@ export async function slackEvents(request) {
   if (!check.ok) return plain(check.status, check.reason);
   const form = parseForm(request.body);
   if (form.payload) return plain(200, ''); // buttons belong to Policy review's trigger
-  const m = /^\s*([A-Z][A-Z0-9]+-\d+)\s+(.+)$/s.exec(form.text ?? '');
+  const m = /^\s*([A-Za-z][A-Za-z0-9]+-\d+)\s+(.+)$/s.exec(form.text ?? '');
   if (!m) return slackResponse('Usage: /decided KAN-9 what was decided. Because: why. Not taken: the other option.');
   const person = await pairedAccount(form.user_id);
   if (!person) return slackResponse('Your Slack is not linked to a Jira account. Open My focus in Jira and paste your Slack member ID.');
-  const [issueKey, text] = [m[1], m[2].trim()];
+  const [issueKey, text] = [m[1].toUpperCase(), m[2].trim()];
   const body = commentBody(`**Decided:** ${text}`);
   body.content.push({ type: 'paragraph', content: [{ type: 'text', text: `Recorded from Slack by ${person.name}.` }] });
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });

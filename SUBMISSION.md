@@ -12,7 +12,7 @@ Open an issue and the panel shows the context for the next action, not the threa
 
 Nothing is guessed. A state is a bold label the author wrote, or a tag a reader put on someone else's comment. A decision is linked to its question by a pick. A dependency is a Jira issue link. A decision flags an affected issue only after someone picks that issue as touched; the owner then confirms it unaffected with a reason, or asks the decision owner, the recorder and the issue owner in one comment.
 
-A per-person focus (Today, Tomorrow, Later) is placed by drag, across issues, with a start-of-day modal that asks once and can be turned off. Rovo answers "what was decided here" and "what is my focus today" from the same records, and records a decision pasted from Slack as a comment in your name after you confirm it.
+A per-person focus (Today, Tomorrow, Later) is placed by drag, across issues, with a start-of-day modal that asks once and can be turned off. Rovo answers "what was decided here" and "what is my focus today" from the same records. Two-way with Slack: every mark posts one line to Slack and Teams, and `/decided KAN-9 …` typed in Slack lands on the ticket as a Decided comment attributed to the paired person, so the top complaint, decisions made in Slack never reaching the ticket, is closed from both ends. A decision can also pick a linked Confluence page as touched; the page is told once and Policy review lists it there.
 
 ## How we built it
 

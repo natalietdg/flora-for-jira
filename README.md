@@ -37,6 +37,15 @@ Demo without Jira: `cd static/panel && npx vite preview` then `/?demo`, `/?demo=
 
 ## Scopes and storage
 
-`read:jira-work`, `write:jira-work`, `storage:app`. Tags, settles, owners, touches, reviews and sources are stored as a property on the issue itself, so they stay with the issue after uninstall; labels go into your own comments. Only your focus lanes live in Forge storage. No outbound calls.
+`read:jira-work`, `write:jira-work`, `storage:app`. Tags, settles, owners, touches, reviews and sources are stored as a property on the issue itself, so they stay with the issue after uninstall; labels go into your own comments. Only your focus lanes, the channel webhooks and Slack pairings live in Forge storage. Outbound calls go only to the Slack and Teams webhooks you paste; inbound is one Slack-signed web trigger.
 
 `BUILD-PLAN.md` holds the decisions this was built from, the prior art checked on the Marketplace, what people complain about, and what is left out on purpose.
+
+## Slack and Teams
+
+Out: every state mark, check-with-owner and confirmation posts one line to the Slack and Teams webhooks pasted on the My focus page. In: `/decided KAN-9 what was decided` records a Decided comment on the issue, authored by the app and naming the paired person.
+
+Setup, once per site, by whoever owns the Slack app:
+1. Create a Slack app with an incoming webhook (the channel), a slash command `/decided`, and a signing secret.
+2. Point the slash command's request URL at the "Slack request URL" shown on My focus. The Approve button of Policy review uses that app's interactivity URL instead; the two apps have different URLs.
+3. Paste the webhook and the signing secret on My focus. Each person pastes their own Slack member ID there once; nothing is matched by name or email.
