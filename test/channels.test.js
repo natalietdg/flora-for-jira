@@ -45,4 +45,18 @@ describe('pairing codes', () => {
     const { pairSlack } = await import('../src/channels.js');
     expect((await pairSlack({ accountId: 'acc-3', name: 'Lee', slackUserId: 'ZZZZZZ' })).error).toMatch(/unknown/);
   });
+
+  it('holds the Slack action with the code and hands it back on redeem, once', async () => {
+    const { issuePairCode, pairSlack } = await import('../src/channels.js');
+    const code = await issuePairCode('U0HELD99', { issueKey: 'KAN-9', text: 'ship Friday' });
+    expect(await pairSlack({ accountId: 'acc-4', name: 'Kim', slackUserId: code })).toEqual({ slackUserId: 'U0HELD99', pending: { issueKey: 'KAN-9', text: 'ship Friday' } });
+    expect(await pairSlack({ accountId: 'acc-4', name: 'Kim', slackUserId: 'U0HELD99' })).toEqual({ slackUserId: 'U0HELD99' });
+  });
+  it('remembers the person\'s page once and serves it for deep links', async () => {
+    const { rememberHome, homeUrl } = await import('../src/channels.js');
+    expect(await homeUrl()).toBe('');
+    await rememberHome('https://x.atlassian.net/jira/apps/a/b');
+    await rememberHome('https://x.atlassian.net/jira/apps/a/b');
+    expect(await homeUrl()).toBe('https://x.atlassian.net/jira/apps/a/b');
+  });
 });

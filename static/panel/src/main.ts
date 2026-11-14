@@ -901,14 +901,15 @@ function channelsMine(): HTMLElement {
   const link = linkButton('Link', async () => {
     if (demo()) { status.textContent = 'Linked.'; return; }
     if (!code.value.trim()) return;
-    const r = (await invoke('pairSlack', { slackUserId: code.value.trim() })) as { error?: string };
+    const r = (await invoke('pairSlack', { slackUserId: code.value.trim() })) as { error?: string; replayed?: string };
     if (r.error) { status.textContent = r.error; return; }
     code.value = '';
     await refresh();
+    if (r.replayed) status.textContent = `${r.replayed} ${status.textContent}`;
   });
   const unlink = linkButton('Unlink me', async () => { if (demo()) return; await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
   const row = el('div', 'row'); row.append(link, unlink);
-  block.append(status, code, row, el('p', 'small muted', 'Type /decided in Slack once; it answers with a 6-character code. Type the code here and you are linked. Nothing is matched by name or email.'));
+  block.append(status, code, row, el('p', 'small muted', 'Type /decided in Slack once; it answers with a 6-character code. Type the code here and that decision is recorded. Already linked in Policy review? Paste the same member ID. Nothing is matched by name or email.'));
   void refresh();
   return block;
 }

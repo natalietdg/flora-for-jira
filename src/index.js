@@ -7,16 +7,29 @@ import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph } from './adf.js';
 import { statesOf } from './states.js';
 import { commentBody, sampleComments, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY } from './sample.js';
-import { channelSettings, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
+import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
 
 // One line per event for the Slack channel: the issue, the state word, the first line of the comment, who. Posted after the write.
 const firstLine = (markdown) => markdown.replace(/\*\*/g, '').split('\n')[0].trim().slice(0, 200);
 const slackIssue = (issueKey) => siteLink(`/browse/${issueKey}`, issueKey);
-resolver.define('channelSettings', async () => channelSettings((await currentUser()).accountId));
+const APP_ID = '22d5b377-8f23-4420-83dc-213acd5d1bd2'; // manifest app.id; My focus lives at /jira/apps/{appId}/{envId}
+resolver.define('channelSettings', async ({ context }) => {
+  if (context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/jira/apps/${APP_ID}/${context.environmentId}`);
+  return channelSettings((await currentUser()).accountId);
+});
 resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: 'Petal for Jira' }) : { error: 'Channels are set by a Jira admin under Apps → Petal for Jira.' }));
-resolver.define('pairSlack', async ({ payload }) => { const me = await currentUser(); return pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId }); });
+// Linking replays the /decided that Slack was holding, as the person who just linked, and tells the channel.
+resolver.define('pairSlack', async ({ payload }) => {
+  const me = await currentUser();
+  const paired = await pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId });
+  if (paired.error || !paired.pending) return paired;
+  const done = await recordFromSlack({ accountId: me.accountId, name: me.displayName }, paired.pending);
+  if (done.error) return { slackUserId: paired.slackUserId, replayed: done.error };
+  if (paired.pending.responseUrl) await respond(paired.pending.responseUrl, { response_type: 'in_channel', replace_original: false, text: done.line });
+  return { slackUserId: paired.slackUserId, replayed: `Linked, and your decision on ${paired.pending.issueKey} is recorded.` };
+});
 
 const PROPERTY = 'petal-overlay'; // issue property key: tags, settles, owners, touches, reviews, sources
 async function writeOverlay(issueKey, overlay, client = api.asUser()) {
@@ -320,20 +333,37 @@ export async function slackEvents(request) {
   if (form.payload) return plain(200, ''); // buttons belong to Policy review's trigger
   const m = /^\s*([A-Za-z][A-Za-z0-9]+-\d+)\s+(.+)$/s.exec(form.text ?? '');
   if (!m) return slackResponse('Usage: /decided KAN-9 what was decided. Because: why. Not taken: the other option.');
+  const pending = { issueKey: m[1].toUpperCase(), text: m[2].trim(), teamDomain: form.team_domain, channelId: form.channel_id, responseUrl: form.response_url };
   const person = await pairedAccount(form.user_id);
-  if (!person) return slackResponse(`Your Slack is not linked to a Jira account yet. Your code is *${await issuePairCode(form.user_id)}* (15 minutes). In Jira open Apps → My focus and type it under Channels, then run the command again.`);
-  const [issueKey, text] = [m[1].toUpperCase(), m[2].trim()];
-  const body = commentBody(`**Decided:** ${text}`);
+  if (!person) {
+    const code = await issuePairCode(form.user_id, pending);
+    const home = await homeUrl();
+    const where = home ? `<${home}|My focus → Channels>` : 'Jira → Apps → My focus → Channels';
+    return slackResponse(`Your Slack is not linked to a Jira account yet. Your code is *${code}* (15 minutes). Type it under ${where} and this decision on ${pending.issueKey} is recorded for you, no retyping.`);
+  }
+  const done = await recordFromSlack(person, pending);
+  return done.error ? slackResponse(done.error) : slackResponse(done.line, true);
+}
+
+// The decision as typed in Slack, split the way the Rovo action splits it, posted as the app and named to the person.
+const DECIDED_CLAUSE = /\s*\b(Because|Not taken):\s*/i;
+async function recordFromSlack(person, { issueKey, text, teamDomain, channelId }) {
+  const parts = text.split(DECIDED_CLAUSE);
+  const clause = (name) => { const i = parts.findIndex((x) => x.toLowerCase() === name.toLowerCase()); return i >= 0 ? ` ${name}: ${parts[i + 1].trim().replace(/\.$/, '')}.` : ''; };
+  const decision = parts[0].trim();
+  const body = commentBody(`**Decided:** ${decision}${clause('Because')}${clause('Not taken')}`);
   body.content.push({ type: 'paragraph', content: [{ type: 'text', text: `Recorded from Slack by ${person.name}.` }] });
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });
-  if (!res.ok) return slackResponse(`Jira ${res.status} posting on ${issueKey}. Does the issue exist, and is Petal installed on that project?`);
+  if (!res.ok) return { error: `Jira ${res.status} posting on ${issueKey}. Does the issue exist, and is Petal installed on that project?` };
   const comment = await res.json();
   const overlay = await readOverlay(issueKey, api.asApp());
   const at = new Date().toISOString();
   overlay.owners[comment.id] = { accountId: person.accountId, name: person.name, by: `${person.name} (Slack)`, at };
-  if (form.team_domain && form.channel_id) overlay.sources[comment.id] = { url: `https://${form.team_domain}.slack.com/archives/${form.channel_id}`, by: person.name, at };
+  if (teamDomain && channelId) overlay.sources[comment.id] = { url: `https://${teamDomain}.slack.com/archives/${channelId}`, by: person.name, at };
   await writeOverlay(issueKey, overlay, api.asApp());
-  return slackResponse(`${await slackIssue(issueKey)} · Decided: ${text.slice(0, 200)} · recorded by ${person.name}`, true);
+  const line = `${await slackIssue(issueKey)} · Decided: ${decision.slice(0, 200)} · recorded by ${person.name} from Slack`;
+  await notify(line, { skipSlack: true }); // Slack hears it as the command's own reply; Teams needs the post
+  return { line };
 }
 
 // The Rovo action that brings a Slack or meeting decision into the ticket: a Decided comment in the user's own words,

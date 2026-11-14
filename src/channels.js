@@ -4,13 +4,13 @@
 import api, { storage, webTrigger } from '@forge/api';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-const CHANNELS = 'channels'; // secret: { slackUrl, teamsUrl, signingSecret, siteUrl }
+const CHANNELS = 'channels'; // secret: { slackUrl, teamsUrl, signingSecret, siteUrl, homeUrl }
 const pairKey = (slackUserId) => `slack:user:${slackUserId}`; // → { accountId, name }
 const reverseKey = (accountId) => `slack:pair:${accountId}`; // → slackUserId, so the settings block can show it
 const SLACK_HOOK = /^https:\/\/hooks\.slack\.com\/services\/[\w/-]+$/;
 const TEAMS_HOOK = /^https:\/\/[\w.-]+\.(webhook\.office\.com|logic\.azure\.com)\/\S+$/;
 const SLACK_ID = /^[UW][A-Z0-9]{6,}$/;
-const codeKey = (code) => `slack:code:${code}`; // one-time pairing code handed out in Slack → { slackUserId, expires }
+const codeKey = (code) => `slack:code:${code}`; // one-time pairing code handed out in Slack → { slackUserId, expires, pending }
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I
 const CODE_TTL_MS = 15 * 60 * 1000;
 
@@ -46,28 +46,32 @@ export async function setChannels({ slackUrl, teamsUrl, signingSecret, siteUrl, 
 
 // Pairing from Slack: an unpaired person gets a one-time code in Slack (Slack signed the request, so the Slack side is
 // proven); they type it here while logged in (Atlassian proves this side). Nothing is matched by name or email.
-export async function issuePairCode(slackUserId) {
+// `pending` is the Slack action that was refused for want of a pairing; it is replayed the moment the code is typed.
+export async function issuePairCode(slackUserId, pending = null) {
   let code = '';
   for (let i = 0; i < 6; i += 1) code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-  await storage.set(codeKey(code), { slackUserId, expires: Date.now() + CODE_TTL_MS });
+  await storage.set(codeKey(code), { slackUserId, expires: Date.now() + CODE_TTL_MS, pending });
   return code;
 }
 
 // One person, one Slack identity, set by that person: a pairing code from Slack, or their member ID. Empty unlinks.
+// Returns the action Slack was holding for this code, if any, so the caller can run it now as the paired person.
 export async function pairSlack({ accountId, name, slackUserId }) {
   const previous = await storage.get(reverseKey(accountId));
   if (previous) await storage.delete(pairKey(previous));
   let id = (slackUserId ?? '').trim().toUpperCase();
   if (!id) { await storage.delete(reverseKey(accountId)); return { slackUserId: null }; }
+  let pending = null;
   if (id.length === 6 && !SLACK_ID.test(id)) {
     const issued = await storage.get(codeKey(id));
     if (!issued || issued.expires < Date.now()) return { error: 'That code is unknown or older than 15 minutes. Type the Slack command again for a fresh one.' };
     await storage.delete(codeKey(id));
     id = issued.slackUserId;
+    pending = issued.pending ?? null;
   } else if (!SLACK_ID.test(id)) return { error: 'Paste the 6-character code Slack gave you, or your member ID (profile → ⋯ → Copy member ID).' };
   await storage.set(pairKey(id), { accountId, name });
   await storage.set(reverseKey(accountId), id);
-  return { slackUserId: id };
+  return pending ? { slackUserId: id, pending } : { slackUserId: id };
 }
 export const pairedAccount = (slackUserId) => storage.get(pairKey(slackUserId));
 
@@ -96,6 +100,15 @@ export async function siteLink(path, label) {
 }
 
 export async function siteUrl() { return (await read()).siteUrl ?? ''; }
+
+// The person's own page (My focus, the board), learned from the resolver context the first time the panel loads,
+// so a Slack reply can link straight to it. Written only when it changes; read by the Slack handlers.
+export async function rememberHome(url) {
+  if (!url) return;
+  const c = await read();
+  if (c.homeUrl !== url) await storage.setSecret(CHANNELS, { ...c, homeUrl: url });
+}
+export async function homeUrl() { return (await read()).homeUrl ?? ''; }
 
 // Inbound: Slack signs every request with the app's signing secret; nothing is read from a request that fails it.
 export async function verifySlack(request) {
