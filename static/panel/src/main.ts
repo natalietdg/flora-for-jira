@@ -7,12 +7,13 @@ import { STATE_WORDS, decisionFor, needsReview, statesOf } from '../../../src/st
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next';
 interface Comment { id: string; author: string; authorId: string | null; created: string; markdown: string }
 interface Stated extends Comment { state: State | null; text: string; taggedBy: string | null; settles?: Stated | null }
-interface Overlay { tags: Record<string, { label: State; by: string; at: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string; reason?: string }>; owners: Record<string, { accountId: string; name: string; by: string; at: string }>; touches: Record<string, { keys: string[]; by: string; at: string }>; sources: Record<string, { url: string; by: string; at: string }> }
+interface Overlay { tags: Record<string, { label: State; by: string; at: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string; reason?: string }>; owners: Record<string, { accountId: string; name: string; by: string; at: string }>; touches: Record<string, { keys: string[]; pages?: TouchedPage[]; by: string; at: string }>; sources: Record<string, { url: string; by: string; at: string }> }
 interface FocusItem { ref: string; issueKey: string; kind: string; text: string; who: string; lz: string }
 interface Lanes { today: FocusItem[]; tomorrow: FocusItem[]; later: FocusItem[] }
 type Lane = keyof Lanes;
 interface Focus { date: string | null; expanded: boolean; lanes: Lanes; askDaily?: boolean } // askDaily false: no start-of-day modal for this person
-interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; focus?: Focus }
+interface PolicyFlag { pageId: string; title: string; version: number; effectiveDate: string | null; proposal: string; at: string; by: string }
+interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; focus?: Focus; policyFlags?: PolicyFlag[] }
 interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; unmarked: number; total: number }
 interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
 
@@ -27,7 +28,8 @@ let issueKey = '';
 let projectKey = '';
 let discussion: Discussion | null = null;
 let related = new Map<string, Related>();
-interface LinkedPage { title: string; url: string; app: string | null; relationship: string | null }
+interface LinkedPage { id?: string | null; title: string; url: string; app: string | null; relationship: string | null }
+interface TouchedPage { id: string; title: string; url: string }
 let pages: LinkedPage[] = [];
 let inOrder = false;
 
@@ -93,7 +95,7 @@ async function load(): Promise<void> {
   inOrder = location.hash === '#order';
   if (params.has('demo')) {
     isDemo = true; issueKey = 'PAY-412'; projectKey = 'PAY'; related = new Map(DEMO_RELATED.map((r) => [r.key, r]));
-    pages = [{ title: 'Runbook: payout retries', url: 'https://example.atlassian.net/wiki/spaces/PAY/pages/4210/Runbook+payout+retries', app: 'Confluence', relationship: 'mentioned in' }];
+    pages = [{ id: '4210', title: 'Runbook: payout retries', url: 'https://example.atlassian.net/wiki/spaces/PAY/pages/4210/Runbook+payout+retries', app: 'Confluence', relationship: 'mentioned in' }];
     // ?demo=unlabelled: the same thread before anyone marked anything, the way most real threads arrive.
     if (params.get('demo') === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     discussion = params.get('demo') === 'unlabelled'
@@ -159,10 +161,10 @@ async function askOwner(dependentKey: string, sourceId: string, ownerId: string 
   note.textContent = result.error ?? `Comment posted on ${dependentKey}, mentioning ${who}.`;
 }
 
-async function touch(decidedId: string, keys: string[]): Promise<void> {
+async function touch(decidedId: string, keys: string[], touchedPages: TouchedPage[] = []): Promise<void> {
   if (!discussion) return;
-  if (demo()) { if (keys.length) discussion.overlay.touches[decidedId] = { keys, by: discussion.me.displayName, at: new Date().toISOString() }; else delete discussion.overlay.touches[decidedId]; render(); return; }
-  const result = (await invoke('touch', { issueKey, decidedId, keys })) as { overlay: Overlay };
+  if (demo()) { if (keys.length || touchedPages.length) discussion.overlay.touches[decidedId] = { keys, pages: touchedPages, by: discussion.me.displayName, at: new Date().toISOString() }; else delete discussion.overlay.touches[decidedId]; render(); return; }
+  const result = (await invoke('touch', { issueKey, decidedId, keys, pages: touchedPages })) as { overlay: Overlay };
   discussion.overlay = result.overlay;
   render();
 }
@@ -335,16 +337,28 @@ function whyForm(item: Stated): HTMLElement {
 // Touches: the decision's own pick of the affected issues it changes, as toggles over Affected work. Nothing is pre-ticked.
 function touchesLine(item: Stated): HTMLElement {
   const line = el('div', 'touches');
-  const picked = new Set(discussion?.overlay.touches?.[item.id]?.keys ?? []);
-  line.append(el('span', 'small', picked.size ? 'Touches' : 'Touches: nothing picked yet'));
+  const touches = discussion?.overlay.touches?.[item.id];
+  const picked = new Set(touches?.keys ?? []);
+  const pickedPages = new Map((touches?.pages ?? []).map((p) => [p.id, p]));
+  line.append(el('span', 'small', picked.size || pickedPages.size ? 'Touches' : 'Touches: nothing picked yet'));
+  const save = (): void => void touch(item.id, [...picked], [...pickedPages.values()]);
   for (const key of related.keys()) {
     const toggle = el('button', `chip${picked.has(key) ? ' chip-on' : ''}`, key);
     toggle.type = 'button';
     toggle.title = picked.has(key) ? `${key} is picked as affected by this decision` : `Pick ${key} as affected by this decision`;
-    toggle.addEventListener('click', () => { if (picked.has(key)) picked.delete(key); else picked.add(key); void touch(item.id, [...picked]); });
+    toggle.addEventListener('click', () => { if (picked.has(key)) picked.delete(key); else picked.add(key); save(); });
     line.append(toggle);
   }
-  if (!related.size) line.append(el('span', 'small', 'no linked or named issues yet'));
+  // Linked Confluence pages can be picked too: the page is told once, and Policy review lists the decision there.
+  for (const page of pages.filter((p) => p.id)) {
+    const id = page.id as string;
+    const toggle = el('button', `chip${pickedPages.has(id) ? ' chip-on' : ''}`, page.title);
+    toggle.type = 'button';
+    toggle.title = pickedPages.has(id) ? 'This page is picked as touched; it was told once' : 'Pick this page as touched: it gets a comment naming the decision';
+    toggle.addEventListener('click', () => { if (pickedPages.has(id)) pickedPages.delete(id); else pickedPages.set(id, { id, title: page.title, url: page.url }); save(); });
+    line.append(toggle);
+  }
+  if (!related.size && !pages.some((p) => p.id)) line.append(el('span', 'small', 'no linked or named issues or pages yet'));
   return line;
 }
 
@@ -834,25 +848,62 @@ function section(name: string, count?: number): HTMLElement {
   return head;
 }
 
-// Slack: one incoming webhook for the site. Every Decided, Open, Blocked mark, every check-with-owner and every
-// confirmed-unaffected posts one line there, so the channel sees the decision without reading the thread.
 let siteUrl = ''; // https://site.atlassian.net, for the links in Slack posts
-function slackBlock(): HTMLElement {
+// Channels: one Slack and one Teams webhook for the site, the Slack signing secret for the way back in, and this
+// person's own Slack member ID. Pasted once; nothing about who-is-who is inferred.
+interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null }
+function channelsBlock(): HTMLElement {
   const block = el('div', 'card slack');
-  block.append(el('p', 'label', 'Slack updates'));
-  const status = el('p', 'small', demo() ? 'Posting to #payments.' : 'Checking…');
-  const input = el('input'); input.type = 'url'; input.placeholder = 'https://hooks.slack.com/services/…';
-  const save = el('button', 'link', 'Save'); save.type = 'button';
-  save.addEventListener('click', async () => {
-    if (demo()) { status.textContent = input.value ? 'Posting to Slack.' : 'Not connected.'; return; }
-    const r = (await invoke('slackSet', { url: input.value, siteUrl })) as { set?: boolean; delivered?: boolean; error?: string };
-    status.textContent = r.error ?? (r.set ? (r.delivered ? 'Connected. A test line was posted.' : 'Saved, but the test post failed. Check the URL.') : 'Disconnected.');
-    if (r.set) input.value = '';
+  block.append(el('p', 'label', 'Channels'));
+  const status = el('p', 'small', demo() ? 'Slack connected · Teams connected · you are linked as U02ABCDEF.' : 'Checking…');
+  const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
+  const slack = field('Slack incoming webhook · https://hooks.slack.com/services/…');
+  const teams = field('Teams workflow webhook · https://….webhook.office.com/…');
+  const signing = field('Slack signing secret, for the way back in', 'password');
+  const mine = field('My Slack member ID · U0123ABCDE', 'text');
+  const inbound = el('p', 'small muted', '');
+  const show = (s: ChannelSettings): void => {
+    status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.slackUserId ? `you are linked as ${s.slackUserId}` : 'your Slack is not linked'}.`;
+    inbound.textContent = s.inbound ? `Slack request URL (slash command and buttons): ${s.inbound}` : '';
+  };
+  const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
+  const link = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
+  const save = link('Save', async () => {
+    if (demo()) { status.textContent = 'Saved.'; return; }
+    const payload: Record<string, unknown> = { siteUrl };
+    if (slack.value.trim()) payload.slackUrl = slack.value.trim();
+    if (teams.value.trim()) payload.teamsUrl = teams.value.trim();
+    if (signing.value.trim()) payload.signingSecret = signing.value.trim();
+    if (Object.keys(payload).length > 1) {
+      const r = (await invoke('channelSet', payload)) as { error?: string; delivered?: { slack?: boolean; teams?: boolean } };
+      if (r.error) { status.textContent = r.error; return; }
+      const failed = Object.entries(r.delivered ?? {}).filter(([, ok]) => !ok).map(([k]) => k);
+      if (failed.length) { status.textContent = `Saved, but the test post to ${failed.join(' and ')} failed. Check the URL.`; return; }
+    }
+    if (mine.value.trim()) { const r = (await invoke('pairSlack', { slackUserId: mine.value.trim() })) as { error?: string }; if (r.error) { status.textContent = r.error; return; } }
+    slack.value = teams.value = signing.value = mine.value = '';
+    await refresh();
   });
-  const row = el('div', 'row'); row.append(input, save);
-  block.append(status, row, el('p', 'small muted', 'Paste a Slack incoming-webhook URL. Each state mark, check-with-owner and confirmation posts one line; clear the field to stop.'));
-  if (!demo()) void invoke('slackSettings').then((r) => { status.textContent = (r as { set: boolean }).set ? 'Connected. Posting one line per event.' : 'Not connected.'; });
+  const disconnect = link('Disconnect channels', async () => { if (demo()) return; await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); });
+  const unlink = link('Unlink me', async () => { if (demo()) return; await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
+  const row = el('div', 'row'); row.append(save, disconnect, unlink);
+  block.append(status, slack, teams, signing, mine, row, inbound, el('p', 'small muted', 'Out: every state mark, check-with-owner and confirmation posts one line to Slack and Teams. In: /decided KAN-9 … from Slack records a Decided in your name once you are linked.'));
+  void refresh();
   return block;
+}
+
+// A policy page that names this issue changed: Policy review wrote the flag at merge. The issue's owner answers it.
+function policyCard(flags: PolicyFlag[]): HTMLElement {
+  const card = el('article', 'card policy-flag');
+  card.append(label('Policy changed', 'label'));
+  for (const f of flags.slice(-3).reverse()) {
+    const p = el('p', 'card-text');
+    const a = el('a', 'key', `“${f.title}” is now version ${f.version}`); a.href = `${siteUrl}/wiki/pages/viewpage.action?pageId=${f.pageId}`; a.target = '_blank'; a.rel = 'noopener';
+    p.append(a, document.createTextNode(` · ${f.proposal}${f.effectiveDate ? ` · effective ${f.effectiveDate}` : ''} · merged by ${f.by} · ${when(f.at)}`));
+    card.append(p);
+  }
+  card.append(el('p', 'small muted', 'Confirm this issue still complies, or mark what changes.'));
+  return card;
 }
 
 function render(): void {
@@ -863,7 +914,7 @@ function render(): void {
   if (inModal) { panel.replaceChildren(dayModalContent(states)); return; }
   const newDay = shouldAsk(focusOf()) || modalMode === 'lanes';
   if (focusOnly) {
-    panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'My focus'), focusBox(states), el('p', 'small muted', 'Placed by you on each issue’s panel, or here. Ask Rovo “What is my focus today?” anywhere it runs.'), slackBlock());
+    panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'My focus'), focusBox(states), el('p', 'small muted', 'Placed by you on each issue’s panel, or here. Ask Rovo “What is my focus today?” anywhere it runs.'), channelsBlock());
     if (newDay && demo()) panel.append(dayOverlay(states));
     return;
   }
@@ -882,6 +933,7 @@ function render(): void {
     parts.push(seed);
   } else {
     parts.push(focusBox(states));
+    if (discussion.policyFlags?.length) parts.push(policyCard(discussion.policyFlags));
     if (states.next) parts.push(hero(states.next, states));
     const grid = el('div', 'grid');
     const main = el('div', 'main');

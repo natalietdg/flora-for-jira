@@ -102,7 +102,12 @@ modules:
         - record-decision
         - get-my-focus
 
+  webtrigger:
+    - key: slack-events
+      function: slackEvents
   function:
+    - key: slackEvents
+      handler: index.slackEvents
     - key: resolver
       handler: index.handler
     - key: getIssueStates
@@ -126,8 +131,13 @@ permissions:
     fetch:
       backend:
         - address: https://hooks.slack.com
+        - address: '*.webhook.office.com'
+        - address: '*.logic.azure.com'
   scopes:
     - read:jira-user
     - read:jira-work
     - write:jira-work
     - storage:app
+    - read:page:confluence
+    - write:page:confluence
+    - write:comment:confluence

@@ -267,5 +267,6 @@ body { font: 14px/21px var(--ui); }
 body.demo .panel { padding: 12px 0 24px; }
 .modal-backdrop { padding: 48px 28px; }
 .card.slack { margin-top: 16px; display: grid; gap: 6px; }
-.card.slack .row { display: flex; gap: 8px; align-items: center; }
-.card.slack input { flex: 1; font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: inherit; color: inherit; }
+.card.slack .row { display: flex; gap: 12px; align-items: center; }
+.card.policy-flag { border-left: 3px solid var(--open); }
+.card.slack input { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: inherit; color: inherit; }

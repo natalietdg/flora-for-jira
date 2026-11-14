@@ -108,3 +108,21 @@ Ordinary approvals lose to Comala. The product is sentence-level provenance plus
 - Clicking a live sentence shows the change that put it there and its approval receipt.
 
 Demo: the meal allowance goes from RM 100 to RM 150, HR approves, someone edits it to RM 200, the earlier approval drops, the final wording takes effect on its scheduled date.
+
+## Two-way, multi-channel (2026-11-14, Natalie's direction, AUDIT #334)
+
+Rule kept throughout: nothing inferred, every write names a person, approvals bind to wording. Both repos.
+
+- [ ] A. Teams out. `notify()` posts to Slack and Teams webhooks; Teams gets markdown links. Egress: `*.webhook.office.com`, `*.logic.azure.com`.
+      Verify: unit test converts `<url|label>` to `[label](url)`; settings block shows both fields.
+- [ ] B1. Pairing. A person pastes their Slack member ID in the settings block; stored `slack:user:{U…} → accountId`, never inferred from email.
+      Verify: resolver round-trip; block shows "Linked as U…".
+- [ ] B2. Slack → Petal. Web trigger `slack-events`: `/decided KAN-9 text` records a Decided comment (app-authored, names the paired person, source = Slack). Signature check with the signing secret. Unpaired → "not recognised".
+      Verify: curl with a self-signed payload returns 200 and the comment appears on KAN-9; bad signature → 401.
+- [ ] B3. Slack → Policy. Approve button on the "waiting on" post; `block_actions` → approve bound to the revision for the paired reviewer; response_url updated.
+      Verify: curl self-signed block_actions payload approves on the sample proposal; non-reviewer → refused.
+- [ ] C1. Policy → Jira. On merge, every Jira issue the page names (jira macro keys) gets a comment and an issue property `policy-review-flags`; Petal's panel shows "Policy changed" in the hero.
+      Verify: merge the sample with KAN-9 on the page; KAN-9 panel shows it.
+- [ ] C2. Jira → Policy. Touch can pick a linked Confluence page; Petal posts a footer comment and a page property `petal-decisions`; the Policy board shows "Decisions touching this page".
+      Verify: touch a page from KAN-9; the board lists it.
+- [ ] D. Deploy both (scopes changed → `--approve` + install upgrade on both sites), previews on Desktop, commit per step, UX + product-discovery agents assess.
