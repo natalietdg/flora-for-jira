@@ -86,6 +86,7 @@ async function load(): Promise<void> {
   const params = new URLSearchParams(location.search);
   // Published as a Claude artifact: a global marks demo mode and the hash picks the view (#working, #unmarked).
   const host = window as unknown as { __PETAL_DEMO__?: string };
+  if (host.__PETAL_DEMO__) document.body.classList.add('demo');
   if (host.__PETAL_DEMO__ && !params.has('demo')) params.set('demo', location.hash === '#unmarked' ? 'unlabelled' : location.hash === '#focus' ? 'focus' : '1');
   const theme = params.get('theme');
   if (theme) document.documentElement.dataset.theme = theme;

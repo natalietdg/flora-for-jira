@@ -260,3 +260,9 @@ body { font: 14px/21px var(--ui); }
 .why .small { margin-right: 8px; }
 .modal .today-row { flex-direction: column; align-items: stretch; gap: 6px; } /* the start-of-day list reads top to bottom, one item per line */
 .modal .today-chip { padding: 8px 12px; }
+
+/* Inside Forge the iframe fills its modal or panel with no gutter of its own, so the panel carries one. The demo page
+   wrapper already pads the body, so it drops it. */
+.panel { padding: 20px 28px 28px; }
+body.demo .panel { padding: 12px 0 24px; }
+.modal-backdrop { padding: 48px 28px; }
