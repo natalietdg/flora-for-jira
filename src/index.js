@@ -228,9 +228,10 @@ resolver.define('askOwner', async ({ payload }) => {
 resolver.define('seedSample', async ({ payload }) => {
   const { projectKey } = payload;
   const me = await currentUser();
-  const post = (path, body) => api.asUser().requestJira(route`/rest/api/3/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  // Routes are literal templates: Forge refuses a path assembled from a variable that contains a slash.
+  const post = (url, body) => api.asUser().requestJira(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const issue = async (summary, description) => {
-    const res = await post('issue', { fields: { project: { key: projectKey }, summary, description, issuetype: { name: 'Task' } } });
+    const res = await post(route`/rest/api/3/issue`, { fields: { project: { key: projectKey }, summary, description, issuetype: { name: 'Task' } } });
     if (!res.ok) throw new Error(`Jira ${res.status} creating “${summary}”`);
     return (await res.json()).key;
   };
@@ -238,10 +239,10 @@ resolver.define('seedSample', async ({ payload }) => {
     // The dependent first, so its last update is older than the decision that touches it.
     const dependent = await issue('Webhook retries', { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Retry webhook deliveries with the same budget as payouts. Created by Petal for Jira as sample affected work.' }] }] });
     const key = await issue(SAMPLE_SUMMARY, SAMPLE_DESCRIPTION);
-    await post('issueLink', { type: { name: 'Blocks' }, inwardIssue: { key }, outwardIssue: { key: dependent } });
+    await post(route`/rest/api/3/issueLink`, { type: { name: 'Blocks' }, inwardIssue: { key }, outwardIssue: { key: dependent } });
     let openId = null, decidedId = null;
     for (const comment of sampleComments()) {
-      const res = await post(`issue/${key}/comment`, { body: commentBody(comment.text) });
+      const res = await post(route`/rest/api/3/issue/${key}/comment`, { body: commentBody(comment.text) });
       if (!res.ok) return { error: `Jira ${res.status} adding a comment to ${key}`, key };
       const { id } = await res.json();
       if (!openId && /^\*\*Open/.test(comment.text)) openId = id;
