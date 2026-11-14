@@ -101,7 +101,8 @@ async function load(): Promise<void> {
       : DEMO;
     render(); return;
   }
-  const context = (await view.getContext()) as { extension?: { issue?: { key?: string }; project?: { key?: string } } };
+  const context = (await view.getContext()) as { siteUrl?: string; extension?: { issue?: { key?: string }; project?: { key?: string } } };
+  siteUrl = context.siteUrl ?? '';
   issueKey = context.extension?.issue?.key ?? '';
   projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
   const modal = (context as { extension?: { modal?: { focusModal?: boolean; issueKey?: string; projectKey?: string } } }).extension?.modal;
@@ -833,6 +834,27 @@ function section(name: string, count?: number): HTMLElement {
   return head;
 }
 
+// Slack: one incoming webhook for the site. Every Decided, Open, Blocked mark, every check-with-owner and every
+// confirmed-unaffected posts one line there, so the channel sees the decision without reading the thread.
+let siteUrl = ''; // https://site.atlassian.net, for the links in Slack posts
+function slackBlock(): HTMLElement {
+  const block = el('div', 'card slack');
+  block.append(el('p', 'label', 'Slack updates'));
+  const status = el('p', 'small', demo() ? 'Posting to #payments.' : 'Checking…');
+  const input = el('input'); input.type = 'url'; input.placeholder = 'https://hooks.slack.com/services/…';
+  const save = el('button', 'link', 'Save'); save.type = 'button';
+  save.addEventListener('click', async () => {
+    if (demo()) { status.textContent = input.value ? 'Posting to Slack.' : 'Not connected.'; return; }
+    const r = (await invoke('slackSet', { url: input.value, siteUrl })) as { set?: boolean; delivered?: boolean; error?: string };
+    status.textContent = r.error ?? (r.set ? (r.delivered ? 'Connected. A test line was posted.' : 'Saved, but the test post failed. Check the URL.') : 'Disconnected.');
+    if (r.set) input.value = '';
+  });
+  const row = el('div', 'row'); row.append(input, save);
+  block.append(status, row, el('p', 'small muted', 'Paste a Slack incoming-webhook URL. Each state mark, check-with-owner and confirmation posts one line; clear the field to stop.'));
+  if (!demo()) void invoke('slackSettings').then((r) => { status.textContent = (r as { set: boolean }).set ? 'Connected. Posting one line per event.' : 'Not connected.'; });
+  return block;
+}
+
 function render(): void {
   if (!discussion) return;
   const states = statesOf(discussion.comments, discussion.overlay) as States;
@@ -841,7 +863,7 @@ function render(): void {
   if (inModal) { panel.replaceChildren(dayModalContent(states)); return; }
   const newDay = shouldAsk(focusOf()) || modalMode === 'lanes';
   if (focusOnly) {
-    panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'My focus'), focusBox(states), el('p', 'small muted', 'Placed by you on each issue’s panel, or here. Ask Rovo “What is my focus today?” anywhere it runs.'));
+    panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'My focus'), focusBox(states), el('p', 'small muted', 'Placed by you on each issue’s panel, or here. Ask Rovo “What is my focus today?” anywhere it runs.'), slackBlock());
     if (newDay && demo()) panel.append(dayOverlay(states));
     return;
   }

@@ -122,6 +122,10 @@ app:
     name: nodejs22.x
 
 permissions:
+  external:
+    fetch:
+      backend:
+        - address: https://hooks.slack.com
   scopes:
     - read:jira-user
     - read:jira-work

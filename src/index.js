@@ -7,8 +7,15 @@ import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph } from './adf.js';
 import { statesOf } from './states.js';
 import { commentBody, sampleComments, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY } from './sample.js';
+import { notifySlack, setSlack, slackLink, slackSettings } from './slack.js';
 
 const resolver = new Resolver();
+
+// One line per event for the Slack channel: the issue, the state word, the first line of the comment, who. Posted after the write.
+const firstLine = (markdown) => markdown.replace(/\*\*/g, '').split('\n')[0].trim().slice(0, 200);
+const slackIssue = (issueKey) => slackLink(`/browse/${issueKey}`, issueKey);
+resolver.define('slackSettings', async () => slackSettings());
+resolver.define('slackSet', async ({ payload }) => setSlack({ url: payload.url, siteUrl: payload.siteUrl, appName: 'Petal for Jira' }));
 
 const PROPERTY = 'petal-overlay'; // issue property key: tags, settles, owners, touches, reviews, sources
 async function writeOverlay(issueKey, overlay) {
@@ -94,6 +101,7 @@ resolver.define('markOwn', async ({ payload }) => {
     body: JSON.stringify({ body }),
   });
   if (!res.ok) return { error: `Jira ${res.status} updating the comment` };
+  await notifySlack(`${await slackIssue(issueKey)} · ${label}: ${firstLine(adfToMarkdown(body))} · by ${me.displayName}`);
   return { ok: true };
 });
 
@@ -196,6 +204,7 @@ resolver.define('review', async ({ payload }) => {
   const overlay = await readOverlay(issueKey);
   overlay.reviews[dependentKey] = { by: me.displayName, at: new Date().toISOString(), sourceId, reason: reason.trim() };
   await writeOverlay(issueKey, overlay);
+  await notifySlack(`${await slackIssue(dependentKey)} · confirmed unaffected by the decision on ${issueKey} · by ${me.displayName}${reason.trim() ? ` · ${reason.trim()}` : ''}`);
   return { overlay };
 });
 
@@ -219,6 +228,7 @@ resolver.define('askOwner', async ({ payload }) => {
   const body = { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [text(lead)] }, { type: 'paragraph', content: roles }, quote] };
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${dependentKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });
   if (!res.ok) return { error: `Jira ${res.status} commenting on ${dependentKey}` };
+  await notifySlack(`${await slackIssue(dependentKey)} · asked to confirm it is unaffected by the decision on ${issueKey} · by ${(await currentUser()).displayName}`);
   return { ok: true };
 });
 
@@ -282,6 +292,7 @@ export async function recordDecision(payload) {
     overlay.sources[comment.id] = { url: sourceUrl, by: comment.author?.displayName ?? 'Rovo', at: new Date().toISOString() };
     await writeOverlay(issueKey, overlay);
   }
+  await notifySlack(`${await slackIssue(issueKey)} · Decided: ${decision.trim().slice(0, 200)} · recorded by ${comment.author?.displayName ?? 'Rovo'}${sourceUrl ? ` · <${sourceUrl}|source>` : ''}`);
   return { commentId: comment.id, message: `Recorded as a Decided comment on ${issueKey}. In the panel, pick the question it settles and the issues it touches.` };
 }
 
