@@ -594,7 +594,7 @@ function focusItems(states: States): FocusItem[] {
   }
   return items;
 }
-const focusOf = (): Focus => discussion?.focus ?? { date: null, expanded: true, lanes: { today: [], tomorrow: [], later: [] } };
+const focusOf = (): Focus => discussion?.focus ?? { date: null, expanded: false, lanes: { today: [], tomorrow: [], later: [] } };
 // Ask at the start of a day only when there is something to ask about; never on a first visit with nothing placed.
 const shouldAsk = (f: Focus): boolean => f.date !== todayStr() && f.askDaily !== false && f.lanes.today.length + f.lanes.tomorrow.length > 0;
 async function saveFocus(focus: Focus): Promise<void> {

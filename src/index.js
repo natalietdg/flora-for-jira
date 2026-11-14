@@ -50,7 +50,7 @@ async function readOverlay(issueKey) {
 // Focus: one person's Today / Tomorrow / Later lanes across every issue, placed only by their own drag.
 // Items carry the issue key and text so the box renders anywhere: an issue panel, the My focus page, Rovo.
 const focusKey = (accountId) => `focus:${accountId}`;
-const emptyFocus = () => ({ date: null, expanded: true, lanes: { today: [], tomorrow: [], later: [] } });
+const emptyFocus = () => ({ date: null, expanded: false, lanes: { today: [], tomorrow: [], later: [] } }); // collapsed until the person opens it: the issue's own context comes first
 const readFocus = async (accountId) => ({ ...emptyFocus(), ...((await storage.get(focusKey(accountId))) ?? {}) });
 
 async function currentUser() {
@@ -239,7 +239,8 @@ resolver.define('seedSample', async ({ payload }) => {
     // The dependent first, so its last update is older than the decision that touches it.
     const dependent = await issue('Webhook retries', { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Retry webhook deliveries with the same budget as payouts. Created by Petal for Jira as sample affected work.' }] }] });
     const key = await issue(SAMPLE_SUMMARY, SAMPLE_DESCRIPTION);
-    await post(route`/rest/api/3/issueLink`, { type: { name: 'Blocks' }, inwardIssue: { key }, outwardIssue: { key: dependent } });
+    // Jira reads a Blocks link as 'inward blocks outward': the dependent is inward, so the sample 'is blocked by' it.
+    await post(route`/rest/api/3/issueLink`, { type: { name: 'Blocks' }, inwardIssue: { key: dependent }, outwardIssue: { key } });
     let openId = null, decidedId = null;
     for (const comment of sampleComments()) {
       const res = await post(route`/rest/api/3/issue/${key}/comment`, { body: commentBody(comment.text) });
