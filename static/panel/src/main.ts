@@ -13,7 +13,7 @@ interface Lanes { today: FocusItem[]; tomorrow: FocusItem[]; later: FocusItem[] 
 type Lane = keyof Lanes;
 interface Focus { date: string | null; expanded: boolean; lanes: Lanes; askDaily?: boolean } // askDaily false: no start-of-day modal for this person
 interface PolicyFlag { pageId: string; title: string; version: number; effectiveDate: string | null; proposal: string; at: string; by: string; confirmedBy?: string; confirmedAt?: string }
-interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; focus?: Focus; policyFlags?: PolicyFlag[] }
+interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; focus?: Focus; policyFlags?: PolicyFlag[]; candidates?: FocusItem[] }
 interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; unmarked: number; total: number }
 interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
 
@@ -121,8 +121,8 @@ let focusOnly = false;
 let adminOnly = false; // jira:adminPage: the site half of Channels, nothing else
 async function loadFocusPage(): Promise<void> {
   focusOnly = true;
-  const { me, focus } = (await invoke('myFocus')) as { me: Discussion['me']; focus: Focus };
-  discussion = { comments: [], overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, me, summary: 'My focus', project: '', focus };
+  const { me, focus, candidates } = (await invoke('myFocus')) as { me: Discussion['me']; focus: Focus; candidates: FocusItem[] };
+  discussion = { comments: [], overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, me, summary: 'My focus', project: '', focus, candidates };
   render();
 }
 
@@ -671,6 +671,21 @@ function laneColumn(lane: Lane, title: string, items: FocusItem[]): HTMLElement 
   dropTarget(col, (p) => { if (typeof p !== 'string') void placeFocus(p, lane, null); });
   return col;
 }
+// The tray of states not yet placed: this issue's on the panel, your issues' on the My focus page.
+function tray(title: string, items: FocusItem[]): HTMLElement {
+  const box = el('div', 'tray');
+  box.append(el('p', 'label', `${title} · ${items.length}`));
+  const list = el('div', 'tray-list');
+  for (const item of items) list.append(focusCard(item, null));
+  box.append(list);
+  dropTarget(box, (p) => { if (typeof p !== 'string') void placeFocus(p, null, null); });
+  return box;
+}
+function mineTray(f: Focus): HTMLElement | null {
+  const placed = new Set([...f.lanes.today, ...f.lanes.tomorrow, ...f.lanes.later].map((i) => i.ref));
+  const rest = (discussion?.candidates ?? []).filter((i) => !placed.has(i.ref));
+  return focusOnly && rest.length ? tray('From your issues, not placed', rest) : null;
+}
 function focusBox(states: States): HTMLElement {
   const f = focusOf();
   const box = el('section', 'focus');
@@ -688,6 +703,7 @@ function focusBox(states: States): HTMLElement {
     for (const item of f.lanes.today) { const chip = el('span', 'today-chip'); chip.append(lozenge(item.kind, item.lz), el('b', 'key', item.issueKey), document.createTextNode(` ${item.text}`)); row.append(chip); }
     if (!f.lanes.today.length) row.append(el('span', 'small', 'Nothing placed for today'));
     box.append(head, row);
+    const mine = mineTray(f); if (mine) box.append(mine);
     return box;
   }
   // 3. Review mode: three lanes and the tray of this issue's candidates.
@@ -701,15 +717,8 @@ function focusBox(states: States): HTMLElement {
   box.append(head, lanes);
   const placed = new Set([...f.lanes.today, ...f.lanes.tomorrow, ...f.lanes.later].map((i) => i.ref));
   const rest = focusItems(states).filter((i) => !placed.has(i.ref));
-  if (rest.length) {
-    const tray = el('div', 'tray');
-    tray.append(el('p', 'label', `On ${issueKey}, not placed · ${rest.length}`));
-    const list = el('div', 'tray-list');
-    for (const item of rest) list.append(focusCard(item, null));
-    tray.append(list);
-    dropTarget(tray, (p) => { if (typeof p !== 'string') void placeFocus(p, null, null); });
-    box.append(tray);
-  }
+  if (rest.length) box.append(tray(`On ${issueKey}, not placed`, rest));
+  const mine = mineTray(f); if (mine) box.append(mine);
   return box;
 }
 
@@ -964,9 +973,12 @@ function render(): void {
     });
     parts.push(seed);
   } else {
-    parts.push(focusBox(states));
-    if (discussion.policyFlags?.length) parts.push(policyCard(discussion.policyFlags));
+    // The issue's own Next leads; the focus row sits under it unless the person has the lanes open.
+    const focusFirst = focusOf().expanded || focusOnly;
+    if (focusFirst) parts.push(focusBox(states));
     if (states.next) parts.push(hero(states.next, states));
+    if (discussion.policyFlags?.length) parts.push(policyCard(discussion.policyFlags));
+    if (!focusFirst) parts.push(focusBox(states));
     const grid = el('div', 'grid');
     const main = el('div', 'main');
     if (states.decided.length) main.append(section('Carry this forward'), ...states.decided.map((item) => decidedCard(item, states)));

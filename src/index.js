@@ -118,7 +118,33 @@ resolver.define('discussion', async ({ payload }) => {
 });
 
 // The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
-resolver.define('myFocus', async () => { const me = await currentUser(); return { me, focus: await readFocus(me.accountId) }; });
+// My focus on day one: the Next, Open and Blocked items on issues you are assigned or reported, not yet placed.
+// Still nothing inferred: each item is a state a person wrote; the page only gathers them for you to place.
+async function myCandidates(focus) {
+  const placed = new Set([...focus.lanes.today, ...focus.lanes.tomorrow, ...focus.lanes.later].map((i) => i.ref));
+  const jql = '(assignee = currentUser() OR reporter = currentUser()) AND updated >= -30d ORDER BY updated DESC';
+  const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=8&fields=summary`);
+  if (!res.ok) return [];
+  const { issues = [] } = await res.json();
+  const perIssue = await Promise.all(issues.map(async (issue) => {
+    try {
+      const [comments, overlay] = await Promise.all([readComments(issue.key), readOverlay(issue.key)]);
+      const s = statesOf(comments, overlay);
+      const item = (id, kind, c, lz) => ({ ref: `${issue.key}|${id}`, issueKey: issue.key, kind, text: firstLine(c.text), who: c.author, lz });
+      return [
+        ...(s.next ? [item(`next:${s.next.id}`, 'Next', s.next, 'next')] : []),
+        ...s.open.map((o) => item(`open:${o.id}`, 'Open question', o, 'open')),
+        ...s.blocked.map((b) => item(`blocked:${b.id}`, 'Blocked', b, 'blocked')),
+      ];
+    } catch { return []; }
+  }));
+  return perIssue.flat().filter((i) => !placed.has(i.ref));
+}
+resolver.define('myFocus', async () => {
+  const me = await currentUser();
+  const focus = await readFocus(me.accountId);
+  return { me, focus, candidates: await myCandidates(focus) };
+});
 resolver.define('focus', async ({ payload }) => {
   const me = await currentUser();
   const focus = { ...emptyFocus(), ...payload.focus };
