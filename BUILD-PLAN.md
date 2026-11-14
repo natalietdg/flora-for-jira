@@ -113,16 +113,18 @@ Demo: the meal allowance goes from RM 100 to RM 150, HR approves, someone edits 
 
 Rule kept throughout: nothing inferred, every write names a person, approvals bind to wording. Both repos.
 
-- [ ] A. Teams out. `notify()` posts to Slack and Teams webhooks; Teams gets markdown links. Egress: `*.webhook.office.com`, `*.logic.azure.com`.
+- [x] A. Teams out. `notify()` posts to Slack and Teams webhooks; Teams gets markdown links. Egress: `*.webhook.office.com`, `*.logic.azure.com`.
       Verify: unit test converts `<url|label>` to `[label](url)`; settings block shows both fields.
-- [ ] B1. Pairing. A person pastes their Slack member ID in the settings block; stored `slack:user:{U…} → accountId`, never inferred from email.
+- [x] B1. Pairing. From Slack: an unpaired command or press answers with a 6-character code; typing it on My focus / the board while logged in binds the signed Slack ID to the account. Member ID paste still works. Site secrets live on jira:adminPage / confluence:globalSettings and are only writable there.
       Verify: resolver round-trip; block shows "Linked as U…".
-- [ ] B2. Slack → Petal. Web trigger `slack-events`: `/decided KAN-9 text` records a Decided comment (app-authored, names the paired person, source = Slack). Signature check with the signing secret. Unpaired → "not recognised".
+- [x] B2. Slack → Petal. Web trigger `slack-events`: `/decided KAN-9 text` records a Decided comment (app-authored, names the paired person, source = Slack). Signature check with the signing secret. Unpaired → "not recognised".
       Verify: curl with a self-signed payload returns 200 and the comment appears on KAN-9; bad signature → 401.
-- [ ] B3. Slack → Policy. Approve button on the "waiting on" post; `block_actions` → approve bound to the revision for the paired reviewer; response_url updated.
+- [x] B3. Slack → Policy. Approve button on the "waiting on" post; `block_actions` → approve bound to the revision for the paired reviewer; response_url updated.
       Verify: curl self-signed block_actions payload approves on the sample proposal; non-reviewer → refused.
-- [ ] C1. Policy → Jira. On merge, every Jira issue the page names (jira macro keys) gets a comment and an issue property `policy-review-flags`; Petal's panel shows "Policy changed" in the hero.
+- [x] C1. Policy → Jira. On merge, every Jira issue the page names (jira macro keys) gets a comment and an issue property `policy-review-flags`; Petal's panel shows "Policy changed" in the hero.
       Verify: merge the sample with KAN-9 on the page; KAN-9 panel shows it.
-- [ ] C2. Jira → Policy. Touch can pick a linked Confluence page; Petal posts a footer comment and a page property `petal-decisions`; the Policy board shows "Decisions touching this page".
+- [x] C2. Jira → Policy. Touch can pick a linked Confluence page; Petal posts a footer comment and a page property `petal-decisions`; the Policy board shows "Decisions touching this page".
       Verify: touch a page from KAN-9; the board lists it.
-- [ ] D. Deploy both (scopes changed → `--approve` + install upgrade on both sites), previews on Desktop, commit per step, UX + product-discovery agents assess.
+- [x] D. Deploy both (scopes changed → `--approve` + install upgrade on both sites), previews on Desktop, commit per step, UX + product-discovery agents assess.
+
+Verified 2026-11-14: unsigned 403, mis-signed 401, signed /decided recorded on KAN-9, unpaired → code YT4YPE → linked, Approve press 200, page comment on Project plan from a touch. Not exercised live: C1 (needs a merge on a page with a Jira macro); covered by the issueKeysOn test.
