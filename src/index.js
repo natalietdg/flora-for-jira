@@ -1,6 +1,8 @@
 // The Forge side: reads an issue's comments, stores reviewer overlays, writes a state label into the caller's own comment,
 // and serves the same states to the Rovo agent. The panel does the reading; this file only moves data.
-import Resolver from '@forge/resolver';
+import ResolverModule from '@forge/resolver';
+// The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
+const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph } from './adf.js';
 import { statesOf } from './states.js';
