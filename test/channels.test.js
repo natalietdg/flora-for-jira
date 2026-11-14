@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
 
+const plain = {};
 const secrets = { channels: { signingSecret: 'test-signing-secret', siteUrl: 'https://x.atlassian.net' } };
 vi.mock('@forge/api', () => ({
   default: { fetch: vi.fn(async () => ({ ok: true })) },
-  storage: { getSecret: async (k) => secrets[k], setSecret: async (k, v) => { secrets[k] = v; }, get: async () => null, set: async () => {}, delete: async () => {} },
+  storage: { getSecret: async (k) => secrets[k], setSecret: async (k, v) => { secrets[k] = v; }, get: async (k) => plain[k] ?? null, set: async (k, v) => { plain[k] = v; }, delete: async (k) => { delete plain[k]; } },
   webTrigger: { getUrl: async () => 'https://trigger.example/x' },
 }));
 const { parseForm, toMarkdown, verifySlack, siteLink } = await import('../src/channels.js');
@@ -29,5 +30,19 @@ describe('channels', () => {
   });
   it('links to the site when its URL is stored', async () => {
     expect(await siteLink('/browse/KAN-9', 'KAN-9')).toBe('<https://x.atlassian.net/browse/KAN-9|KAN-9>');
+  });
+});
+
+describe('pairing codes', () => {
+  it('hands out a 6-character code and redeems it once for the signed Slack user', async () => {
+    const { issuePairCode, pairSlack, pairedAccount } = await import('../src/channels.js');
+    const code = await issuePairCode('U0PAIRED');
+    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    expect(await pairSlack({ accountId: 'acc-1', name: 'Nat', slackUserId: code })).toEqual({ slackUserId: 'U0PAIRED' });
+    expect((await pairSlack({ accountId: 'acc-2', name: 'Sam', slackUserId: code })).error).toMatch(/unknown|older/);
+  });
+  it('refuses a six-letter string that was never issued', async () => {
+    const { pairSlack } = await import('../src/channels.js');
+    expect((await pairSlack({ accountId: 'acc-3', name: 'Lee', slackUserId: 'ZZZZZZ' })).error).toMatch(/unknown/);
   });
 });
