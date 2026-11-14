@@ -1,31 +1,33 @@
 # Petal for Jira
 
-A Jira issue's discussion, read as the context for the next action instead of a scroll of comments. Built on Forge for Codegeist 2026 (Software Teams).
+A Jira thread read as Decided, Next, Waiting on. Every state placed by a person, nothing inferred, and Slack decisions land on the ticket.
 
-Open an issue and the panel shows: your focus for today, the next step and what it waits on, the decisions with the question each one settled and why it won, what is still open or blocked, and the affected work with its owner and whether it needs review. The original thread is one tab away, unchanged.
+Forge app for Jira Cloud. Working draft for Codegeist 2026, Software Teams track. The entry text is in `SUBMISSION.md`, the video plan in `DEMO-SCRIPT.md`, and `BUILD-PLAN.md` holds the decisions this was built from, the prior art checked on the Marketplace, what people complain about, and what is left out on purpose.
 
-Nothing is guessed. A state is the bold label the author wrote (`**Decided:** …`), or a tag a reader put on someone else's comment. A decision is linked to its question by a pick. A dependency is a Jira issue link. A decision marks an affected issue "needs review" only when someone picked that issue as touched. Rovo answers from the same records and never invents a state.
+- Demo site: <demo site URL>
+- Atlassian Community thread: <Community thread URL>
 
 ## What is in the panel
 
+Open an issue and the Discussion as states panel shows the context for the next action. The original thread is one tab away, unchanged.
+
 - **Your focus.** Today, Tomorrow, Later lanes, placed by drag or a day picker, yours alone, across issues. On the first open of a new day a modal asks: review the list, or continue. One click turns the prompt off. A "My focus" page in Jira's navigation shows the same list.
 - **Next.** The latest Next comment, who owns it, the question it answers, and "Waiting on PAY-431: In review · Arjun" when Jira says this issue is blocked.
-- **Carry this forward.** Each Decided: owner and recorder kept apart, Because, Settles, Ruled out, the issues it touches, where it was made (a Slack or meeting link), the original wording.
+- **Carry this forward.** Each Decided: owner and recorder kept apart, Because, Settles, Ruled out, the issues and pages it touches, where it was made (a Slack or meeting link), the original wording.
 - **Still unresolved.** Open questions with any later step that came after them, and blockers with the issue they name.
 - **Affected work.** Issues linked in Jira or named in stated comments, with status and owner. An issue a decision touches and that was last updated before that decision shows "Needs review", the decision quoted, and two actions: Unaffected (with a reason) or Ask the decision owner, the recorder and the issue owner in one editable comment.
+- **Policy changed.** When Policy review merges a policy page that names this issue, the card shows the page, its new version and who merged it. Still complies records a comment on the issue in your name and a footer comment on the page.
 - **Original thread.** Chronological, nothing hidden. Drag a comment onto a state to mark it (your own) or tag it (anyone else's). Mark as Decided asks why.
 - **Unmarked thread.** When nothing is marked yet, the latest comment from each person, with Mark as and Tag as visible.
 
-## Rovo and MCP
+Nothing is guessed. A state is the bold label the author wrote (`**Decided:** …`), or a tag a reader put on someone else's comment. A decision is linked to its question by a pick. A dependency is a Jira issue link. A decision marks an affected issue "needs review" only when someone picked that issue as touched. Rovo answers from the same records and never invents a state.
 
-Agent "Petal context" with three actions: `get-issue-states`, `record-decision` (a Slack or meeting decision pasted in becomes a Decided comment in your name, after Rovo's confirmation), `get-my-focus`. The same three are exposed over Rovo MCP (`rovo:mcp`, Preview). In Slack, the Rovo app routes to the agent through a trigger set with `/rovo manage`.
-
-## Run
+## Install
 
 ```
 nvm use 22
 npm install && npm --prefix static/panel install
-npm test                                   # 15 tests: states, staleness, sample thread
+npm test                                   # 24 tests: states, channels, sample thread
 npm run build                              # builds the panel into static/panel/dist
 forge register "Petal for Jira" --accept-terms   # once, rewrites app.id in manifest.yml
 forge lint && forge deploy && forge install      # Jira, your dev site
@@ -35,17 +37,56 @@ On an issue with no comments the panel offers "Create a sample issue in this pro
 
 Demo without Jira: `cd static/panel && npx vite preview` then `/?demo`, `/?demo=unlabelled`, `/?demo=focus`.
 
-## Scopes and storage
+## Scopes
 
-`read:jira-work`, `write:jira-work`, `storage:app`. Tags, settles, owners, touches, reviews and sources are stored as a property on the issue itself, so they stay with the issue after uninstall; labels go into your own comments. Only your focus lanes, the channel webhooks and Slack pairings live in Forge storage. Outbound calls go only to the Slack and Teams webhooks you paste; inbound is one Slack-signed web trigger.
+From `manifest.yml`:
 
-`BUILD-PLAN.md` holds the decisions this was built from, the prior art checked on the Marketplace, what people complain about, and what is left out on purpose.
+| Scope | Used for |
+| --- | --- |
+| `read:jira-work`, `write:jira-work` | reading comments and links; writing labels, comments and the issue property |
+| `read:jira-user` | who is looking (`/rest/api/3/myself`) |
+| `storage:app` | focus lanes, channel webhooks, Slack pairings |
+| `read:page:confluence`, `write:page:confluence` | the `petal-decisions` property on a touched page |
+| `write:comment:confluence` | the footer comment on a touched page, and on Still complies |
+
+## Where things are stored
+
+- **On the issue.** Tags, settles, owners, touches, reviews and sources are one issue property (`petal-overlay`), so they stay with the issue after uninstall. State labels go into your own comments. Policy review writes `policy-review-flags` on merge; Petal reads it for the Policy changed card.
+- **On the page.** A touched Confluence page gets a footer comment and a `petal-decisions` property that the Policy review board reads. Nothing on the page is changed.
+- **In Forge storage.** Your focus lanes, the channel webhooks and signing secret (as a Forge secret), Slack pairings and 15-minute pairing codes.
+
+## Outbound
+
+The only outbound addresses are the webhooks you paste. Manifest excerpt:
+
+```yaml
+permissions:
+  external:
+    fetch:
+      backend:
+        - address: https://hooks.slack.com
+        - address: '*.webhook.office.com'
+        - address: '*.logic.azure.com'
+```
+
+Inbound is one web trigger, `slack-events`. Slack signs every request with the app's signing secret and nothing is read from a request that fails the check (403 with no secret set, 401 on a missing, stale or bad signature).
 
 ## Slack and Teams
 
-Out: every state mark, check-with-owner and confirmation posts one line to the Slack and Teams webhooks pasted on the My focus page. In: `/decided KAN-9 what was decided` records a Decided comment on the issue, authored by the app and naming the paired person.
+Out: every state mark, check-with-owner and confirmation posts one line to the Slack and Teams webhooks. In: `/decided KAN-9 what was decided. Because: why. Not taken: the other option.` records a Decided comment on the issue, authored by the app and named to the paired person as owner, with the Slack channel kept as the source.
 
-Setup, once per site, by whoever owns the Slack app:
-1. Create a Slack app with an incoming webhook (the channel), a slash command `/decided`, and a signing secret.
-2. Point the slash command's request URL at the "Slack request URL" shown on My focus. The Approve button of Policy review uses that app's interactivity URL instead; the two apps have different URLs.
-3. Paste the webhook and the signing secret on My focus. Each person pastes their own Slack member ID there once; nothing is matched by name or email.
+### Slack app setup, once per site
+
+One Slack app serves both Petal for Jira and Policy review.
+
+1. Create a Slack app with an incoming webhook (the channel), a slash command `/decided`, and note its signing secret.
+2. In Jira, open Apps → Petal for Jira channels (admin only). Paste the Slack webhook, the Teams workflow webhook if you use one, and the signing secret. Each newly saved webhook gets one test line.
+3. The admin page shows the trigger URL. In the Slack app, put it under Slash Commands as the request URL for `/decided`. Policy review's URL goes under Interactivity. Save the same signing secret on both admin pages.
+
+### Linking a person
+
+Each person links their own Slack identity once, under My focus → Channels. Either paste your member ID, or type `/decided` in Slack first: an unlinked user gets a 6-character code, the command is held for 15 minutes, and pressing Link with that code records the held decision for you. Already linked in Policy review? Paste the same member ID. Nothing is matched by name or email.
+
+## Rovo and MCP
+
+Agent "Petal context" with three actions: `get-issue-states`, `record-decision` (a Slack or meeting decision pasted in becomes a Decided comment in your name, exact wording, after Rovo's confirmation), `get-my-focus`. The same three are exposed over Rovo MCP (`rovo:mcp`, Preview). In Slack, the Rovo app routes to the agent through a trigger set with `/rovo manage`.
