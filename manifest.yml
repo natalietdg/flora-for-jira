@@ -16,7 +16,8 @@ modules:
   rovo:agent:
     - key: petal-context-agent
       name: Petal context
-      description: Answers what was decided, what is still open and what happens next on an issue, from its discussion states.
+      description: Answers what was decided, what is still open and what happens next
+        on an issue, from its discussion states.
       prompt: |
         You answer questions about a Jira issue's discussion using the get-issue-states action.
         Say what was decided, by whom and when, what question it settled and the option not taken.
@@ -101,28 +102,28 @@ modules:
         - record-decision
         - get-my-focus
 
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: getIssueStates
+      handler: index.getIssueStates
+    - key: recordDecision
+      handler: index.recordDecision
+    - key: getMyFocus
+      handler: index.getMyFocus
+
 resources:
   - key: panel
     path: static/panel/dist
 
-function:
-  - key: resolver
-    handler: index.handler
-  - key: getIssueStates
-    handler: index.getIssueStates
-  - key: recordDecision
-    handler: index.recordDecision
-  - key: getMyFocus
-    handler: index.getMyFocus
-
 app:
-  # Replaced by `forge register` on first deploy; the placeholder keeps `forge lint` honest until then.
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/22d5b377-8f23-4420-83dc-213acd5d1bd2
   runtime:
     name: nodejs22.x
 
 permissions:
   scopes:
+    - read:jira-user
     - read:jira-work
     - write:jira-work
     - storage:app
