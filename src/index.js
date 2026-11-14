@@ -222,25 +222,40 @@ resolver.define('askOwner', async ({ payload }) => {
   return { ok: true };
 });
 
-// One click from the panel's empty state: a sample issue with its forty-comment thread, in the current project.
+// One click from the panel's empty state: a sample issue with its forty-comment thread, a dependent issue that
+// blocks it, and the picks already made (the decision settles the question, touches the dependent), so the first
+// screen is the hero, a decision with its question, and a Needs review flag, not an empty "Mark as".
 resolver.define('seedSample', async ({ payload }) => {
   const { projectKey } = payload;
-  const created = await api.asUser().requestJira(route`/rest/api/3/issue`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fields: { project: { key: projectKey }, summary: SAMPLE_SUMMARY, description: SAMPLE_DESCRIPTION, issuetype: { name: 'Task' } } }),
-  });
-  if (!created.ok) return { error: `Jira ${created.status} creating the sample issue` };
-  const { key } = await created.json();
-  for (const comment of sampleComments()) {
-    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}/comment`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ body: commentBody(comment.text) }),
-    });
-    if (!res.ok) return { error: `Jira ${res.status} adding a comment to ${key}`, key };
+  const me = await currentUser();
+  const post = (path, body) => api.asUser().requestJira(route`/rest/api/3/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const issue = async (summary, description) => {
+    const res = await post('issue', { fields: { project: { key: projectKey }, summary, description, issuetype: { name: 'Task' } } });
+    if (!res.ok) throw new Error(`Jira ${res.status} creating “${summary}”`);
+    return (await res.json()).key;
+  };
+  try {
+    // The dependent first, so its last update is older than the decision that touches it.
+    const dependent = await issue('Webhook retries', { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Retry webhook deliveries with the same budget as payouts. Created by Petal for Jira as sample affected work.' }] }] });
+    const key = await issue(SAMPLE_SUMMARY, SAMPLE_DESCRIPTION);
+    await post('issueLink', { type: { name: 'Blocks' }, inwardIssue: { key }, outwardIssue: { key: dependent } });
+    let openId = null, decidedId = null;
+    for (const comment of sampleComments()) {
+      const res = await post(`issue/${key}/comment`, { body: commentBody(comment.text) });
+      if (!res.ok) return { error: `Jira ${res.status} adding a comment to ${key}`, key };
+      const { id } = await res.json();
+      if (!openId && /^\*\*Open/.test(comment.text)) openId = id;
+      if (!decidedId && /^\*\*Decided/.test(comment.text)) decidedId = id;
+    }
+    const at = new Date().toISOString();
+    const overlay = { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} };
+    if (decidedId && openId) overlay.settles[decidedId] = openId;
+    if (decidedId) { overlay.touches[decidedId] = { keys: [dependent], by: me.displayName, at }; overlay.owners[decidedId] = { accountId: me.accountId, name: me.displayName, by: me.displayName, at }; }
+    await writeOverlay(key, overlay);
+    return { key, dependent };
+  } catch (e) {
+    return { error: e.message };
   }
-  return { key };
 });
 
 export const handler = resolver.getDefinitions();
