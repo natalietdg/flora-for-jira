@@ -17,13 +17,13 @@ const slackIssue = (issueKey) => siteLink(`/browse/${issueKey}`, issueKey);
 const APP_ID = '22d5b377-8f23-4420-83dc-213acd5d1bd2'; // manifest app.id; My focus lives at /jira/apps/{appId}/{envId}
 resolver.define('channelSettings', async ({ context }) => {
   if (context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/jira/apps/${APP_ID}/${context.environmentId}`);
-  return channelSettings((await currentUser()).accountId);
+  return channelSettings((await currentUser()).accountId, 'Petal for Jira');
 });
 resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: 'Petal for Jira' }) : { error: 'Channels are set by a Jira admin under Apps → Petal for Jira.' }));
 // Linking replays the /decided that Slack was holding, as the person who just linked, and tells the channel.
 resolver.define('pairSlack', async ({ payload }) => {
   const me = await currentUser();
-  const paired = await pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId });
+  const paired = await pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId, appName: 'Petal for Jira' });
   if (paired.error || !paired.pending) return paired;
   const done = await recordFromSlack({ accountId: me.accountId, name: me.displayName }, paired.pending);
   if (done.error) return { slackUserId: paired.slackUserId, replayed: done.error };
@@ -106,6 +106,30 @@ resolver.define('policyComplies', async ({ payload }) => {
     await api.asUser().requestConfluence(route`/wiki/api/v2/footer-comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pageId, body: { representation: 'storage', value } }) });
   } catch { /* the confirmation is on the issue; telling the page is best effort */ }
   await notify(`${await slackIssue(issueKey)} · still complies with “${flag.title}” v${version} · confirmed by ${me.displayName}`);
+  return { flags };
+});
+
+// "Something changes": the other answer to a policy flag. One line from the person becomes a Decided comment on the
+// issue, in their name, with the policy version as the reason; the flag remembers which way it went.
+resolver.define('policyChanges', async ({ payload }) => {
+  const { issueKey, pageId, version, text } = payload;
+  if (!text?.trim()) return { error: 'Say what changes, in one line.' };
+  const me = await currentUser();
+  const at = new Date().toISOString();
+  const flags = await readPolicyFlags(issueKey);
+  const flag = flags.find((f) => f.pageId === pageId && f.version === version);
+  if (!flag) return { error: 'That policy flag is no longer on this issue.' };
+  const line = `**Decided:** ${text.trim().replace(/\.$/, '')}. Because: “${flag.title}” changed to version ${version}${flag.effectiveDate ? `, effective ${flag.effectiveDate}` : ''}.`;
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: commentBody(line) }) });
+  if (!res.ok) return { error: `Jira ${res.status} posting the decision on ${issueKey}` };
+  flag.changedBy = me.displayName; flag.changedAt = at;
+  await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${POLICY_FLAGS}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flags }) });
+  try {
+    const base = await siteUrl();
+    const value = `<p><a href="${base}/browse/${issueKey}">${issueKey}</a> changes because of version ${version}: “${escapeXml(text.trim())}”. Decided by ${escapeXml(me.displayName)}.</p>`;
+    await api.asUser().requestConfluence(route`/wiki/api/v2/footer-comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pageId, body: { representation: 'storage', value } }) });
+  } catch { /* the decision is on the issue; telling the page is best effort */ }
+  await notify(`${await slackIssue(issueKey)} · Decided: ${text.trim().slice(0, 200)} · because “${flag.title}” changed to v${version} · by ${me.displayName}`);
   return { flags };
 });
 
@@ -351,7 +375,7 @@ resolver.define('seedSample', async ({ payload }) => {
     // Jira reads a Blocks link as 'inward blocks outward': the dependent is inward, so the sample 'is blocked by' it.
     await post(route`/rest/api/3/issueLink`, { type: { name: 'Blocks' }, inwardIssue: { key: dependent }, outwardIssue: { key } });
     let openId = null, decidedId = null;
-    for (const comment of sampleComments()) {
+    for (const comment of sampleComments(dependent)) {
       const res = await post(route`/rest/api/3/issue/${key}/comment`, { body: commentBody(comment.text) });
       if (!res.ok) return { error: `Jira ${res.status} adding a comment to ${key}`, key };
       const { id } = await res.json();

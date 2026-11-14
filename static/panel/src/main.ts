@@ -12,7 +12,7 @@ interface FocusItem { ref: string; issueKey: string; kind: string; text: string;
 interface Lanes { today: FocusItem[]; tomorrow: FocusItem[]; later: FocusItem[] }
 type Lane = keyof Lanes;
 interface Focus { date: string | null; expanded: boolean; lanes: Lanes; askDaily?: boolean } // askDaily false: no start-of-day modal for this person
-interface PolicyFlag { pageId: string; title: string; version: number; effectiveDate: string | null; proposal: string; at: string; by: string; confirmedBy?: string; confirmedAt?: string }
+interface PolicyFlag { pageId: string; title: string; version: number; effectiveDate: string | null; proposal: string; proposalId?: string; change?: { newText: string; oldText: string | null; more: number } | null; at: string; by: string; confirmedBy?: string; confirmedAt?: string; changedBy?: string; changedAt?: string }
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; focus?: Focus; policyFlags?: PolicyFlag[]; candidates?: FocusItem[] }
 interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; unmarked: number; total: number }
 interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
@@ -157,6 +157,14 @@ async function policyComplies(f: PolicyFlag): Promise<void> {
   render();
 }
 
+async function policyChanges(f: PolicyFlag, text: string): Promise<void> {
+  if (!discussion || !text) return;
+  if (demo()) { f.changedBy = discussion.me.displayName; f.changedAt = new Date().toISOString(); render(); return; }
+  const r = (await invoke('policyChanges', { issueKey, pageId: f.pageId, version: f.version, text })) as { flags?: PolicyFlag[]; error?: string };
+  if (r.flags) discussion.policyFlags = r.flags;
+  await reload();
+}
+
 async function confirmUnaffected(dependentKey: string, sourceId: string, reason: string): Promise<void> {
   if (!discussion) return;
   if (demo()) { discussion.overlay.reviews[dependentKey] = { by: discussion.me.displayName, at: new Date().toISOString(), sourceId, reason }; render(); return; }
@@ -217,20 +225,29 @@ function actions(item: Stated, states: States): HTMLElement {
       render();
     }, 'Tag as…'));
   }
+  // The links (Answered by, Owner, Answers) fold under More: the first-time eye meets Mark as / Tag as alone.
+  const more = el('span', 'card-more');
   if (item.state === 'open' && states.decided.length) {
     const pick = el('select', 'pick');
     pick.append(new Option('Choose a decision', ''));
     for (const decided of states.decided) pick.append(new Option(firstLine(decided.text), decided.id));
     pick.addEventListener('change', () => { if (pick.value) void settle(pick.value, item.id); });
-    row.append(field('Answered by', pick));
+    more.append(field('Answered by', pick));
   }
-  if (item.state === 'decided') row.append(field('Owner', ownerSelect(item)));
+  if (item.state === 'decided') more.append(field('Owner', ownerSelect(item)));
   if (item.state === 'decided' || item.state === 'next') {
     const pick = el('select', 'pick');
     pick.append(new Option('Choose a question', ''));
     for (const open of [...states.open, ...(item.settles ? [item.settles] : [])]) pick.append(new Option(firstLine(open.text), open.id, false, item.settles?.id === open.id));
     pick.addEventListener('change', () => void settle(item.id, pick.value || null));
-    row.append(field('Answers', pick));
+    more.append(field('Answers', pick));
+  }
+  if (more.childElementCount) {
+    const already = item.state === 'decided' ? Boolean(decisionOwner(item) || item.settles) : Boolean(item.settles);
+    const toggle = el('button', 'link', already ? 'Less' : 'More'); toggle.type = 'button';
+    more.classList.toggle('open', already);
+    toggle.addEventListener('click', () => { const open = more.classList.toggle('open'); toggle.textContent = open ? 'Less' : 'More'; });
+    row.append(toggle, more);
   }
   return row;
 }
@@ -870,7 +887,7 @@ function section(name: string, count?: number): HTMLElement {
 let siteUrl = ''; // https://site.atlassian.net, for the links in Slack posts
 // Channels, two halves. Site half (admin page only): the Slack and Teams webhooks and the Slack signing secret.
 // Person half (board / My focus): link my Slack with the code Slack gave me. Nothing about who-is-who is inferred.
-interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null }
+interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null; suggested?: { slackUserId: string; from: string } | null }
 const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
 const linkButton = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 function channelsAdmin(): HTMLElement {
@@ -902,7 +919,7 @@ function channelsAdmin(): HTMLElement {
   });
   const disconnect = linkButton('Disconnect all', async () => { if (demo()) return; await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); });
   const row = el('div', 'row'); row.append(save, disconnect);
-  block.append(status, slack, teams, signing, row, inbound, el('p', 'small muted', 'Out: every state mark, check-with-owner and confirmation posts one line to Slack and Teams. In: /decided KAN-9 … from Slack records a Decided in the sender’s name.'));
+  block.append(status, slack, teams, signing, row, inbound, el('p', 'small muted', 'Out: every state mark, check-with-owner and confirmation posts one line to Slack and Teams. In: /decided KAN-9 … from Slack records a Decided in the sender’s name.'), el('p', 'small muted', 'The signing secret is kept per Forge app, so it is pasted here and on Policy review’s settings page. There is no shared store between two apps for a secret.'));
   void refresh();
   return block;
 }
@@ -911,8 +928,16 @@ function channelsMine(): HTMLElement {
   block.append(el('p', 'label', 'Channels'));
   const status = el('p', 'small', demo() ? 'Slack connected · Teams connected · you are linked as U02ABCDEF.' : 'Checking…');
   const code = field('Pairing code from Slack, or your member ID', 'text');
+  const found = el('p', 'small'); found.hidden = true;
   const show = (s: ChannelSettings): void => {
     status.textContent = `${s.slackUserId ? `You are linked as ${s.slackUserId}` : 'Your Slack is not linked'} · site webhooks: Slack ${s.slack ? 'set' : 'not set'}, Teams ${s.teams ? 'set' : 'not set'} (an admin's, under Apps → Petal for Jira channels).`;
+    found.replaceChildren(); found.hidden = !s.suggested;
+    if (s.suggested) {
+      const use = el('button', 'link', 'Use it'); use.type = 'button';
+      const id = s.suggested.slackUserId;
+      use.addEventListener('click', () => { void (async () => { const r = (await invoke('pairSlack', { slackUserId: id })) as { error?: string }; if (r.error) status.textContent = r.error; await refresh(); })(); });
+      found.append(document.createTextNode(`Found your Slack link from ${s.suggested.from}: ${id} · `), use);
+    }
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
   const link = linkButton('Link', async () => {
@@ -926,7 +951,7 @@ function channelsMine(): HTMLElement {
   });
   const unlink = linkButton('Unlink me', async () => { if (demo()) return; await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
   const row = el('div', 'row'); row.append(link, unlink);
-  block.append(status, code, row, el('p', 'small muted', 'In Slack: /decided KAN-9 what was decided. Because: why. Not taken: the other option. The first time it answers with a 6-character code; type it here and that decision is recorded. Already linked in Policy review? Paste the same member ID. Nothing is matched by name or email.'));
+  block.append(status, found, code, row, el('p', 'small muted', 'In Slack: /decided KAN-9 what was decided. Because: why. Not taken: the other option. The first time it answers with a 6-character code; type it here and that decision is recorded. Already linked in Policy review? Paste the same member ID. Nothing is matched by name or email.'));
   void refresh();
   return block;
 }
@@ -940,10 +965,24 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
     const a = el('a', 'key', `“${f.title}” is now version ${f.version}`); a.href = `${siteUrl}/wiki/pages/viewpage.action?pageId=${f.pageId}`; a.target = '_blank'; a.rel = 'noopener';
     p.append(a, document.createTextNode(` · ${f.proposal}${f.effectiveDate ? ` · effective ${f.effectiveDate}` : ''} · merged by ${f.by} · ${when(f.at)}`));
     card.append(p);
+    // The sentence that changed, quoted here, so nobody opens the page to hunt for it.
+    if (f.change) { const q = el('p', 'before-quote'); q.append(el('q', undefined, f.change.newText), document.createTextNode(`${f.change.oldText ? ` · was: ${f.change.oldText}` : ''}${f.change.more > 0 ? ` · +${f.change.more} more on the page` : ''}`)); card.append(q); }
     if (f.confirmedBy) card.append(el('p', 'small', `Still complies · confirmed by ${f.confirmedBy} · ${when(f.confirmedAt ?? f.at)}`));
-    else card.append(linkButton('Still complies', () => void policyComplies(f)));
+    else if (f.changedBy) card.append(el('p', 'small', `Something changes · decided by ${f.changedBy} · ${when(f.changedAt ?? f.at)} · see the Decided card`));
+    else {
+      const row = el('div', 'card-actions'); row.style.opacity = '1';
+      const form = el('div', 'compose'); form.style.display = 'none'; // the class sets display, so hidden alone would lose
+      const text = textarea('', 'What changes on this issue, in one line', 2);
+      const save = el('button', 'button primary', 'Record as Decided'); save.type = 'button';
+      save.addEventListener('click', () => void policyChanges(f, text.value.trim()));
+      const cancel = el('button', 'link', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => { form.style.display = 'none'; });
+      const actionsRow = el('div', 'compose-actions'); actionsRow.append(save, cancel);
+      form.append(text, actionsRow);
+      row.append(linkButton('Still complies', () => void policyComplies(f)), linkButton('Something changes', () => { form.style.display = ''; text.focus(); }));
+      card.append(row, form);
+    }
   }
-  card.append(el('p', 'small muted', 'Still complies records it on the issue and the policy page. If something changes, say so in a Decided comment.'));
+  card.append(el('p', 'small muted', 'Still complies records it on the issue and the policy page. Something changes writes a Decided comment in your name, with the policy version as the reason.'));
   return card;
 }
 

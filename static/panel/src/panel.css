@@ -104,6 +104,8 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 
 /* Mark as and Tag as show when a card or row is hovered or focused, so the page reads clean on arrival. */
 .card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; opacity: 0.6; } /* always there; full on hover */
+.card-more { display: none; gap: 8px; flex-wrap: wrap; }
+.card-more.open { display: contents; }
 .card:hover .card-actions, .card:focus-within .card-actions, .hero:hover .card-actions, .hero:focus-within .card-actions, .tl:hover .card-actions, .tl:focus-within .card-actions, .ordered-row:hover .card-actions, .ordered-row:focus-within .card-actions { opacity: 1; }
 .pick { font: 500 13px/18px var(--ui); color: var(--fg); background: var(--button); border: 0; border-radius: 3px; padding: 5px 8px; min-height: 30px; max-width: 260px; }
 .pick:hover { background: var(--button-hover); }

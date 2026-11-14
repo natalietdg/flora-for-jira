@@ -48,10 +48,12 @@ const THREAD = [
 export const SAMPLE_SUMMARY = 'Retry failed payouts automatically';
 
 // Forty comments, authors rotating, six hours apart for the first ten and two hours apart after that.
-export function sampleComments() {
+// `blockerKey` is the sample's real "Webhook retries" issue, so the thread names the key Jira links to.
+export function sampleComments(blockerKey = 'PAY-431') {
   let at = Date.parse('2026-11-04T09:00:00.000Z');
-  return THREAD.map((text, i) => {
+  return THREAD.map((raw, i) => {
     if (i > 0) at += (i <= 10 ? 6 : 2) * 60 * 60 * 1000;
+    const text = raw.replaceAll('PAY-431', blockerKey);
     return { author: people[i % people.length], text, at: new Date(at).toISOString() };
   });
 }

@@ -1,7 +1,7 @@
 // Channels: one Slack and one Teams webhook per site, pasted once, kept as a Forge secret. Posts go out after the
 // write and never fail the action. Slack can also call back in (a slash command, a button) through the web trigger;
 // each person pairs their own Slack member ID here, so who-is-who is never inferred from a name or an email.
-import api, { storage, webTrigger } from '@forge/api';
+import api, { route, storage, webTrigger } from '@forge/api';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const CHANNELS = 'channels'; // secret: { slackUrl, teamsUrl, signingSecret, siteUrl, homeUrl }
@@ -20,14 +20,31 @@ export const isAdminSurface = (context) => ADMIN_SURFACES.has(context?.extension
 
 const read = async () => (await storage.getSecret(CHANNELS)) ?? {};
 
-export async function channelSettings(accountId) {
+// The pairing is also kept on the person's Jira user property, so the sister app can offer it back with one click
+// instead of asking for the member ID a second time. Forge storage is per app; the user property is per person.
+const SHARED_PAIR = 'petal-slack-member';
+const sharedPairRoute = (accountId) => route`/rest/api/3/user/properties/${SHARED_PAIR}?accountId=${accountId}`;
+async function readSharedPair(accountId) {
+  try {
+    const res = await api.asUser().requestJira(sharedPairRoute(accountId));
+    return res.ok ? (await res.json()).value ?? null : null;
+  } catch { return null; }
+}
+async function writeSharedPair(accountId, value) {
+  try {
+    const res = await api.asUser().requestJira(sharedPairRoute(accountId), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+    if (!res.ok) console.warn(`shared pairing not written: Jira ${res.status} ${(await res.text()).slice(0, 200)}`);
+  } catch (e) { console.warn(`shared pairing not written: ${e.message}`); }
+}
+
+export async function channelSettings(accountId, appName = '') {
   const c = await read();
   let inbound = null;
   try { inbound = await webTrigger.getUrl('slack-events'); } catch { inbound = null; }
-  return {
-    slack: Boolean(c.slackUrl), teams: Boolean(c.teamsUrl), signing: Boolean(c.signingSecret), inbound,
-    slackUserId: accountId ? (await storage.get(reverseKey(accountId))) ?? null : null,
-  };
+  const slackUserId = accountId ? (await storage.get(reverseKey(accountId))) ?? null : null;
+  const shared = accountId && !slackUserId ? await readSharedPair(accountId) : null;
+  const suggested = shared?.slackUserId && shared.from && shared.from !== appName ? { slackUserId: shared.slackUserId, from: shared.from } : null;
+  return { slack: Boolean(c.slackUrl), teams: Boolean(c.teamsUrl), signing: Boolean(c.signingSecret), inbound, slackUserId, suggested };
 }
 
 // Save or clear each field; an empty string clears it. A newly saved webhook gets one test line.
@@ -56,7 +73,7 @@ export async function issuePairCode(slackUserId, pending = null) {
 
 // One person, one Slack identity, set by that person: a pairing code from Slack, or their member ID. Empty unlinks.
 // Returns the action Slack was holding for this code, if any, so the caller can run it now as the paired person.
-export async function pairSlack({ accountId, name, slackUserId }) {
+export async function pairSlack({ accountId, name, slackUserId, appName = '' }) {
   const previous = await storage.get(reverseKey(accountId));
   if (previous) await storage.delete(pairKey(previous));
   let id = (slackUserId ?? '').trim().toUpperCase();
@@ -71,6 +88,7 @@ export async function pairSlack({ accountId, name, slackUserId }) {
   } else if (!SLACK_ID.test(id)) return { error: 'Paste the 6-character code Slack gave you, or your member ID (profile → ⋯ → Copy member ID).' };
   await storage.set(pairKey(id), { accountId, name });
   await storage.set(reverseKey(accountId), id);
+  if (appName) await writeSharedPair(accountId, { slackUserId: id, from: appName });
   return pending ? { slackUserId: id, pending } : { slackUserId: id };
 }
 export const pairedAccount = (slackUserId) => storage.get(pairKey(slackUserId));
