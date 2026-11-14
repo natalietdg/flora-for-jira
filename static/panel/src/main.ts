@@ -12,7 +12,7 @@ interface FocusItem { ref: string; issueKey: string; kind: string; text: string;
 interface Lanes { today: FocusItem[]; tomorrow: FocusItem[]; later: FocusItem[] }
 type Lane = keyof Lanes;
 interface Focus { date: string | null; expanded: boolean; lanes: Lanes; askDaily?: boolean } // askDaily false: no start-of-day modal for this person
-interface PolicyFlag { pageId: string; title: string; version: number; effectiveDate: string | null; proposal: string; at: string; by: string }
+interface PolicyFlag { pageId: string; title: string; version: number; effectiveDate: string | null; proposal: string; at: string; by: string; confirmedBy?: string; confirmedAt?: string }
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; focus?: Focus; policyFlags?: PolicyFlag[] }
 interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; unmarked: number; total: number }
 interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
@@ -148,6 +148,14 @@ function stateSelect(current: State | null, onPick: (state: State | '') => void,
 // In the demo there is no Forge behind the panel, so overlay changes apply locally and comments are described, not posted.
 let isDemo = false;
 const demo = (): boolean => isDemo;
+
+async function policyComplies(f: PolicyFlag): Promise<void> {
+  if (!discussion) return;
+  if (demo()) { f.confirmedBy = discussion.me.displayName; f.confirmedAt = new Date().toISOString(); render(); return; }
+  const r = (await invoke('policyComplies', { issueKey, pageId: f.pageId, version: f.version })) as { flags?: PolicyFlag[]; error?: string };
+  if (r.flags) discussion.policyFlags = r.flags;
+  render();
+}
 
 async function confirmUnaffected(dependentKey: string, sourceId: string, reason: string): Promise<void> {
   if (!discussion) return;
@@ -866,7 +874,7 @@ function channelsAdmin(): HTMLElement {
   const inbound = el('p', 'small muted', '');
   const show = (s: ChannelSettings): void => {
     status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.signing ? 'signing secret set' : 'no signing secret, so nothing comes back in'}.`;
-    inbound.textContent = s.inbound ? `Slack request URL (paste as the /decided slash command URL): ${s.inbound}` : '';
+    inbound.textContent = s.inbound ? `One Slack app serves both apps. Paste this URL as the /decided slash command's request URL: ${s.inbound} · Policy review's URL goes under Interactivity, and the same signing secret is saved on both admin pages.` : '';
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
   const save = linkButton('Save', async () => {
@@ -895,7 +903,7 @@ function channelsMine(): HTMLElement {
   const status = el('p', 'small', demo() ? 'Slack connected · Teams connected · you are linked as U02ABCDEF.' : 'Checking…');
   const code = field('Pairing code from Slack, or your member ID', 'text');
   const show = (s: ChannelSettings): void => {
-    status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.slackUserId ? `you are linked as ${s.slackUserId}` : 'your Slack is not linked'}. Site settings are an admin's, under Apps → Petal for Jira channels.`;
+    status.textContent = `${s.slackUserId ? `You are linked as ${s.slackUserId}` : 'Your Slack is not linked'} · site webhooks: Slack ${s.slack ? 'set' : 'not set'}, Teams ${s.teams ? 'set' : 'not set'} (an admin's, under Apps → Petal for Jira channels).`;
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
   const link = linkButton('Link', async () => {
@@ -909,7 +917,7 @@ function channelsMine(): HTMLElement {
   });
   const unlink = linkButton('Unlink me', async () => { if (demo()) return; await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
   const row = el('div', 'row'); row.append(link, unlink);
-  block.append(status, code, row, el('p', 'small muted', 'Type /decided in Slack once; it answers with a 6-character code. Type the code here and that decision is recorded. Already linked in Policy review? Paste the same member ID. Nothing is matched by name or email.'));
+  block.append(status, code, row, el('p', 'small muted', 'In Slack: /decided KAN-9 what was decided. Because: why. Not taken: the other option. The first time it answers with a 6-character code; type it here and that decision is recorded. Already linked in Policy review? Paste the same member ID. Nothing is matched by name or email.'));
   void refresh();
   return block;
 }
@@ -923,8 +931,10 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
     const a = el('a', 'key', `“${f.title}” is now version ${f.version}`); a.href = `${siteUrl}/wiki/pages/viewpage.action?pageId=${f.pageId}`; a.target = '_blank'; a.rel = 'noopener';
     p.append(a, document.createTextNode(` · ${f.proposal}${f.effectiveDate ? ` · effective ${f.effectiveDate}` : ''} · merged by ${f.by} · ${when(f.at)}`));
     card.append(p);
+    if (f.confirmedBy) card.append(el('p', 'small', `Still complies · confirmed by ${f.confirmedBy} · ${when(f.confirmedAt ?? f.at)}`));
+    else card.append(linkButton('Still complies', () => void policyComplies(f)));
   }
-  card.append(el('p', 'small muted', 'Confirm this issue still complies, or mark what changes.'));
+  card.append(el('p', 'small muted', 'Still complies records it on the issue and the policy page. If something changes, say so in a Decided comment.'));
   return card;
 }
 

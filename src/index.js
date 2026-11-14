@@ -87,6 +87,28 @@ async function readPolicyFlags(issueKey) {
   return res.ok ? ((await res.json()).value?.flags ?? []) : [];
 }
 
+// "Still complies": the person closes the loop a policy merge opened. The flag keeps who confirmed and when, the issue
+// gets a comment in their name, the policy page gets a footer comment, and the channels hear one line.
+resolver.define('policyComplies', async ({ payload }) => {
+  const { issueKey, pageId, version } = payload;
+  const me = await currentUser();
+  const at = new Date().toISOString();
+  const flags = await readPolicyFlags(issueKey);
+  const flag = flags.find((f) => f.pageId === pageId && f.version === version);
+  if (!flag) return { error: 'That policy flag is no longer on this issue.' };
+  flag.confirmedBy = me.displayName; flag.confirmedAt = at;
+  await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${POLICY_FLAGS}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flags }) });
+  const line = `Still complies with “${flag.title}” version ${version}${flag.effectiveDate ? `, effective ${flag.effectiveDate}` : ''}.`;
+  await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: commentBody(line) }) });
+  try {
+    const base = await siteUrl();
+    const value = `<p><a href="${base}/browse/${issueKey}">${issueKey}</a> still complies with version ${version}. Confirmed by ${escapeXml(me.displayName)}.</p>`;
+    await api.asUser().requestConfluence(route`/wiki/api/v2/footer-comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pageId, body: { representation: 'storage', value } }) });
+  } catch { /* the confirmation is on the issue; telling the page is best effort */ }
+  await notify(`${await slackIssue(issueKey)} · still complies with “${flag.title}” v${version} · confirmed by ${me.displayName}`);
+  return { flags };
+});
+
 // Everything the panel needs in one call: comments as markdown, the overlay, and who is looking.
 resolver.define('discussion', async ({ payload }) => {
   const { issueKey } = payload;
