@@ -103,8 +103,9 @@ async function load(): Promise<void> {
       : DEMO;
     render(); return;
   }
-  const context = (await view.getContext()) as { siteUrl?: string; extension?: { issue?: { key?: string }; project?: { key?: string } } };
+  const context = (await view.getContext()) as { siteUrl?: string; extension?: { type?: string; issue?: { key?: string }; project?: { key?: string } } };
   siteUrl = context.siteUrl ?? '';
+  if (context.extension?.type === 'jira:adminPage') { adminOnly = true; panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
   issueKey = context.extension?.issue?.key ?? '';
   projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
   const modal = (context as { extension?: { modal?: { focusModal?: boolean; issueKey?: string; projectKey?: string } } }).extension?.modal;
@@ -117,6 +118,7 @@ async function load(): Promise<void> {
 // Related issues load after the first paint; the panel never waits on them.
 // The My focus page: the same box, no issue behind it, so no tray; items link back to their issues.
 let focusOnly = false;
+let adminOnly = false; // jira:adminPage: the site half of Channels, nothing else
 async function loadFocusPage(): Promise<void> {
   focusOnly = true;
   const { me, focus } = (await invoke('myFocus')) as { me: Discussion['me']; focus: Focus };
@@ -849,45 +851,64 @@ function section(name: string, count?: number): HTMLElement {
 }
 
 let siteUrl = ''; // https://site.atlassian.net, for the links in Slack posts
-// Channels: one Slack and one Teams webhook for the site, the Slack signing secret for the way back in, and this
-// person's own Slack member ID. Pasted once; nothing about who-is-who is inferred.
+// Channels, two halves. Site half (admin page only): the Slack and Teams webhooks and the Slack signing secret.
+// Person half (board / My focus): link my Slack with the code Slack gave me. Nothing about who-is-who is inferred.
 interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null }
-function channelsBlock(): HTMLElement {
+const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
+const linkButton = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
+function channelsAdmin(): HTMLElement {
   const block = el('div', 'card slack');
-  block.append(el('p', 'label', 'Channels'));
-  const status = el('p', 'small', demo() ? 'Slack connected · Teams connected · you are linked as U02ABCDEF.' : 'Checking…');
-  const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
+  block.append(el('p', 'label', 'Channels · site'));
+  const status = el('p', 'small', demo() ? 'Slack connected · Teams connected.' : 'Checking…');
   const slack = field('Slack incoming webhook · https://hooks.slack.com/services/…');
   const teams = field('Teams workflow webhook · https://….webhook.office.com/…');
   const signing = field('Slack signing secret, for the way back in', 'password');
-  const mine = field('My Slack member ID · U0123ABCDE', 'text');
   const inbound = el('p', 'small muted', '');
   const show = (s: ChannelSettings): void => {
-    status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.slackUserId ? `you are linked as ${s.slackUserId}` : 'your Slack is not linked'}.`;
-    inbound.textContent = s.inbound ? `Slack request URL (slash command and buttons): ${s.inbound}` : '';
+    status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.signing ? 'signing secret set' : 'no signing secret, so nothing comes back in'}.`;
+    inbound.textContent = s.inbound ? `Slack request URL (paste as the /decided slash command URL): ${s.inbound}` : '';
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
-  const link = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
-  const save = link('Save', async () => {
+  const save = linkButton('Save', async () => {
     if (demo()) { status.textContent = 'Saved.'; return; }
     const payload: Record<string, unknown> = { siteUrl };
     if (slack.value.trim()) payload.slackUrl = slack.value.trim();
     if (teams.value.trim()) payload.teamsUrl = teams.value.trim();
     if (signing.value.trim()) payload.signingSecret = signing.value.trim();
-    if (Object.keys(payload).length > 1) {
-      const r = (await invoke('channelSet', payload)) as { error?: string; delivered?: { slack?: boolean; teams?: boolean } };
-      if (r.error) { status.textContent = r.error; return; }
-      const failed = Object.entries(r.delivered ?? {}).filter(([, ok]) => !ok).map(([k]) => k);
-      if (failed.length) { status.textContent = `Saved, but the test post to ${failed.join(' and ')} failed. Check the URL.`; return; }
-    }
-    if (mine.value.trim()) { const r = (await invoke('pairSlack', { slackUserId: mine.value.trim() })) as { error?: string }; if (r.error) { status.textContent = r.error; return; } }
-    slack.value = teams.value = signing.value = mine.value = '';
+    if (Object.keys(payload).length === 1) return;
+    const r = (await invoke('channelSet', payload)) as { error?: string; delivered?: { slack?: boolean; teams?: boolean } };
+    if (r.error) { status.textContent = r.error; return; }
+    const failed = Object.entries(r.delivered ?? {}).filter(([, ok]) => !ok).map(([k]) => k);
+    if (failed.length) { status.textContent = `Saved, but the test post to ${failed.join(' and ')} failed. Check the URL.`; return; }
+    slack.value = teams.value = signing.value = '';
     await refresh();
   });
-  const disconnect = link('Disconnect channels', async () => { if (demo()) return; await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); });
-  const unlink = link('Unlink me', async () => { if (demo()) return; await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
-  const row = el('div', 'row'); row.append(save, disconnect, unlink);
-  block.append(status, slack, teams, signing, mine, row, inbound, el('p', 'small muted', 'Out: every state mark, check-with-owner and confirmation posts one line to Slack and Teams. In: /decided KAN-9 … from Slack records a Decided in your name once you are linked.'));
+  const disconnect = linkButton('Disconnect all', async () => { if (demo()) return; await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); });
+  const row = el('div', 'row'); row.append(save, disconnect);
+  block.append(status, slack, teams, signing, row, inbound, el('p', 'small muted', 'Out: every state mark, check-with-owner and confirmation posts one line to Slack and Teams. In: /decided KAN-9 … from Slack records a Decided in the sender’s name.'));
+  void refresh();
+  return block;
+}
+function channelsMine(): HTMLElement {
+  const block = el('div', 'card slack');
+  block.append(el('p', 'label', 'Channels'));
+  const status = el('p', 'small', demo() ? 'Slack connected · Teams connected · you are linked as U02ABCDEF.' : 'Checking…');
+  const code = field('Pairing code from Slack, or your member ID', 'text');
+  const show = (s: ChannelSettings): void => {
+    status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.slackUserId ? `you are linked as ${s.slackUserId}` : 'your Slack is not linked'}. Site settings are an admin's, under Apps → Petal for Jira channels.`;
+  };
+  const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
+  const link = linkButton('Link', async () => {
+    if (demo()) { status.textContent = 'Linked.'; return; }
+    if (!code.value.trim()) return;
+    const r = (await invoke('pairSlack', { slackUserId: code.value.trim() })) as { error?: string };
+    if (r.error) { status.textContent = r.error; return; }
+    code.value = '';
+    await refresh();
+  });
+  const unlink = linkButton('Unlink me', async () => { if (demo()) return; await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
+  const row = el('div', 'row'); row.append(link, unlink);
+  block.append(status, code, row, el('p', 'small muted', 'Type /decided in Slack once; it answers with a 6-character code. Type the code here and you are linked. Nothing is matched by name or email.'));
   void refresh();
   return block;
 }
@@ -914,7 +935,7 @@ function render(): void {
   if (inModal) { panel.replaceChildren(dayModalContent(states)); return; }
   const newDay = shouldAsk(focusOf()) || modalMode === 'lanes';
   if (focusOnly) {
-    panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'My focus'), focusBox(states), el('p', 'small muted', 'Placed by you on each issue’s panel, or here. Ask Rovo “What is my focus today?” anywhere it runs.'), channelsBlock());
+    panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'My focus'), focusBox(states), el('p', 'small muted', 'Placed by you on each issue’s panel, or here. Ask Rovo “What is my focus today?” anywhere it runs.'), channelsMine());
     if (newDay && demo()) panel.append(dayOverlay(states));
     return;
   }

@@ -7,7 +7,7 @@ import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph } from './adf.js';
 import { statesOf } from './states.js';
 import { commentBody, sampleComments, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY } from './sample.js';
-import { channelSettings, notify, pairSlack, pairedAccount, parseForm, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
+import { channelSettings, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
 
@@ -15,7 +15,7 @@ const resolver = new Resolver();
 const firstLine = (markdown) => markdown.replace(/\*\*/g, '').split('\n')[0].trim().slice(0, 200);
 const slackIssue = (issueKey) => siteLink(`/browse/${issueKey}`, issueKey);
 resolver.define('channelSettings', async () => channelSettings((await currentUser()).accountId));
-resolver.define('channelSet', async ({ payload }) => setChannels({ ...payload, appName: 'Petal for Jira' }));
+resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: 'Petal for Jira' }) : { error: 'Channels are set by a Jira admin under Apps → Petal for Jira.' }));
 resolver.define('pairSlack', async ({ payload }) => { const me = await currentUser(); return pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId }); });
 
 const PROPERTY = 'petal-overlay'; // issue property key: tags, settles, owners, touches, reviews, sources
@@ -321,7 +321,7 @@ export async function slackEvents(request) {
   const m = /^\s*([A-Za-z][A-Za-z0-9]+-\d+)\s+(.+)$/s.exec(form.text ?? '');
   if (!m) return slackResponse('Usage: /decided KAN-9 what was decided. Because: why. Not taken: the other option.');
   const person = await pairedAccount(form.user_id);
-  if (!person) return slackResponse('Your Slack is not linked to a Jira account. Open My focus in Jira and paste your Slack member ID.');
+  if (!person) return slackResponse(`Your Slack is not linked to a Jira account yet. Your code is *${await issuePairCode(form.user_id)}* (15 minutes). In Jira open Apps → My focus and type it under Channels, then run the command again.`);
   const [issueKey, text] = [m[1].toUpperCase(), m[2].trim()];
   const body = commentBody(`**Decided:** ${text}`);
   body.content.push({ type: 'paragraph', content: [{ type: 'text', text: `Recorded from Slack by ${person.name}.` }] });

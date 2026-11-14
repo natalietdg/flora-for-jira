@@ -13,6 +13,12 @@ modules:
       resolver:
         function: resolver
       title: My focus
+  jira:adminPage:
+    - key: petal-channels-admin
+      resource: panel
+      resolver:
+        function: resolver
+      title: Petal for Jira channels
   rovo:agent:
     - key: petal-context-agent
       name: Petal context

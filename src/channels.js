@@ -10,6 +10,13 @@ const reverseKey = (accountId) => `slack:pair:${accountId}`; // → slackUserId,
 const SLACK_HOOK = /^https:\/\/hooks\.slack\.com\/services\/[\w/-]+$/;
 const TEAMS_HOOK = /^https:\/\/[\w.-]+\.(webhook\.office\.com|logic\.azure\.com)\/\S+$/;
 const SLACK_ID = /^[UW][A-Z0-9]{6,}$/;
+const codeKey = (code) => `slack:code:${code}`; // one-time pairing code handed out in Slack → { slackUserId, expires }
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I
+const CODE_TTL_MS = 15 * 60 * 1000;
+
+// Site secrets may only be written from the admin surface; Forge supplies the module type, the browser cannot forge it.
+const ADMIN_SURFACES = new Set(['jira:adminPage', 'confluence:globalSettings']);
+export const isAdminSurface = (context) => ADMIN_SURFACES.has(context?.extension?.type);
 
 const read = async () => (await storage.getSecret(CHANNELS)) ?? {};
 
@@ -37,13 +44,27 @@ export async function setChannels({ slackUrl, teamsUrl, signingSecret, siteUrl, 
   return { slack: Boolean(next.slackUrl), teams: Boolean(next.teamsUrl), signing: Boolean(next.signingSecret), delivered };
 }
 
-// One person, one Slack member ID, set by that person. Clearing removes both directions.
+// Pairing from Slack: an unpaired person gets a one-time code in Slack (Slack signed the request, so the Slack side is
+// proven); they type it here while logged in (Atlassian proves this side). Nothing is matched by name or email.
+export async function issuePairCode(slackUserId) {
+  let code = '';
+  for (let i = 0; i < 6; i += 1) code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  await storage.set(codeKey(code), { slackUserId, expires: Date.now() + CODE_TTL_MS });
+  return code;
+}
+
+// One person, one Slack identity, set by that person: a pairing code from Slack, or their member ID. Empty unlinks.
 export async function pairSlack({ accountId, name, slackUserId }) {
   const previous = await storage.get(reverseKey(accountId));
   if (previous) await storage.delete(pairKey(previous));
-  const id = (slackUserId ?? '').trim().toUpperCase();
+  let id = (slackUserId ?? '').trim().toUpperCase();
   if (!id) { await storage.delete(reverseKey(accountId)); return { slackUserId: null }; }
-  if (!SLACK_ID.test(id)) return { error: 'A Slack member ID looks like U0123ABCDE (profile → ⋯ → Copy member ID).' };
+  if (id.length === 6 && !SLACK_ID.test(id)) {
+    const issued = await storage.get(codeKey(id));
+    if (!issued || issued.expires < Date.now()) return { error: 'That code is unknown or older than 15 minutes. Type the Slack command again for a fresh one.' };
+    await storage.delete(codeKey(id));
+    id = issued.slackUserId;
+  } else if (!SLACK_ID.test(id)) return { error: 'Paste the 6-character code Slack gave you, or your member ID (profile → ⋯ → Copy member ID).' };
   await storage.set(pairKey(id), { accountId, name });
   await storage.set(reverseKey(accountId), id);
   return { slackUserId: id };
