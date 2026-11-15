@@ -3,6 +3,7 @@
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
 import { STATE_WORDS, decisionFor, needsReview, statesOf } from '../../../src/states.js';
+import { samplePolicyFlags } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next';
 interface Comment { id: string; author: string; authorId: string | null; created: string; markdown: string }
@@ -12,7 +13,10 @@ interface FocusItem { ref: string; issueKey: string; kind: string; text: string;
 interface Lanes { today: FocusItem[]; tomorrow: FocusItem[]; later: FocusItem[] }
 type Lane = keyof Lanes;
 interface Focus { date: string | null; expanded: boolean; lanes: Lanes; askDaily?: boolean } // askDaily false: no start-of-day modal for this person
-interface PolicyFlag { pageId: string; title: string; version: number; effectiveDate: string | null; proposal: string; proposalId?: string; change?: { newText: string; oldText: string | null; more: number } | null; at: string; by: string; confirmedBy?: string; confirmedAt?: string; changedBy?: string; changedAt?: string }
+// Two generations of the flag: older ones carry the page title as `title`, the proposal as `proposal`, the merger as
+// `by` and the sentence under `change`; newer ones carry pageTitle / title / mergedBy and the sentence flat, plus state and reason.
+type PolicyState = 'scheduled' | 'published' | 'cancelled';
+interface PolicyFlag { pageId: string; title: string; pageTitle?: string; version: number; effectiveDate: string | null; proposal?: string; proposalId?: string; state?: PolicyState; reason?: string | null; change?: { newText: string; oldText: string | null; more: number } | null; newText?: string; oldText?: string | null; more?: number; at: string; by?: string; mergedBy?: string; confirmedBy?: string; confirmedAt?: string; changedBy?: string; changedAt?: string }
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; focus?: Focus; policyFlags?: PolicyFlag[]; candidates?: FocusItem[] }
 interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; unmarked: number; total: number }
 interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
@@ -77,6 +81,8 @@ const DEMO: Discussion = {
     { id: 'c7', author: 'Mei', authorId: 'mei', created: '2026-11-10T11:30:00.000Z', markdown: '**Done:** PR #209 merged, flag payout-retry enabled in staging.' },
     { id: 'c8', author: 'Mei', authorId: 'mei', created: '2026-11-11T09:00:00.000Z', markdown: '**Next:** roll the flag to 10% in production, after PAY-431 lands.' },
   ],
+  // The lead-time case: a policy change approved on the 13th that publishes on 1 Dec, waiting for this issue's answer.
+  policyFlags: samplePolicyFlags() as PolicyFlag[],
 };
 const DEMO_RELATED: Related[] = [
   { key: 'PAY-431', summary: 'Webhook retries', status: 'In review', category: 'indeterminate', owner: 'Arjun', ownerId: 'arjun', updated: '2026-11-03T15:00:00.000Z', link: 'is blocked by' },
@@ -974,19 +980,41 @@ function channelsMine(): HTMLElement {
 }
 
 // A policy page that names this issue changed: Policy review wrote the flag at merge. The issue's owner answers it.
+// The flag's two generations read as one record here; a flag without a state is a published one.
+const flagView = (f: PolicyFlag): { state: PolicyState; pageTitle: string; proposal: string; by: string; change: { newText: string; oldText: string | null; more: number } | null } => ({
+  state: f.state ?? 'published',
+  pageTitle: f.pageTitle ?? f.title,
+  proposal: f.pageTitle ? f.title : (f.proposal ?? ''),
+  by: f.mergedBy ?? f.by ?? '',
+  change: f.change ?? (f.newText ? { newText: f.newText, oldText: f.oldText ?? null, more: f.more ?? 0 } : null),
+});
 function policyCard(flags: PolicyFlag[]): HTMLElement {
   const card = el('article', 'card policy-flag');
-  card.append(label('Policy changed', 'label'));
+  let askable = false; // the footer explains the two answers only when a flag still offers them
   for (const f of flags.slice(-3).reverse()) {
+    const v = flagView(f);
+    const item = el('div', 'policy-item');
+    const pageLink = (text: string): HTMLAnchorElement => { const a = el('a', 'key', text); a.href = `${siteUrl}/wiki/pages/viewpage.action?pageId=${f.pageId}`; a.target = '_blank'; a.rel = 'noopener'; return a; };
+    if (v.state === 'cancelled') {
+      item.append(el('p', 'small muted', `Scheduled publish of “${v.pageTitle}” version ${f.version} was cancelled`));
+      card.append(item); continue;
+    }
     const p = el('p', 'card-text');
-    const a = el('a', 'key', `“${f.title}” is now version ${f.version}`); a.href = `${siteUrl}/wiki/pages/viewpage.action?pageId=${f.pageId}`; a.target = '_blank'; a.rel = 'noopener';
-    p.append(a, document.createTextNode(` · ${f.proposal}${f.effectiveDate ? ` · effective ${f.effectiveDate}` : ''} · merged by ${f.by} · ${when(f.at)}`));
-    card.append(p);
+    if (v.state === 'scheduled') {
+      item.append(label(`Policy change approved · publishes ${f.effectiveDate}`, 'label'));
+      p.append(pageLink(`“${v.pageTitle}” will be version ${f.version} on ${f.effectiveDate}`), document.createTextNode(` · approved · ${v.proposal}`));
+    } else {
+      item.append(label('Policy changed', 'label'));
+      p.append(pageLink(`“${v.pageTitle}” is now version ${f.version}`), document.createTextNode(` · ${v.proposal}${f.effectiveDate ? ` · effective ${f.effectiveDate}` : ''} · merged by ${v.by} · ${when(f.at)}`));
+    }
+    item.append(p);
     // The sentence that changed, quoted here, so nobody opens the page to hunt for it.
-    if (f.change) { const q = el('p', 'before-quote'); q.append(el('q', undefined, f.change.newText), document.createTextNode(`${f.change.oldText ? ` · was: ${f.change.oldText}` : ''}${f.change.more > 0 ? ` · +${f.change.more} more on the page` : ''}`)); card.append(q); }
-    if (f.confirmedBy) card.append(el('p', 'small', `Still complies · confirmed by ${f.confirmedBy} · ${when(f.confirmedAt ?? f.at)}`));
-    else if (f.changedBy) card.append(el('p', 'small', `Something changes · decided by ${f.changedBy} · ${when(f.changedAt ?? f.at)} · see the Decided card`));
+    if (v.change) { const q = el('p', 'before-quote'); q.append(el('q', undefined, v.change.newText), document.createTextNode(`${v.change.oldText ? ` · was: ${v.change.oldText}` : ''}${v.change.more > 0 ? ` · +${v.change.more} more on the page` : ''}`)); item.append(q); }
+    if (f.reason) { const why = el('p', 'why'); why.append(el('span', 'small', 'Why'), document.createTextNode(` ${f.reason}`)); item.append(why); }
+    if (f.confirmedBy) item.append(el('p', 'small', `Still complies · confirmed by ${f.confirmedBy} · ${when(f.confirmedAt ?? f.at)}`));
+    else if (f.changedBy) item.append(el('p', 'small', `Something changes · decided by ${f.changedBy} · ${when(f.changedAt ?? f.at)} · see the Decided card`));
     else {
+      askable = true;
       const row = el('div', 'card-actions'); row.style.opacity = '1';
       const form = el('div', 'compose'); form.style.display = 'none'; // the class sets display, so hidden alone would lose
       const text = textarea('', 'What changes on this issue, in one line', 2);
@@ -996,10 +1024,12 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
       const actionsRow = el('div', 'compose-actions'); actionsRow.append(save, cancel);
       form.append(text, actionsRow);
       row.append(linkButton('Still complies', () => void policyComplies(f)), linkButton('Something changes', () => { form.style.display = ''; text.focus(); }));
-      card.append(row, form);
+      if (v.state === 'scheduled') row.append(el('span', 'small', `Confirm before ${f.effectiveDate}`));
+      item.append(row, form);
     }
+    card.append(item);
   }
-  card.append(el('p', 'small muted', 'Still complies records it on the issue and the policy page. Something changes writes a Decided comment in your name, with the policy version as the reason.'));
+  if (askable) card.append(el('p', 'small muted', 'Still complies records it on the issue and the policy page. Something changes writes a Decided comment in your name, with the policy version as the reason.'));
   return card;
 }
 

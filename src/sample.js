@@ -58,6 +58,18 @@ export function sampleComments(blockerKey = 'PAY-431') {
   });
 }
 
+// One policy flag as Policy review writes it after an approval with an effective date: the change is agreed, the page
+// publishes later, and the issue has until then to confirm. The same record feeds the seeded issue and the demo page.
+export function samplePolicyFlags() {
+  return [{
+    state: 'scheduled', pageId: '4210', pageTitle: 'Runbook: payout retries', version: 4, effectiveDate: '2026-12-01',
+    title: 'One retry budget for payouts and webhooks', proposalId: 'prop-27',
+    reason: 'Finance reports on one retry budget, so webhooks cannot keep their own.',
+    newText: 'Webhook retries share the payout retry budget of three attempts.', oldText: 'Webhook retries have their own budget.', more: 1,
+    mergedBy: 'Dana', at: '2026-11-13T10:00:00.000Z',
+  }];
+}
+
 // A comment body in Atlassian Document Format, with a leading **Label:** kept bold so the panel reads it.
 export function commentBody(text) {
   const m = /^\*\*([^*]+)\*\*\s*(.*)$/s.exec(text);

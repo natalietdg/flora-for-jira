@@ -81,11 +81,24 @@ async function currentUser() {
 }
 
 // Written by Policy review when a policy page that names this issue is merged: the issue hears about the change.
+// A flag is 'scheduled' (approved, publishes on effectiveDate), 'published', or 'cancelled'; no state means published.
 const POLICY_FLAGS = 'policy-review-flags';
 async function readPolicyFlags(issueKey) {
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${POLICY_FLAGS}`);
   return res.ok ? ((await res.json()).value?.flags ?? []) : [];
 }
+// One flag per proposal: the published flag replaces the scheduled one it fulfils, newest write wins. The stored
+// list keeps every flag; only what the panel sees is folded, and each returned flag is the stored object itself.
+function currentPolicyFlags(flags) {
+  const byProposal = new Map();
+  flags.forEach((f, i) => {
+    const key = f.proposalId ?? `#${i}`;
+    const prev = byProposal.get(key);
+    if (!prev || (f.at ?? '') >= (prev.at ?? '')) byProposal.set(key, f);
+  });
+  return [...byProposal.values()];
+}
+const pageTitleOf = (flag) => flag.pageTitle ?? flag.title; // older flags carry the page title as `title`
 
 // "Still complies": the person closes the loop a policy merge opened. The flag keeps who confirmed and when, the issue
 // gets a comment in their name, the policy page gets a footer comment, and the channels hear one line.
@@ -94,19 +107,19 @@ resolver.define('policyComplies', async ({ payload }) => {
   const me = await currentUser();
   const at = new Date().toISOString();
   const flags = await readPolicyFlags(issueKey);
-  const flag = flags.find((f) => f.pageId === pageId && f.version === version);
+  const flag = currentPolicyFlags(flags).find((f) => f.pageId === pageId && f.version === version);
   if (!flag) return { error: 'That policy flag is no longer on this issue.' };
   flag.confirmedBy = me.displayName; flag.confirmedAt = at;
   await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${POLICY_FLAGS}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flags }) });
-  const line = `Still complies with “${flag.title}” version ${version}${flag.effectiveDate ? `, effective ${flag.effectiveDate}` : ''}.`;
+  const line = `Still complies with “${pageTitleOf(flag)}” version ${version}${flag.effectiveDate ? `, effective ${flag.effectiveDate}` : ''}.`;
   await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: commentBody(line) }) });
   try {
     const base = await siteUrl();
     const value = `<p><a href="${base}/browse/${issueKey}">${issueKey}</a> still complies with version ${version}. Confirmed by ${escapeXml(me.displayName)}.</p>`;
     await api.asUser().requestConfluence(route`/wiki/api/v2/footer-comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pageId, body: { representation: 'storage', value } }) });
   } catch { /* the confirmation is on the issue; telling the page is best effort */ }
-  await notify(`${await slackIssue(issueKey)} · still complies with “${flag.title}” v${version} · confirmed by ${me.displayName}`);
-  return { flags };
+  await notify(`${await slackIssue(issueKey)} · still complies with “${pageTitleOf(flag)}” v${version} · confirmed by ${me.displayName}`);
+  return { flags: currentPolicyFlags(flags) };
 });
 
 // "Something changes": the other answer to a policy flag. One line from the person becomes a Decided comment on the
@@ -117,9 +130,9 @@ resolver.define('policyChanges', async ({ payload }) => {
   const me = await currentUser();
   const at = new Date().toISOString();
   const flags = await readPolicyFlags(issueKey);
-  const flag = flags.find((f) => f.pageId === pageId && f.version === version);
+  const flag = currentPolicyFlags(flags).find((f) => f.pageId === pageId && f.version === version);
   if (!flag) return { error: 'That policy flag is no longer on this issue.' };
-  const line = `**Decided:** ${text.trim().replace(/\.$/, '')}. Because: “${flag.title}” changed to version ${version}${flag.effectiveDate ? `, effective ${flag.effectiveDate}` : ''}.`;
+  const line = `**Decided:** ${text.trim().replace(/\.$/, '')}. Because: “${pageTitleOf(flag)}” changed to version ${version}${flag.effectiveDate ? `, effective ${flag.effectiveDate}` : ''}.`;
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: commentBody(line) }) });
   if (!res.ok) return { error: `Jira ${res.status} posting the decision on ${issueKey}` };
   flag.changedBy = me.displayName; flag.changedAt = at;
@@ -129,8 +142,8 @@ resolver.define('policyChanges', async ({ payload }) => {
     const value = `<p><a href="${base}/browse/${issueKey}">${issueKey}</a> changes because of version ${version}: “${escapeXml(text.trim())}”. Decided by ${escapeXml(me.displayName)}.</p>`;
     await api.asUser().requestConfluence(route`/wiki/api/v2/footer-comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pageId, body: { representation: 'storage', value } }) });
   } catch { /* the decision is on the issue; telling the page is best effort */ }
-  await notify(`${await slackIssue(issueKey)} · Decided: ${text.trim().slice(0, 200)} · because “${flag.title}” changed to v${version} · by ${me.displayName}`);
-  return { flags };
+  await notify(`${await slackIssue(issueKey)} · Decided: ${text.trim().slice(0, 200)} · because “${pageTitleOf(flag)}” changed to v${version} · by ${me.displayName}`);
+  return { flags: currentPolicyFlags(flags) };
 });
 
 // Everything the panel needs in one call: comments as markdown, the overlay, and who is looking.
@@ -138,7 +151,7 @@ resolver.define('discussion', async ({ payload }) => {
   const { issueKey } = payload;
   const [comments, overlay, me, issue] = await Promise.all([readComments(issueKey), readOverlay(issueKey), currentUser(), readSummary(issueKey)]);
   const [focus, policyFlags] = await Promise.all([readFocus(me.accountId), readPolicyFlags(issueKey)]);
-  return { comments, overlay, me, summary: issue.summary, project: issue.project, focus, policyFlags };
+  return { comments, overlay, me, summary: issue.summary, project: issue.project, focus, policyFlags: currentPolicyFlags(policyFlags) };
 });
 
 // The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
