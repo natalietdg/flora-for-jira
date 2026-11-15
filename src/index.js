@@ -100,15 +100,15 @@ function currentPolicyFlags(flags) {
 }
 const pageTitleOf = (flag) => flag.pageTitle ?? flag.title; // older flags carry the page title as `title`
 
-// "Still complies": the person closes the loop a policy merge opened. The flag keeps who confirmed and when, the issue
-// gets a comment in their name, the policy page gets a footer comment, and the channels hear one line.
+// "Still complies": the person closes the loop a page merge opened. The flag keeps who confirmed and when, the issue
+// gets a comment in their name, the page gets a footer comment, and the channels hear one line.
 resolver.define('policyComplies', async ({ payload }) => {
   const { issueKey, pageId, version } = payload;
   const me = await currentUser();
   const at = new Date().toISOString();
   const flags = await readPolicyFlags(issueKey);
   const flag = currentPolicyFlags(flags).find((f) => f.pageId === pageId && f.version === version);
-  if (!flag) return { error: 'That policy flag is no longer on this issue.' };
+  if (!flag) return { error: 'That page change is no longer flagged on this issue.' };
   flag.confirmedBy = me.displayName; flag.confirmedAt = at;
   await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${POLICY_FLAGS}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flags }) });
   const line = `Still complies with “${pageTitleOf(flag)}” version ${version}${flag.effectiveDate ? `, effective ${flag.effectiveDate}` : ''}.`;
@@ -122,8 +122,8 @@ resolver.define('policyComplies', async ({ payload }) => {
   return { flags: currentPolicyFlags(flags) };
 });
 
-// "Something changes": the other answer to a policy flag. One line from the person becomes a Decided comment on the
-// issue, in their name, with the policy version as the reason; the flag remembers which way it went.
+// "Something changes": the other answer to a page flag. One line from the person becomes a Decided comment on the
+// issue, in their name, with the page version as the reason; the flag remembers which way it went.
 resolver.define('policyChanges', async ({ payload }) => {
   const { issueKey, pageId, version, text } = payload;
   if (!text?.trim()) return { error: 'Say what changes, in one line.' };
@@ -131,7 +131,7 @@ resolver.define('policyChanges', async ({ payload }) => {
   const at = new Date().toISOString();
   const flags = await readPolicyFlags(issueKey);
   const flag = currentPolicyFlags(flags).find((f) => f.pageId === pageId && f.version === version);
-  if (!flag) return { error: 'That policy flag is no longer on this issue.' };
+  if (!flag) return { error: 'That page change is no longer flagged on this issue.' };
   const line = `**Decided:** ${text.trim().replace(/\.$/, '')}. Because: “${pageTitleOf(flag)}” changed to version ${version}${flag.effectiveDate ? `, effective ${flag.effectiveDate}` : ''}.`;
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: commentBody(line) }) });
   if (!res.ok) return { error: `Jira ${res.status} posting the decision on ${issueKey}` };

@@ -44,7 +44,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return node;
 };
 const when = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-const onDate = (ymd: string): string => new Date(`${ymd}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });   // a policy's effective date, as people say it
+const onDate = (ymd: string): string => new Date(`${ymd}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });   // a page's effective date, as people say it
 const byline = (item: Comment): string => `${item.author} · ${when(item.created)}`;
 const firstLine = (text: string): string => { const line = text.split('\n')[0] ?? ''; return line.charAt(0).toUpperCase() + line.slice(1); };
 const initials = (name: string): string => name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase();
@@ -82,7 +82,7 @@ const DEMO: Discussion = {
     { id: 'c7', author: 'Mei', authorId: 'mei', created: '2026-11-10T11:30:00.000Z', markdown: '**Done:** PR #209 merged, flag payout-retry enabled in staging.' },
     { id: 'c8', author: 'Mei', authorId: 'mei', created: '2026-11-11T09:00:00.000Z', markdown: '**Next:** roll the flag to 10% in production, after PAY-431 lands.' },
   ],
-  // The lead-time case: a policy change approved on the 13th that publishes on 1 Dec, waiting for this issue's answer.
+  // The lead-time case: a page change approved on the 13th that publishes on 1 Dec, waiting for this issue's answer.
   policyFlags: samplePolicyFlags() as PolicyFlag[],
 };
 const DEMO_RELATED: Related[] = [
@@ -1002,10 +1002,10 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
     }
     const p = el('p', 'card-text');
     if (v.state === 'scheduled') {
-      item.append(label(`Policy change approved · publishes ${onDate(f.effectiveDate!)}`, 'label'));
+      item.append(label(`Page change approved · publishes ${onDate(f.effectiveDate!)}`, 'label'));
       p.append(pageLink(`“${v.pageTitle}” will be version ${f.version} on ${onDate(f.effectiveDate!)}`), document.createTextNode(` · approved · ${v.proposal}`));
     } else {
-      item.append(label('Policy changed', 'label'));
+      item.append(label('Page changed', 'label'));
       p.append(pageLink(`“${v.pageTitle}” is now version ${f.version}`), document.createTextNode(` · ${v.proposal}${f.effectiveDate ? ` · effective ${onDate(f.effectiveDate)}` : ''} · merged by ${v.by} · ${when(f.at)}`));
     }
     item.append(p);
@@ -1030,7 +1030,7 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
     }
     card.append(item);
   }
-  if (askable) card.append(el('p', 'small muted', 'Still complies records it on the issue and the policy page. Something changes writes a Decided comment in your name, with the policy version as the reason.'));
+  if (askable) card.append(el('p', 'small muted', 'Still complies records it on the issue and the page. Something changes writes a Decided comment in your name, with the policy version as the reason.'));
   return card;
 }
 

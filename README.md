@@ -16,7 +16,7 @@ Open an issue and the Discussion as states panel shows the context for the next 
 - **Carry this forward.** Each Decided: owner and recorder kept apart, Because, Settles, Ruled out, the issues and pages it touches, where it was made (a Slack or meeting link), the original wording.
 - **Still unresolved.** Open questions with any later step that came after them, and blockers with the issue they name.
 - **Affected work.** Issues linked in Jira or named in stated comments, with status and owner. An issue a decision touches and that was last updated before that decision shows "Needs review", the decision quoted, and two actions: Unaffected (with a reason) or Ask the decision owner, the recorder and the issue owner in one editable comment.
-- **Policy changed.** When Policy review merges a policy page that names this issue, the card shows the page, its new version and who merged it. Still complies records a comment on the issue in your name and a footer comment on the page.
+- **Page changed.** When Policy review merges a page that names this issue, the card shows the page, its new version and who merged it. Still complies records a comment on the issue in your name and a footer comment on the page.
 - **Original thread.** Chronological, nothing hidden. Drag a comment onto a state to mark it (your own) or tag it (anyone else's). Mark as Decided asks why.
 - **Unmarked thread.** When nothing is marked yet, the latest comment from each person, with Mark as and Tag as visible.
 
@@ -51,7 +51,7 @@ From `manifest.yml`:
 
 ## Where things are stored
 
-- **On the issue.** Tags, settles, owners, touches, reviews and sources are one issue property (`petal-overlay`), so they stay with the issue after uninstall. State labels go into your own comments. Policy review writes `policy-review-flags` on merge; Petal reads it for the Policy changed card.
+- **On the issue.** Tags, settles, owners, touches, reviews and sources are one issue property (`petal-overlay`), so they stay with the issue after uninstall. State labels go into your own comments. Policy review writes `policy-review-flags` on merge; Petal reads it for the Page changed card.
 - **On the page.** A touched Confluence page gets a footer comment and a `petal-decisions` property that the Policy review board reads. Nothing on the page is changed.
 - **In Forge storage.** Your focus lanes, the channel webhooks and signing secret (as a Forge secret), Slack pairings and 15-minute pairing codes.
 
