@@ -44,6 +44,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return node;
 };
 const when = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const onDate = (ymd: string): string => new Date(`${ymd}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });   // a policy's effective date, as people say it
 const byline = (item: Comment): string => `${item.author} · ${when(item.created)}`;
 const firstLine = (text: string): string => { const line = text.split('\n')[0] ?? ''; return line.charAt(0).toUpperCase() + line.slice(1); };
 const initials = (name: string): string => name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase();
@@ -1001,11 +1002,11 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
     }
     const p = el('p', 'card-text');
     if (v.state === 'scheduled') {
-      item.append(label(`Policy change approved · publishes ${f.effectiveDate}`, 'label'));
-      p.append(pageLink(`“${v.pageTitle}” will be version ${f.version} on ${f.effectiveDate}`), document.createTextNode(` · approved · ${v.proposal}`));
+      item.append(label(`Policy change approved · publishes ${onDate(f.effectiveDate!)}`, 'label'));
+      p.append(pageLink(`“${v.pageTitle}” will be version ${f.version} on ${onDate(f.effectiveDate!)}`), document.createTextNode(` · approved · ${v.proposal}`));
     } else {
       item.append(label('Policy changed', 'label'));
-      p.append(pageLink(`“${v.pageTitle}” is now version ${f.version}`), document.createTextNode(` · ${v.proposal}${f.effectiveDate ? ` · effective ${f.effectiveDate}` : ''} · merged by ${v.by} · ${when(f.at)}`));
+      p.append(pageLink(`“${v.pageTitle}” is now version ${f.version}`), document.createTextNode(` · ${v.proposal}${f.effectiveDate ? ` · effective ${onDate(f.effectiveDate)}` : ''} · merged by ${v.by} · ${when(f.at)}`));
     }
     item.append(p);
     // The sentence that changed, quoted here, so nobody opens the page to hunt for it.
@@ -1024,7 +1025,7 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
       const actionsRow = el('div', 'compose-actions'); actionsRow.append(save, cancel);
       form.append(text, actionsRow);
       row.append(linkButton('Still complies', () => void policyComplies(f)), linkButton('Something changes', () => { form.style.display = ''; text.focus(); }));
-      if (v.state === 'scheduled') row.append(el('span', 'small', `Confirm before ${f.effectiveDate}`));
+      if (v.state === 'scheduled') row.append(el('span', 'small', `Confirm before ${onDate(f.effectiveDate!)}`));
       item.append(row, form);
     }
     card.append(item);
