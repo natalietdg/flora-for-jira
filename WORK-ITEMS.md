@@ -44,3 +44,20 @@ bf9a89d: merge queue (CG-21, built not parked); SUBMISSION.md for both entries; 
 | CG-16 | Create the Slack app | High | Natalie |
 | CG-17 | Devpost pages for both entries | High | Claude |
 | CG-18 | Delete sample issues KAN-2 to KAN-7 | Low | Natalie |
+
+## Still open (2026-11-16, end of session)
+
+| Key | Item | Owner | Needs |
+|---|---|---|---|
+| CG-23 | Petal pitch: script, record on the live site, director passes | Claude | A recording window (Natalie says "Go now") |
+| CG-24 | Observe the hourly publish once: a proposal dated tomorrow, approved and scheduled, then the logs and the page after the next tick | Claude | One minute of screen |
+| CG-25 | First open of "Waiting on you" on the dev site: the JQL, the changelog Link items and the comment reads were verified against docs, not a live search | Claude | The screen |
+| CG-26 | Check the Devpost 2026 form fields and word limits against both SUBMISSION.md files (the rules page returned 403 when written) | Claude | Devpost access |
+| CG-16 | Create the Slack app, paste the signing secret and webhooks on both admin pages | Natalie | |
+| CG-13 | Host the demo site on a real domain | Natalie, then Claude | |
+| CG-18 | Delete sample issues KAN-2 to KAN-7 | Natalie | |
+| CG-27 | Outside-proposal banner on the install-counting page (three direct publishes were made on 2026-11-15); confirm it shows | Claude | The screen |
+| CG-28 | The live Runtime Fee page keeps a literal `&rsquo;` until the January proposal publishes; publish or hand-fix if it must go sooner | Natalie decides | |
+| CG-2 | Audit register tamper evidence (hash chain) | Claude | Natalie's go |
+
+Decisions taken as defaults on "merge whatever's ready" (AUDIT #391): turn line keeps "pull request"; My focus stays and leads with Waiting on you; Touches folds; Rovo draft stays hidden; "policy" is the app's name only (AUDIT #388).
