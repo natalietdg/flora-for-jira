@@ -23,6 +23,17 @@ Shipped in c337665: reword and withdraw for the author; Jira told at schedule, p
 | CG-19 | Verify on the dev site: reword after approval shows "approved revision 1, not this one"; withdraw; outside-proposal banner on a page edited directly; draft discarded after a merge | High | Claude (needs the screen) |
 | CG-20 | README and Community post 1 describe the new flows | Medium | Claude |
 
+## Shipped 2026-11-16 (AUDIT #391 onwards)
+
+bf9a89d: merge queue (CG-21, built not parked); SUBMISSION.md for both entries; marketing/community-post-1.md (CG-14 draft, CG-17 text, CG-20 done). Decisions taken as defaults on Natalie's "merge whatever's ready": turn line keeps "pull request"; My focus stays and leads with Waiting on you (CG-9); Touches folds (CG-12); Rovo draft hidden (CG-7).
+
+| Key | Item | Priority | Owner |
+|---|---|---|---|
+| CG-21 | Merge queue | Done | Claude |
+| CG-22 | Petal: Waiting on you lane, Concluded on Done | In progress | Claude |
+| CG-23 | Petal pitch: script, record, director passes | Pending | Claude (needs a window) |
+| CG-24 | Observe the hourly publish on the dev site once (a proposal dated tomorrow) | Pending | Claude (needs a minute of screen) |
+
 ## Shared: marketing and housekeeping
 
 | Key | Item | Priority | Owner |

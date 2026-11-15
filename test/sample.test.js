@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { commentBody, sampleComments } from '../src/sample.js';
+import { commentBody, SAMPLE_CONCLUDED_TEXT, sampleComments, sampleConcluded, sampleWaiting } from '../src/sample.js';
 import { adfToMarkdown } from '../src/adf.js';
-import { statesOf, stripLine } from '../src/states.js';
+import { concludedParts, statesOf, stripLine } from '../src/states.js';
 
 describe('the sample issue', () => {
   const comments = sampleComments();
@@ -18,5 +18,19 @@ describe('the sample issue', () => {
     expect(stripLine(states)).toBe('2 decided · 3 open · 1 blocked · Next: roll the flag to 10% in production once PAY-431 is merged, Mei owns it.');
     expect(states.done).toHaveLength(3);
     expect(states.unmarked).toBe(30);
+  });
+
+  it('carries one Waiting-on-you row of each kind, oldest first', () => {
+    const rows = sampleWaiting();
+    expect(rows.map((r) => r.kind).sort()).toEqual(['blocker', 'link', 'owner', 'slack']);
+    expect(rows.map((r) => Date.parse(r.since))).toEqual([...rows.map((r) => Date.parse(r.since))].sort((a, b) => a - b));
+  });
+
+  it('has a Concluded comment the panel reads as what, result and impact', () => {
+    const s = statesOf([{ id: '1', author: 'Sam', authorId: 'sam', created: sampleConcluded().at, markdown: SAMPLE_CONCLUDED_TEXT }]);
+    const parts = concludedParts(s.concluded[0].text);
+    expect(parts.what).toBe(sampleConcluded().line);
+    expect(parts.result).toBe('0 double payouts in 300 staging retries');
+    expect(parts.impact).toMatch(/^PAY-412 can retry safely/);
   });
 });

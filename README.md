@@ -11,6 +11,8 @@ Forge app for Jira Cloud. Working draft for Codegeist 2026, Software Teams track
 
 Open an issue and the Discussion as states panel shows the context for the next action. The original thread is one tab away, unchanged.
 
+- **Waiting on you.** At the top of My focus: every issue where a Next or an open question is yours to answer, a Blocked comment or a Jira link names an issue of yours as the blocker, or a decision recorded elsewhere waits on you. Oldest first, each row traces to a person's comment or a Jira link, and it clears the moment the thing clears. No suggestions.
+- **Concluded.** On a Done issue, one comment in your name: what was done, the result, the impact. The card replaces the Next hero, and My focus lists the week's conclusions.
 - **Your focus.** Today, Tomorrow, Later lanes, placed by drag or a day picker, yours alone, across issues. On the first open of a new day a modal asks: review the list, or continue. One click turns the prompt off. A "My focus" page in Jira's navigation shows the same list.
 - **Next.** The latest Next comment, who owns it, the question it answers, and "Waiting on PAY-431: In review Â· Arjun" when Jira says this issue is blocked.
 - **Carry this forward.** Each Decided: owner and recorder kept apart, Because, Settles, Ruled out, the issues and pages it touches, where it was made (a Slack or meeting link), the original wording.
@@ -27,7 +29,7 @@ Nothing is guessed. A state is the bold label the author wrote (`**Decided:** â€
 ```
 nvm use 22
 npm install && npm --prefix static/panel install
-npm test                                   # 24 tests: states, channels, sample thread
+npm test                                   # 32 tests: states, waiting on you, conclusions, channels, sample thread
 npm run build                              # builds the panel into static/panel/dist
 forge register "Petal for Jira" --accept-terms   # once, rewrites app.id in manifest.yml
 forge lint && forge deploy && forge install      # Jira, your dev site

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decisionFor, latestDecision, needsReview, ownState, statesOf, stripLine } from '../src/states.js';
+import { concludedParts, decisionFor, latestDecision, needsReview, ownState, statesOf, stripLine, waitingOn } from '../src/states.js';
 import { adfToMarkdown, labelParagraph } from '../src/adf.js';
 
 const c = (id, markdown, author = 'Mei') => ({ id, author, authorId: author, created: '2026-11-04T09:00:00.000Z', markdown });
@@ -83,6 +83,60 @@ describe('stale dependents', () => {
     expect(needsReview(null, { updated: '2026-11-03T00:00:00.000Z' }, undefined)).toBe(false);
     expect(needsReview(decision, { updated: null }, undefined)).toBe(false);
     expect(latestDecision({ decided: [] })).toBeNull();
+  });
+});
+
+describe('concluded', () => {
+  it('is a recognised state, and reads as what, result and impact', () => {
+    const s = statesOf([c('1', '**Concluded:** keys on every payout call.\n\nResult: 0 double payouts in 300 retries.\n\nImpact: PAY-412 can retry safely.')]);
+    expect(s.concluded).toHaveLength(1);
+    expect(concludedParts(s.concluded[0].text)).toEqual({ what: 'keys on every payout call.', result: '0 double payouts in 300 retries', impact: 'PAY-412 can retry safely' });
+    expect(concludedParts('keys shipped')).toEqual({ what: 'keys shipped', result: null, impact: null });
+  });
+});
+
+describe('waitingOn', () => {
+  const me = 'mei';
+  const overlay = () => ({ tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} });
+  const issue = (key, extra = {}) => ({ key, summary: key, category: 'indeterminate', ownerId: null, links: [], linkLog: [], comments: [], overlay: overlay(), ...extra });
+  const m = (id, markdown, author, mentions = []) => ({ ...c(id, markdown, author), mentions });
+
+  it('lists a Next or open question that names me as owner, by pick or by mention', () => {
+    const picked = issue('A-1', { comments: [c('n1', '**Next:** roll the flag', 'Dana')], overlay: { ...overlay(), owners: { n1: { accountId: me, name: 'Mei', by: 'Dana', at: '2026-11-06T09:00:00.000Z' } } } });
+    const mentioned = issue('A-2', { comments: [m('o1', '**Open:** @Mei, share the budget?', 'Sam', [me])] });
+    const rows = waitingOn(me, [picked, mentioned]);
+    expect(rows.map((r) => [r.key, r.kind, r.line, r.by])).toEqual([['A-2', 'owner', 'Open: @Mei, share the budget?', 'Sam'], ['A-1', 'owner', 'Next: roll the flag', 'Dana']]);
+    expect(rows[1].since).toBe('2026-11-06T09:00:00.000Z');
+  });
+
+  it('lists a Blocked comment naming my issue, and clears it once that issue is Done', () => {
+    const blocked = issue('AB-1', { comments: [c('b1', '**Blocked:** on AB-9, we need the keys', 'Sam')] });
+    expect(waitingOn(me, [blocked, issue('AB-9', { ownerId: me })]).map((r) => [r.kind, r.line])).toEqual([['blocker', 'Blocked: on AB-9, we need the keys']]);
+    expect(waitingOn(me, [blocked, issue('AB-9', { ownerId: me, category: 'done' })])).toEqual([]);
+    expect(waitingOn(me, [blocked])).toEqual([]);
+  });
+
+  it('lists a Jira "is blocked by" link to my issue, from either end, once, with the link’s author and date', () => {
+    const log = [{ key: 'A-9', by: 'Arjun', at: '2026-11-10T14:00:00.000Z' }];
+    const blockedSide = issue('A-1', { links: [{ key: 'A-9', summary: 'Keys', relation: 'is blocked by', category: 'indeterminate' }], linkLog: log });
+    const mySide = issue('A-9', { ownerId: me, links: [{ key: 'A-1', summary: 'A-1', relation: 'blocks', category: 'indeterminate' }] });
+    const rows = waitingOn(me, [blockedSide, mySide]);
+    expect(rows).toEqual([{ key: 'A-1', summary: 'A-1', kind: 'link', line: 'Blocked by A-9, which is yours', by: 'Arjun', since: '2026-11-10T14:00:00.000Z' }]);
+    expect(waitingOn(me, [mySide]).map((r) => [r.key, r.by, r.since])).toEqual([['A-1', null, null]]);
+  });
+
+  it('lists a decision recorded from Slack in my name until it is linked to its question', () => {
+    const base = { comments: [c('o1', '**Open:** which client?', 'Dana'), c('d1', '**Decided:** the same client', 'Petal for Jira')], overlay: { ...overlay(), owners: { d1: { accountId: me, name: 'Mei', by: 'Mei (Slack)', at: 'x' } }, sources: { d1: { url: 'https://x.slack.com/archives/C1', by: 'Mei', at: 'x' } } } };
+    expect(waitingOn(me, [issue('A-1', base)]).map((r) => [r.kind, r.line, r.by])).toEqual([['slack', 'Decided: the same client', 'Mei']]);
+    expect(waitingOn(me, [issue('A-1', { ...base, overlay: { ...base.overlay, settles: { d1: 'o1' } } })])).toEqual([]);
+  });
+
+  it('ranks oldest first, undated last, and never lists a Done issue', () => {
+    const old = issue('A-1', { comments: [m('n1', '**Next:** a', 'Dana', [me])].map((x) => ({ ...x, created: '2026-11-01T00:00:00.000Z' })) });
+    const young = issue('A-2', { comments: [m('n2', '**Next:** b', 'Dana', [me])].map((x) => ({ ...x, created: '2026-11-12T00:00:00.000Z' })) });
+    const undated = issue('A-9', { ownerId: me, links: [{ key: 'A-3', summary: 'A-3', relation: 'blocks', category: 'new' }] });
+    const done = issue('A-4', { category: 'done', comments: [m('n3', '**Next:** c', 'Dana', [me])] });
+    expect(waitingOn(me, [undated, young, done, old]).map((r) => r.key)).toEqual(['A-1', 'A-2', 'A-3']);
   });
 });
 

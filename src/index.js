@@ -5,7 +5,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph } from './adf.js';
-import { statesOf } from './states.js';
+import { statesOf, waitingOn } from './states.js';
 import { commentBody, sampleComments, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
@@ -51,14 +51,22 @@ async function readComments(issueKey) {
     authorId: c.author?.accountId ?? null,
     created: c.created,
     markdown: adfToMarkdown(c.body),
+    mentions: mentionIds(c.body),
   }));
+}
+// The account ids a comment @-mentions: a person named by the author, kept apart from the text the panel reads.
+function mentionIds(node, found = new Set()) {
+  if (!node || typeof node !== 'object') return [...found];
+  if (node.type === 'mention' && node.attrs?.id) found.add(node.attrs.id);
+  for (const child of node.content ?? []) mentionIds(child, found);
+  return [...found];
 }
 
 async function readSummary(issueKey) {
-  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,project`);
-  if (!res.ok) return { summary: issueKey, project: '' };
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,project,status`);
+  if (!res.ok) return { summary: issueKey, project: '', status: null };
   const { fields = {} } = await res.json();
-  return { summary: fields.summary ?? issueKey, project: fields.project?.name ?? '' };
+  return { summary: fields.summary ?? issueKey, project: fields.project?.name ?? '', status: fields.status ? { name: fields.status.name, category: fields.status.statusCategory?.key ?? null } : null };
 }
 
 async function readOverlay(issueKey, client = api.asUser()) {
@@ -151,7 +159,67 @@ resolver.define('discussion', async ({ payload }) => {
   const { issueKey } = payload;
   const [comments, overlay, me, issue] = await Promise.all([readComments(issueKey), readOverlay(issueKey), currentUser(), readSummary(issueKey)]);
   const [focus, policyFlags] = await Promise.all([readFocus(me.accountId), readPolicyFlags(issueKey)]);
-  return { comments, overlay, me, summary: issue.summary, project: issue.project, focus, policyFlags: currentPolicyFlags(policyFlags) };
+  return { comments, overlay, me, summary: issue.summary, project: issue.project, status: issue.status, focus, policyFlags: currentPolicyFlags(policyFlags) };
+});
+
+// Concluded: one comment in the person's own name saying what was done, the result and the impact, written the way
+// markOwn writes a state: the bold label line, then Result and Impact as lines of their own.
+resolver.define('conclude', async ({ payload }) => {
+  const { issueKey, what, result, impact } = payload;
+  if (!what?.trim()) return { error: 'Say what was done, in one line.' };
+  const me = await currentUser();
+  const body = commentBody(`**Concluded:** ${what.trim().replace(/\.$/, '')}.`);
+  const line = (name, value) => (value?.trim() ? [{ type: 'paragraph', content: [{ type: 'text', text: `${name}: ${value.trim().replace(/\.$/, '')}.` }] }] : []);
+  body.content.push(...line('Result', result), ...line('Impact', impact));
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });
+  if (!res.ok) return { error: `Jira ${res.status} posting the conclusion on ${issueKey}` };
+  await notify(`${await slackIssue(issueKey)} · Concluded: ${what.trim().slice(0, 200)} · by ${me.displayName}`);
+  return { ok: true };
+});
+
+// Waiting on you: one JQL for the issues the person is on, with the overlay property in the same response, then each
+// issue's comments. Done issues are left out by the query: a Done issue waits on nobody, and a blocker that is Done
+// drops out of the set, so the rows that named it clear. Bounded to 50 issues, newest first.
+const WAITING_JQL = '(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND statusCategory != Done ORDER BY updated DESC';
+const linksOf = (issue) => (issue.fields?.issuelinks ?? []).map((link) => {
+  const other = link.outwardIssue ?? link.inwardIssue;
+  return { key: other?.key, summary: other?.fields?.summary ?? '', relation: link.outwardIssue ? link.type?.outward : link.type?.inward, category: other?.fields?.status?.statusCategory?.key ?? null };
+}).filter((l) => l.key);
+// Who made each link and when, from the changelog Jira returns with the search: the one date a link row can carry.
+const linkLogOf = (issue) => (issue.changelog?.histories ?? []).flatMap((h) => (h.items ?? [])
+  .filter((item) => item.field === 'Link' && item.toString)
+  .map((item) => ({ key: /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/.exec(item.toString)?.[0], by: h.author?.displayName ?? null, at: h.created }))
+  .filter((l) => l.key));
+resolver.define('waitingOn', async () => {
+  const me = await currentUser();
+  const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${WAITING_JQL}&maxResults=50&fields=summary,status,assignee,issuelinks&properties=${PROPERTY}&expand=changelog`);
+  if (!res.ok) return { rows: [], error: `Jira ${res.status} searching your issues` };
+  const { issues = [] } = await res.json();
+  const loaded = await Promise.all(issues.map(async (issue) => {
+    try {
+      const stored = issue.properties?.[PROPERTY] ?? {};
+      return { ...brief(issue), links: linksOf(issue), linkLog: linkLogOf(issue), comments: await readComments(issue.key), overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, ...stored } };
+    } catch { return null; }
+  }));
+  return { rows: waitingOn(me.accountId, loaded.filter(Boolean)) };
+});
+
+// Concluded this week: the person's Done issues with a Concluded comment from the last seven days, one line each.
+const CONCLUDED_JQL = '(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND statusCategory = Done AND updated >= -7d ORDER BY updated DESC';
+resolver.define('concludedWeek', async () => {
+  const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${CONCLUDED_JQL}&maxResults=20&fields=summary,status`);
+  if (!res.ok) return { rows: [] };
+  const { issues = [] } = await res.json();
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const rows = await Promise.all(issues.map(async (issue) => {
+    try {
+      const s = statesOf(await readComments(issue.key));
+      const c = s.concluded[s.concluded.length - 1];
+      if (!c || Date.parse(c.created) < weekAgo) return null;
+      return { key: issue.key, summary: issue.fields?.summary ?? '', status: issue.fields?.status?.name ?? 'Done', line: firstLine(c.text), by: c.author, at: c.created };
+    } catch { return null; }
+  }));
+  return { rows: rows.filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)) };
 });
 
 // The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
