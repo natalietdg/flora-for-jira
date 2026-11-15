@@ -272,3 +272,8 @@ body.demo .panel { padding: 12px 0 24px; }
 .card.slack .row { display: flex; gap: 12px; align-items: center; }
 .card.policy-flag { border-left: 3px solid var(--open); }
 .card.slack input { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: inherit; color: inherit; }
+
+.howto { margin: 0 0 14px; padding: 12px 14px; border-radius: 6px; background: var(--inset); border: 1px solid var(--line); }
+.howto .label { margin-bottom: 6px; }
+.howto .small { margin: 4px 0; }
+.howto-example { margin: 6px 0; padding: 8px 10px; border-radius: 4px; background: var(--card); font-size: 13px; line-height: 18px; }

@@ -599,6 +599,23 @@ function relatedCard(mentions: { key: string; by: Stated }[], states: States): H
   return card;
 }
 
+// The first-run strip on an unmarked thread: the three labels, one example, and where Mark as lives. Dismissed once
+// per browser; nothing is inferred from the thread to fill it.
+const HOWTO_KEY = 'petal-howto-dismissed';
+function howTo(): HTMLElement {
+  const strip = el('div', 'howto');
+  let dismissed = false; try { dismissed = localStorage.getItem(HOWTO_KEY) === '1'; } catch { dismissed = false; }
+  if (dismissed) { strip.append(el('p', 'small muted', 'Nothing is marked yet. Mark your own comment, or tag someone else’s, and this view reorganises around it.')); return strip; }
+  strip.append(el('p', 'label', 'How this thread becomes a working context'));
+  const ex = el('p', 'howto-example');
+  ex.append(el('b', undefined, 'Decided:'), document.createTextNode(' hold refunds 7 days. '), el('b', undefined, 'Because:'), document.createTextNode(' chargebacks land inside the hold. '), el('b', undefined, 'Not taken:'), document.createTextNode(' a 3-day hold.'));
+  strip.append(el('p', 'small', 'Start a comment with Decided:, Next:, Open:, Blocked: or Done: and it becomes a card here. Because and Not taken go into the comment itself, so they survive without the app.'), ex, el('p', 'small', 'Already written? Use Mark as on your own comment, or Tag as on someone else’s. The tag shows who placed it. Nothing is guessed.'));
+  const got = el('button', 'link', 'Got it'); got.type = 'button';
+  got.addEventListener('click', () => { try { localStorage.setItem(HOWTO_KEY, '1'); } catch { /* private mode */ } render(); });
+  strip.append(got);
+  return strip;
+}
+
 // Nothing marked yet: most real threads arrive like this. The latest word from each person, with the issues it names,
 // is still worth reading, and Mark as or Tag as sits on each card so the first state is one click away.
 function unlabelled(states: States): HTMLElement[] {
@@ -606,7 +623,7 @@ function unlabelled(states: States): HTMLElement[] {
   for (const c of discussion?.comments ?? []) latest.set(c.author, c);
   const people = [...latest.values()].sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
   const parts: HTMLElement[] = [section('Latest from each person', people.length)];
-  parts.push(el('p', 'small muted', states.total ? 'Nothing is marked yet. Mark your own comment or tag someone else’s as Decided, Open, Blocked, Done or Next, and this view reorganises around it.' : ''));
+  if (states.total) parts.push(howTo());
   for (const c of people) {
     const item: Stated = { ...c, state: null, text: c.markdown.replace(/\*\*/g, ''), taggedBy: null };
     const card = el('article', 'card card-plain');
