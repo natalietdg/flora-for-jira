@@ -276,7 +276,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .row { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 18px; }
 .row-tag { flex: 0 0 76px; font: 600 11px/18px var(--ui); letter-spacing: 0.02em; text-transform: uppercase; color: var(--faint); }
 .row-none { color: var(--faint); }
-.row-edit { margin-left: auto; opacity: 0; }
+.row-edit { margin-left: auto; opacity: 0.75; }   /* always visible; hover-only was not found */
 .row:hover .row-edit, .row:focus-within .row-edit { opacity: 1; }
 .row-empty { display: none; }
 .card:hover .row-empty, .card:focus-within .row-empty, .hero:hover .row-empty, .hero:focus-within .row-empty { display: flex; }
