@@ -9,7 +9,7 @@ Forge app for Jira Cloud. Working draft for Codegeist 2026, Software Teams track
 
 ## What is in the panel
 
-Open an issue and the Discussion as states panel shows the context for the next action. The original thread is one tab away, unchanged.
+Open an issue and the Petal panel shows the context for the next action. The original thread is one tab away, unchanged.
 
 - **Waiting on you.** At the top of My focus: every issue where a Next or an open question is yours to answer, a Blocked comment or a Jira link names an issue of yours as the blocker, or a decision recorded elsewhere waits on you. Oldest first, each row traces to a person's comment or a Jira link, and it clears the moment the thing clears. No suggestions.
 - **Concluded.** On a Done issue, one comment in your name: what was done, the result, the impact. The card replaces the Next hero, and My focus lists the week's conclusions.
