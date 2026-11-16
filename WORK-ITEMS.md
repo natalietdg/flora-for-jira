@@ -30,7 +30,7 @@ bf9a89d: merge queue (CG-21, built not parked); SUBMISSION.md for both entries; 
 | Key | Item | Priority | Owner |
 |---|---|---|---|
 | CG-21 | Merge queue | Done | Claude |
-| CG-22 | Petal: Waiting on you lane, Concluded on Done | In progress | Claude |
+| CG-22 | Petal: Waiting on you lane, Concluded on Done | Done | Claude |
 | CG-23 | Petal pitch: script, record, director passes | Pending | Claude (needs a window) |
 | CG-24 | Observe the hourly publish on the dev site once (a proposal dated tomorrow) | Pending | Claude (needs a minute of screen) |
 
