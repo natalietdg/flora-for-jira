@@ -71,6 +71,9 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 @media (max-width: 640px) { .hero { grid-template-columns: 1fr; } .hero-before { border-left: 0; padding: 12px 0 0; margin-top: 8px; border-top: 1px solid rgba(9, 30, 66, 0.14); } }
 
 .grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr); gap: 20px; align-items: start; }
+/* The side column reads as its own lane: a tinted ground and a rule, so cards and context do not run together */
+.grid > .sidebar { background: var(--inset, #f4f5f7); border-left: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-left: 4px; }
+.grid > .sidebar .side { box-shadow: none; border-color: transparent; background: #fff; }
 @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
 .section-head { display: flex; justify-content: space-between; align-items: center; margin: 2px 0 8px; }
 .card + .section-head { margin-top: 20px; }
