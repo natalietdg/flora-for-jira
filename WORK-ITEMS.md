@@ -33,6 +33,10 @@ bf9a89d: merge queue (CG-21, built not parked); SUBMISSION.md for both entries; 
 | CG-22 | Petal: Waiting on you lane, Concluded on Done | Done | Claude |
 | CG-23 | Petal pitch: script, record, director passes | Pending | Claude (needs a window) |
 | CG-24 | Observe the hourly publish on the dev site once (a proposal dated tomorrow) | Pending | Claude (needs a minute of screen) |
+| CG-25 | Copy cut on both apps: labels and states, no mechanism in the UI (74 + 66 strings), merge → publish | Done | Claude |
+| CG-26 | Petal: Affected work as rows; Decided/Next/Open cards as folded rows; Conclude as four steps | Done | Claude |
+| CG-27 | Policy review: Propose a change as four steps with review | Done | Claude |
+| CG-28 | Run SMOKE.md on both apps after today's deploys | Pending | Claude (needs the screen) |
 
 ## Shared: marketing and housekeeping
 
