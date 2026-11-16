@@ -27,7 +27,7 @@ interface ConcludedRow { key: string; summary: string; status: string; line: str
 interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
 
 // The bridge only works inside Jira's iframe, so it loads lazily; a preview or the seeded demo never touches it.
-type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; view: { getContext: () => Promise<unknown>; close: (payload?: unknown) => Promise<void> }; Modal: new (opts: { resource: string; size?: string; context?: Record<string, unknown>; onClose?: (payload?: unknown) => void }) => { open: () => Promise<void> } };
+type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; router: { open: (url: string) => Promise<void> }; view: { getContext: () => Promise<unknown>; close: (payload?: unknown) => Promise<void> }; Modal: new (opts: { resource: string; size?: string; context?: Record<string, unknown>; onClose?: (payload?: unknown) => void }) => { open: () => Promise<void> } };
 let bridge: Bridge | null = null;
 const invoke = async (key: string, payload?: Record<string, unknown>): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).invoke(key, payload);
 const view = { getContext: async (): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.getContext() };
@@ -385,7 +385,14 @@ const waitingFor = (since: string | null): string => {
   const days = Math.floor((Date.now() - Date.parse(since)) / 86400000);
   return days < 1 ? 'waiting since today' : `waiting ${days} day${days === 1 ? '' : 's'}`;
 };
-function issueLink(key: string): HTMLAnchorElement { const a = el('a', 'key', key); a.href = `${siteUrl}/browse/${key}`; a.target = '_blank'; a.rel = 'noopener'; return a; }
+// Forge's iframe does not let a plain link open a tab; the bridge router does. The href stays for hover and copy.
+async function openIssue(key: string): Promise<void> { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(`/browse/${key}`); }
+function issueAnchor(key: string, className: string, text?: string): HTMLAnchorElement {
+  const a = el('a', className, text); a.href = `${siteUrl}/browse/${key}`; a.target = '_blank'; a.rel = 'noopener';
+  if (!demo()) a.addEventListener('click', (e) => { e.preventDefault(); void openIssue(key); });
+  return a;
+}
+function issueLink(key: string): HTMLAnchorElement { return issueAnchor(key, 'key', key); }
 function waitingLane(rows: WaitingRow[] | null): HTMLElement {
   const box = el('section', 'waiting');
   const head = el('div', 'section-head');
@@ -395,7 +402,7 @@ function waitingLane(rows: WaitingRow[] | null): HTMLElement {
   if (waitingError) { box.append(el('p', 'small error', `${waitingError} · reload to retry`)); return box; }
   if (!rows.length) { box.append(el('p', 'small muted', 'Nothing is waiting on you')); return box; }
   for (const r of rows) {
-    const a = el('a', 'waiting-row'); a.href = `${siteUrl}/browse/${r.key}`; a.target = '_blank'; a.rel = 'noopener';
+    const a = issueAnchor(r.key, 'waiting-row');
     const top = el('p', 'focus-top');
     top.append(lozenge(KIND_WORD[r.kind], r.kind === 'blocker' || r.kind === 'link' ? 'blocked' : r.kind === 'slack' ? 'decided' : 'next'), el('b', 'key', r.key), el('span', 'small', r.summary));
     const line = el('p', 'focus-text'); line.append(withKeys(r.line));
