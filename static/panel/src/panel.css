@@ -80,33 +80,20 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .card { position: relative; margin: 0 0 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); box-shadow: 0 1px 1px rgba(9, 30, 66, 0.06); }
 .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; }
 .date { color: var(--faint); }
-.owner-line { margin: 0 0 6px; }
 .card-title { margin: 0 0 6px; font: 600 16px/20px var(--ui); overflow-wrap: anywhere; }
 .who { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; }
-.who-quote { color: var(--muted); quotes: "“" "”"; }
 .avatar { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--avatar); color: var(--avatar-fg); font: 600 10px/1 var(--ui); }
 .chip { display: inline-block; padding: 2px 6px; border-radius: 3px; background: var(--chip); font: 600 12px/16px var(--ui); color: var(--fg); }
 
-.settles { margin: 10px 0 8px; padding: 10px 12px; border-radius: 3px; background: var(--settles-bg); border-left: 3px solid var(--settles-fg); display: flex; flex-direction: column; gap: 2px; }
-.label-settles { color: var(--settles-fg); margin: 0; }
-.settles-q { font-style: italic; font-size: 14px; line-height: 20px; color: var(--fg); quotes: "“" "”"; }
-.ruled { margin: 4px 0 6px; font-size: 13px; }
-.ruled .small { margin-right: 8px; }
 .original { margin: 2px 0 0; font-size: 12px; color: var(--faint); }
 .original summary { cursor: pointer; }
 .original-text { margin: 6px 0 0; font-size: 13px; line-height: 18px; color: var(--fg); }
 
-.came-after { margin: 10px 0 4px; padding: 10px 12px; border-radius: 3px; background: var(--inset); border: 1px solid var(--line); }
-.label-after { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; color: var(--muted); }
-.came-after-text { margin: 0 0 8px; }
-.came-after-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .button { font: 500 14px/20px var(--ui); color: var(--fg); background: var(--button); border: 0; border-radius: 3px; padding: 6px 12px; cursor: pointer; }
 .button:hover { background: var(--button-hover); }
 
 /* Mark as and Tag as show when a card or row is hovered or focused, so the page reads clean on arrival. */
 .card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; opacity: 0.6; } /* always there; full on hover */
-.card-more { display: none; gap: 8px; flex-wrap: wrap; }
-.card-more.open { display: contents; }
 .card:hover .card-actions, .card:focus-within .card-actions, .hero:hover .card-actions, .hero:focus-within .card-actions, .tl:hover .card-actions, .tl:focus-within .card-actions, .ordered-row:hover .card-actions, .ordered-row:focus-within .card-actions { opacity: 1; }
 .pick { font: 500 13px/18px var(--ui); color: var(--fg); background: var(--button); border: 0; border-radius: 3px; padding: 5px 8px; min-height: 30px; max-width: 260px; }
 .pick:hover { background: var(--button-hover); }
@@ -121,30 +108,27 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .tl-mark { position: absolute; left: 0; top: 6px; width: 16px; text-align: center; color: var(--tick); font-size: 13px; }
 .tl-next .tl-mark { color: var(--progress); }
 .tl-text { margin: 0 0 2px; font-weight: 500; }
-.rel { padding: 10px 0; border-top: 1px solid var(--line); }
-.rel:first-of-type { border-top: 0; }
-.rel .label { margin-bottom: 2px; }
-.rel-key { margin: 0 0 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.rel-key .key { color: var(--brand); }
-.rel-text { margin: 0 0 4px; font-size: 13px; line-height: 18px; color: var(--muted); }
-.rel-owner { margin: 0; font-size: 12px; line-height: 16px; color: var(--fg); display: flex; align-items: center; gap: 6px; }
-.rel-owner .avatar { width: 20px; height: 20px; font-size: 9px; }
+/* Affected work: one row per issue or page. Key, status and summary left, the relation word right, the state line under;
+   "not yet confirmed" opens the review actions as a fourth line across the row. */
+.related-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.related-row:first-of-type { border-top: 0; }
+.related-row:last-child { padding-bottom: 0; }
+.related-head { margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.related-head .key { color: var(--brand); text-decoration: none; }
+.related-summary { color: var(--muted); font-size: 13px; }
+.related-relation { align-self: start; white-space: nowrap; }
+.related-state { grid-column: 1 / -1; }
+.related-state .link { font: inherit; }
+.related-row .review { grid-column: 1 / -1; margin-top: 4px; }
 .card-plain .card-head { display: flex; align-items: center; gap: 8px; }
 .card-plain .card-text { margin: 6px 0 4px; }
 .card-plain .card-actions { display: flex; } /* on an unmarked thread the first Mark as is the point, so it is always visible */
-.touches { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 0; }
-.touches .chip { cursor: pointer; opacity: .55; background: transparent; }
-.touches .chip.chip-on { opacity: 1; border-color: var(--brand); color: var(--brand); }
-.source a { color: var(--brand); text-decoration: none; }
-.source input { font: inherit; width: 60%; padding: 2px 6px; border: 1px solid var(--border); border-radius: 3px; margin-right: 6px; }
 .compose { display: grid; gap: 6px; margin-top: 8px; }
 .compose input { font: inherit; width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line); border-radius: 3px; background: inherit; color: inherit; }
 .compose textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--border); border-radius: 3px; background: inherit; color: inherit; }
-.stale { margin-top: 8px; padding: 8px 10px; border-radius: 3px; background: var(--warn-bg); border-left: 3px solid var(--warn); }
-.stale-head { margin: 0 0 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .stale-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.stale .button { font-size: 12px; padding: 4px 8px; background: rgba(255, 255, 255, 0.7); }
-.reviewed { margin-top: 6px; color: var(--decide); }
+.review .button { font-size: 13px; padding: 5px 10px; }
+.reviewed { color: var(--decide); }
 
 .ordered .section-head { margin-top: 0; }
 .ordered-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
@@ -178,33 +162,21 @@ body { font: 14px/21px var(--ui); }
 .card { margin: 0 0 12px; padding: 16px 20px; }
 .card-head { margin-bottom: 8px; }
 .card-title { margin: 0 0 8px; font: 600 16px/24px var(--ui); text-wrap: balance; }
-.owner-line { margin: 0 0 10px; }
-.settles { margin: 12px 0 10px; padding: 12px 14px; gap: 4px; }
-.ruled { margin: 6px 0 10px; }
-.touches { margin: 10px 0 4px; }
-.source { margin: 0 0 8px; }
 .original { margin-top: 8px; }
 .card-actions { margin-top: 12px; }
 .card-plain .card-text { margin: 8px 0 4px; }
 .side { margin: 0 0 16px; padding: 16px 20px; }
 .side-sub { margin-bottom: 12px; }
-.rel { padding: 12px 0; }
-.rel:last-child { padding-bottom: 0; }
-.rel .label { margin-bottom: 4px; }
-.rel-key { margin: 0 0 6px; }
-.rel-text { margin: 0 0 6px; }
-.stale { margin-top: 10px; padding: 10px 12px; }
-.stale-head { margin-bottom: 8px; }
 .small { line-height: 16px; }
 .foot { margin-top: 24px; padding-top: 12px; }
 .ordered-row { padding: 12px 0; }
 .tl { padding: 6px 0 12px 26px; }
 .section-head { align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .section-head h2 { flex: none; }
-.stale .button, .hero .pick, .hero .button { background: var(--button); color: var(--fg); } /* tokens, so dark mode has no pale blocks */
+.hero .pick, .hero .button { background: var(--button); color: var(--fg); } /* tokens, so dark mode has no pale blocks */
 
 /* Hierarchy pass: the banner says Next and names the question; a dependency reads "KEY: status · owner";
-   Needs review shows the decision itself, then two short actions; selects carry a label. */
+   the review actions quote the decision, then two short buttons; selects carry a label. */
 .hero-label { color: var(--next-bar); font-weight: 700; letter-spacing: 0.06em; }
 .hero-meta { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--next-muted); }
 .hero-q { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--next-fg); }
@@ -212,13 +184,9 @@ body { font: 14px/21px var(--ui); }
 .hero-q-label { font: 600 11px/16px var(--ui); letter-spacing: 0.02em; text-transform: uppercase; color: var(--next-muted); margin-right: 6px; }
 .before-key { font: 500 14px/20px var(--ui); }
 .before-key .key { color: var(--next-fg); }
-.field { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/16px var(--ui); color: var(--faint); }
-.stale { display: grid; gap: 8px; }
-.stale-head { margin: 0; }
 .stale-quote { display: block; margin: 0; font-style: italic; font-size: 13px; line-height: 18px; color: var(--fg); quotes: "“" "”"; }
-.stale .small { margin: 0; }
-.stale-actions .button { font-size: 13px; padding: 5px 10px; }
 .compose { margin-top: 4px; padding-top: 10px; border-top: 1px solid rgba(9, 30, 66, 0.14); }
+.card-actions .compose { flex: 1 1 100%; } /* the Decided form fills the card, not the strip's leftover width */
 .compose-actions { display: flex; align-items: center; gap: 12px; }
 
 /* Focus lanes and drag to mark. */
@@ -282,15 +250,13 @@ body.demo .panel { padding: 12px 0 24px; }
 .waiting-row .small { margin: 0; }
 .modal .waiting { margin: 0; }
 
-/* Concluded: the same surface as the Next hero, green bar, status beside the label; the form has three one-line fields. */
+/* Concluded: the same surface as the Next hero, green bar, status beside the label; the form is one step at a time. */
 .hero-concluded { grid-template-columns: 1fr; background: var(--decide-bg); border-left-color: var(--decide); }
 .hero-concluded .hero-label { color: var(--decide); }
 .hero-concluded .hero-meta, .hero-concluded .small { color: var(--muted); }
 .hero-label-row { margin: 0; display: flex; align-items: center; gap: 8px; }
 .hero-label-row .label { margin: 0; }
 .concluded-line { margin: 0; font-size: 14px; line-height: 21px; }
-.conclude-form { border-top: 0; padding-top: 0; }
-.conclude-form input { max-width: 560px; }
 .tray-concluded { border-style: solid; }
 .tray-row { margin: 0 0 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; line-height: 18px; }
 .tray-row .key { color: var(--brand); text-decoration: none; }
@@ -299,3 +265,40 @@ body.demo .panel { padding: 12px 0 24px; }
 .howto .label { margin-bottom: 6px; }
 .howto .small { margin: 4px 0; }
 .howto-example { margin: 6px 0; padding: 8px 10px; border-radius: 4px; background: var(--card); font-size: 13px; line-height: 18px; }
+
+/* Folded rows at a card's foot: tag · value · Edit on hover. One row open at a time; empty rows show when the card is
+   hovered or focused. The card head holds the state select where the lozenge stood. */
+.rows { display: grid; margin-top: 10px; }
+.rows:has(.row:not(.row-empty)), .card:hover .rows, .card:focus-within .rows, .hero:hover .rows, .hero:focus-within .rows { border-top: 1px solid var(--line); } /* no bare rule when every row is folded away */
+.row { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 18px; }
+.row-tag { flex: 0 0 76px; font: 600 11px/18px var(--ui); letter-spacing: 0.02em; text-transform: uppercase; color: var(--faint); }
+.row-none { color: var(--faint); }
+.row-edit { margin-left: auto; opacity: 0; }
+.row:hover .row-edit, .row:focus-within .row-edit { opacity: 1; }
+.row-empty { display: none; }
+.card:hover .row-empty, .card:focus-within .row-empty, .hero:hover .row-empty, .hero:focus-within .row-empty { display: flex; }
+.row-open { align-items: flex-start; }
+.row-open .row-tag { padding-top: 6px; }
+.row-editor { flex: 1 1 200px; display: grid; gap: 6px; }
+.row-editor input, .row-editor select, .row input { font: inherit; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 3px; background: inherit; color: inherit; }
+.row-editor .pick { max-width: none; }
+.row-quote { font-style: italic; quotes: "“" "”"; }
+.row-chips { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; }
+.chip.toggle { cursor: pointer; opacity: .55; background: transparent; border: 1px solid var(--line); }
+.chip.toggle.chip-on { opacity: 1; border-color: var(--brand); color: var(--brand); }
+.row-link { color: var(--brand); text-decoration: none; }
+.card-head .pick, .hero-label-row .pick { padding: 2px 6px; min-height: 24px; font: 700 11px/16px var(--ui); letter-spacing: 0.02em; text-transform: uppercase; }
+.hero .rows, .hero .row { border-color: rgba(9, 30, 66, 0.14); }
+.hero .row-tag, .hero .row-none { color: var(--next-muted); }
+
+/* Conclude in steps: a thin four-part bar, the active step's input in its row, the review as the comment will post. */
+.steps-bar { display: flex; gap: 4px; margin-top: 4px; }
+.steps-seg { flex: 1; height: 3px; border-radius: 2px; background: rgba(9, 30, 66, 0.14); }
+.steps-seg.on { background: var(--decide); }
+.hero-concluded .rows { max-width: 640px; }
+.hero-concluded .row input { background: var(--card); }
+.review-preview { margin: 4px 0; padding: 10px 12px; border-radius: 3px; background: var(--card); border: 1px solid var(--line); max-width: 640px; }
+.review-preview p { margin: 0; }
+.review-preview p + p { margin-top: 6px; }
+.steps-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.steps-right { display: flex; align-items: center; gap: 12px; }

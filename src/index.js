@@ -263,7 +263,7 @@ resolver.define('markOwn', async ({ payload }) => {
   const me = await currentUser();
   const existing = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment/${commentId}`);
   const comment = await existing.json();
-  if (comment.author?.accountId !== me.accountId) return { error: 'Only your own comments can be marked; tag someone else’s instead.' };
+  if (comment.author?.accountId !== me.accountId) return { error: 'Not your comment · use Tag as' };
   const body = labelParagraph(label, comment.body);
   // A Decided can carry its why and what was ruled out, as a second paragraph in the same conventions the panel reads.
   const clause = (name, value) => (value?.trim() ? `${name}: ${value.trim().replace(/\.$/, '')}.` : '');
@@ -374,7 +374,7 @@ async function tellPage(page, issueKey, decidedId, me, at) {
     if (!res.ok) return;
     const text = adfToMarkdown((await res.json()).body).replace(/\*\*/g, '').split('\n')[0].trim().slice(0, 300);
     const base = await siteUrl();
-    const value = `<p>A decision on <a href="${base}/browse/${issueKey}">${issueKey}</a> touches this page: “${escapeXml(text)}”. Picked by ${escapeXml(me.displayName)}. Confirm the page is unaffected, or propose a change under Proposals.</p>`;
+    const value = `<p><a href="${base}/browse/${issueKey}">${issueKey}</a> decided: “${escapeXml(text)}” · ${escapeXml(me.displayName)}. Does this page change?</p>`;
     await api.asUser().requestConfluence(route`/wiki/api/v2/footer-comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pageId: page.id, body: { representation: 'storage', value } }) });
     await writePageProperty(page.id, DECISIONS_PROPERTY, (current) => ({ decisions: [...(current?.decisions ?? []), { issueKey, commentId: decidedId, text, by: me.displayName, at }] }));
   } catch { /* the pick is saved; telling the page is best effort */ }
@@ -394,7 +394,7 @@ resolver.define('source', async ({ payload }) => {
   const { issueKey, commentId, url } = payload;
   const me = await currentUser();
   const overlay = await readOverlay(issueKey);
-  if (url && !/^https?:\/\//i.test(url)) return { error: 'A source is a link, starting with http:// or https://.' };
+  if (url && !/^https?:\/\//i.test(url)) return { error: 'Paste a link (https://…)' };
   if (url) overlay.sources[commentId] = { url, by: me.displayName, at: new Date().toISOString() };
   else delete overlay.sources[commentId];
   await writeOverlay(issueKey, overlay);
@@ -408,7 +408,7 @@ resolver.define('review', async ({ payload }) => {
   const overlay = await readOverlay(issueKey);
   overlay.reviews[dependentKey] = { by: me.displayName, at: new Date().toISOString(), sourceId, reason: reason.trim() };
   await writeOverlay(issueKey, overlay);
-  await notify(`${await slackIssue(dependentKey)} · confirmed unaffected by the decision on ${issueKey} · by ${me.displayName}${reason.trim() ? ` · ${reason.trim()}` : ''}`);
+  await notify(`${await slackIssue(dependentKey)} · unaffected by ${issueKey} decision · ${me.displayName}${reason.trim() ? ` · ${reason.trim()}` : ''}`);
   return { overlay };
 });
 
@@ -422,17 +422,15 @@ resolver.define('askOwner', async ({ payload }) => {
   const text = (t) => ({ type: 'text', text: t });
   // Three roles, named apart: who owns the decision, who recorded it, who owns the dependent issue.
   const decisionOwner = overlay.owners?.[sourceId];
-  const lead = (message ?? '').trim() || `Needs review: a decision on ${issueKey} is newer than this issue’s last update. Please confirm this issue is unaffected, or update it.`;
+  const lead = (message ?? '').trim() || `Does ${dependentKey} change after this decision on ${issueKey}?`;
   const roles = [];
-  if (decisionOwner && decisionOwner.accountId !== comment.author.accountId) roles.push(mention(decisionOwner.accountId), text(' owns the decision; '), mention(comment.author.accountId), text(' recorded it'));
-  else roles.push(mention(comment.author.accountId), text(decisionOwner ? ' owns the decision and recorded it' : ' recorded it (decision owner not set)'));
-  if (ownerId) roles.push(text('; '), mention(ownerId), text(' owns this issue'));
-  roles.push(text('.'));
+  if (ownerId) roles.push(mention(ownerId), text(' · '));
+  roles.push(text('decision by '), mention(decisionOwner?.accountId ?? comment.author.accountId));
   const quote = { type: 'blockquote', content: [{ type: 'paragraph', content: [text(adfToMarkdown(comment.body).replace(/\*\*/g, ''))] }] };
   const body = { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [text(lead)] }, { type: 'paragraph', content: roles }, quote] };
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${dependentKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });
   if (!res.ok) return { error: `Jira ${res.status} commenting on ${dependentKey}` };
-  await notify(`${await slackIssue(dependentKey)} · asked to confirm it is unaffected by the decision on ${issueKey} · by ${(await currentUser()).displayName}`);
+  await notify(`${await slackIssue(dependentKey)} · asked: unaffected by ${issueKey}? · ${(await currentUser()).displayName}`);
   return { ok: true };
 });
 
@@ -492,7 +490,7 @@ export async function slackEvents(request) {
     const code = await issuePairCode(form.user_id, pending);
     const home = await homeUrl();
     const where = home ? `<${home}|My focus → Channels>` : 'Jira → Apps → My focus → Channels';
-    return slackResponse(`Your Slack is not linked to a Jira account yet. Your code is *${code}* (15 minutes). Type it under ${where} and this decision on ${pending.issueKey} is recorded for you, no retyping.`);
+    return slackResponse(`Not linked yet · code *${code}* · 15 min\nPaste it under ${where}; ${pending.issueKey} then posts.`);
   }
   const done = await recordFromSlack(person, pending);
   return done.error ? slackResponse(done.error) : slackResponse(done.line, true);
@@ -507,7 +505,7 @@ async function recordFromSlack(person, { issueKey, text, teamDomain, channelId }
   const body = commentBody(`**Decided:** ${decision}${clause('Because')}${clause('Not taken')}`);
   body.content.push({ type: 'paragraph', content: [{ type: 'text', text: `Recorded from Slack by ${person.name}.` }] });
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });
-  if (!res.ok) return { error: `Jira ${res.status} posting on ${issueKey}. Does the issue exist, and is Petal installed on that project?` };
+  if (!res.ok) return { error: `Jira ${res.status} on ${issueKey} · issue missing or app not installed` };
   const comment = await res.json();
   const overlay = await readOverlay(issueKey, api.asApp());
   const at = new Date().toISOString();
@@ -540,7 +538,7 @@ export async function recordDecision(payload) {
     await writeOverlay(issueKey, overlay);
   }
   await notify(`${await slackIssue(issueKey)} · Decided: ${decision.trim().slice(0, 200)} · recorded by ${comment.author?.displayName ?? 'Rovo'}${sourceUrl ? ` · <${sourceUrl}|source>` : ''}`);
-  return { commentId: comment.id, message: `Recorded as a Decided comment on ${issueKey}. In the panel, pick the question it settles and the issues it touches.` };
+  return { commentId: comment.id, message: `Recorded on ${issueKey} as Decided` };
 }
 
 // The Rovo action and MCP tool: "what is my focus today", as the person placed it. Empty lanes stay empty.

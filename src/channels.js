@@ -81,11 +81,11 @@ export async function pairSlack({ accountId, name, slackUserId, appName = '' }) 
   let pending = null;
   if (id.length === 6 && !SLACK_ID.test(id)) {
     const issued = await storage.get(codeKey(id));
-    if (!issued || issued.expires < Date.now()) return { error: 'That code is unknown or older than 15 minutes. Type the Slack command again for a fresh one.' };
+    if (!issued || issued.expires < Date.now()) return { error: 'Code unknown or expired · run /decided again' };
     await storage.delete(codeKey(id));
     id = issued.slackUserId;
     pending = issued.pending ?? null;
-  } else if (!SLACK_ID.test(id)) return { error: 'Paste the 6-character code Slack gave you, or your member ID (profile → ⋯ → Copy member ID).' };
+  } else if (!SLACK_ID.test(id)) return { error: '6-character code or member ID' };
   await storage.set(pairKey(id), { accountId, name });
   await storage.set(reverseKey(accountId), id);
   if (appName) await writeSharedPair(accountId, { slackUserId: id, from: appName });

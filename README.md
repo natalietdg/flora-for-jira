@@ -94,3 +94,11 @@ Each person links their own Slack identity once, under My focus → Channels. Ei
 ## Rovo and MCP
 
 Agent "Petal context" with three actions: `get-issue-states`, `record-decision` (a Slack or meeting decision pasted in becomes a Decided comment in your name, exact wording, after Rovo's confirmation), `get-my-focus`. The same three are exposed over Rovo MCP (`rovo:mcp`, Preview). In Slack, the Rovo app routes to the agent through a trigger set with `/rovo manage`.
+
+## How it works
+
+A state is a bold label at the start of your own comment (`**Decided:** …`), or a tag a reader places on someone else's; the tag shows who placed it. Marking your own comment Decided asks why it won and what was ruled out; both go into the comment as `Because:` and `Not taken:`, so they survive without the app.
+
+An issue a decision affects, last updated before that decision, shows "not yet confirmed" until its owner marks it unaffected or updates it. The app never infers a state, owner or dependency from wording or timing.
+
+One Slack app serves Petal for Jira and Policy review; the signing secret is pasted on both admin pages.
