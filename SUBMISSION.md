@@ -76,7 +76,7 @@ Built and deployed to the dev site:
 - My focus: Today, Tomorrow, Later lanes, the start-of-day prompt with an off switch, the My focus page in Jira's navigation.
 - Waiting on you lane in My focus: every issue where a person's words or a Jira link wait on you, ranked by age, cleared when the blocker clears, no AI.
 - Concluded on Done: what was done, the result, the impact, in the person's name.
-- Rovo agent with three actions, also over Rovo MCP. 24 tests over the state logic, channels and the sample thread.
+- Rovo agent with three actions, also over Rovo MCP. 32 tests over the state logic, channels and the sample thread.
 
 Planned:
 
