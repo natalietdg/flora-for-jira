@@ -888,9 +888,43 @@ function howTo(): HTMLElement {
 // Nothing marked yet: most real threads arrive like this. The latest word from each person, with the issues it names,
 // is still worth reading, and Mark as or Tag as sits on each card so the first state is one click away.
 let guessSkip = 0; // how many latest comments the person has passed over with "Pick another"
-// Not inferred: the latest comment, shown as a possible next step, unconfirmed until the person confirms it.
+// Candidate next steps from Atlassian's AI, per issue; null until asked, then the list (possibly empty).
+interface Candidate { commentId: string; step: string }
+let candidates: Candidate[] | null = null;
+let candidatesFor = '';
+const DEMO_CANDIDATES: Candidate[] = [
+  { commentId: 'c8', step: 'Roll the flag to 10% in production once PAY-431 lands' },
+  { commentId: 'c5', step: 'Get the idempotency keys from PAY-398 into the retry path' },
+  { commentId: 'c6', step: 'Agree the production roll-out date with Sam' },
+];
+async function loadCandidates(): Promise<void> {
+  candidatesFor = issueKey;
+  if (demo()) { candidates = DEMO_CANDIDATES; render(); return; }
+  try { candidates = ((await invoke('suggestNext', { issueKey })) as { candidates?: Candidate[] }).candidates ?? []; } catch { candidates = []; }
+  render();
+}
+// Not inferred: candidates are suggestions, dashed and unconfirmed; confirming marks the source comment Next.
 function possibleNext(): HTMLElement | null {
-  // Only comments that read as an action: not a question, and not already a stated Done, Decided, Open or Blocked.
+  if (candidatesFor !== issueKey) { candidates = null; void loadCandidates(); }
+  const byId = new Map((discussion?.comments ?? []).map((c) => [c.id, c]));
+  const list = (candidates ?? []).filter((x) => byId.has(x.commentId));
+  if (list.length) {
+    const card = el('section', 'hero hero-guess');
+    const left = el('div', 'hero-main');
+    left.append(el('p', 'label', `Possible next steps · unconfirmed · ${list.length}`));
+    for (const x of list) {
+      const c = byId.get(x.commentId)!;
+      const row = el('div', 'candidate');
+      row.append(el('p', 'candidate-step', x.step));
+      const meta = el('p', 'small muted'); meta.append(document.createTextNode(`From ${c.author} · ${when(c.created)} · `));
+      const yes = el('button', 'link', 'Confirm'); yes.type = 'button'; yes.addEventListener('click', () => void markByDrop(c.id, 'next'));
+      meta.append(yes); row.append(meta); left.append(row);
+    }
+    left.append(el('p', 'small muted', 'Suggested by Atlassian AI from this thread'));
+    card.append(left);
+    return card;
+  }
+  // While the list loads, or when it is empty: the latest comment that reads as an action.
   const comments = [...(discussion?.comments ?? [])].reverse().filter((x) => { const plain = x.markdown.replace(/\*\*/g, '').trim(); return !/^(done|decided|open|blocked|concluded|next):/i.test(plain) && !/\?\s*$/.test(firstLine(plain)) && !/\b(merged|deployed|shipped|released|enabled|fixed|closed)\b/i.test(firstLine(plain)); });
   const c = comments[guessSkip % Math.max(1, comments.length)];
   if (!c) return null;

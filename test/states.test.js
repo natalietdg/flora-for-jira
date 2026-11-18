@@ -162,3 +162,12 @@ describe('every marked Next is known to the thread list', () => {
     expect(s.nextAll.map((x) => x.id)).toEqual(['n1', 'n2']);
   });
 });
+
+describe('candidate next steps from the model', () => {
+  it('keeps at most three, only for comments that exist, and survives fences or junk', async () => {
+    const { parseCandidates } = await import('../src/states.js');
+    const comments = [{ id: 'c1' }, { id: 'c2' }];
+    expect(parseCandidates('```json\n[{"commentId":"c1","step":"Ship it"},{"commentId":"zz","step":"x"}]\n```', comments)).toEqual([{ commentId: 'c1', step: 'Ship it' }]);
+    expect(parseCandidates('not json', comments)).toEqual([]);
+  });
+});

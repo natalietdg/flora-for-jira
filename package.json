@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@forge/api": "^5.0.0",
+    "@forge/llm": "^1.0.10",
     "@forge/resolver": "^1.6.0"
   },
   "devDependencies": {

@@ -317,3 +317,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .row:hover .row-edit, .row:focus-within .row-edit { opacity: 1; }
 .page-key { white-space: normal; overflow-wrap: anywhere; }
 .team input { font: 13px/18px var(--ui); min-width: 0; flex: 1; }
+.candidate { padding: 6px 0; border-top: 1px dashed var(--line); }
+.candidate:first-of-type { border-top: 0; }
+.candidate-step { margin: 0; font: 600 15px/20px var(--ui); }
+.candidate .small { margin: 2px 0 0; }
