@@ -5,7 +5,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph } from './adf.js';
-import { statesOf, waitingOn } from './states.js';
+import { sortTeam, statesOf, waitingOn } from './states.js';
 import { commentBody, sampleComments, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
@@ -236,7 +236,7 @@ const MINE_OPEN_JQL = '(assignee = currentUser() OR reporter = currentUser()) AN
 const blockersOf = (issue) => linksOf(issue).filter((l) => /blocked by/i.test(l.relation ?? '') && l.category !== 'done');
 async function acrossMyIssues() {
   const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${MINE_OPEN_JQL}&maxResults=50&fields=summary,issuelinks&properties=${PROPERTY}`);
-  if (!res.ok) return [];
+  if (!res.ok) return { rows: [], error: `Jira ${res.status} searching your issues` };
   const { issues = [] } = await res.json();
   const perIssue = await Promise.all(issues.map(async (issue) => {
     try {
@@ -251,19 +251,26 @@ async function acrossMyIssues() {
       ];
     } catch { return []; }
   }));
-  return perIssue.flat().sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since));
+  return { rows: perIssue.flat().sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since)) };
 }
 // Team view: open issues in up to four projects whose next step is stuck: a Blocked comment, or an unfinished
-// "is blocked by" link. One row per issue, grouped by project; only what people wrote and linked.
+// "is blocked by" link. One row per issue, grouped by project, oldest stuck first; only what people wrote and linked.
+// The projects a person picks with Show are kept per person; with none picked, their recent issues' projects stand in.
+const teamKey = (accountId) => `teamProjects:${accountId}`;
+const STUCK_JQL = 'statusCategory != Done AND (issueLinkType = "is blocked by" OR comment ~ "\\"Blocked:\\"") ORDER BY updated ASC';
 resolver.define('teamBlocked', async ({ payload }) => {
-  let projects = (payload?.projects ?? []).filter((k) => /^[A-Z][A-Z0-9]{1,9}$/.test(k)).slice(0, 4);
+  const me = await currentUser();
+  const valid = (keys) => (keys ?? []).filter((k) => /^[A-Z][A-Z0-9]{1,9}$/.test(k)).slice(0, 4);
+  let projects = valid(payload?.projects);
+  if (payload?.save) { if (projects.length) await storage.set(teamKey(me.accountId), projects); else await storage.delete(teamKey(me.accountId)); }
+  else projects = valid(await storage.get(teamKey(me.accountId)));
   if (!projects.length) {
     const mine = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${'(assignee = currentUser() OR reporter = currentUser()) AND updated >= -60d ORDER BY updated DESC'}&maxResults=50&fields=project`);
     const { issues = [] } = mine.ok ? await mine.json() : {};
     projects = [...new Set(issues.map((i) => i.fields?.project?.key).filter(Boolean))].slice(0, 4);
   }
   if (!projects.length) return { projects, rows: [] };
-  const jql = `project in (${projects.join(',')}) AND statusCategory != Done ORDER BY updated DESC`;
+  const jql = `project in (${projects.join(',')}) AND ${STUCK_JQL}`;
   const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=50&fields=summary,assignee,issuelinks,project&properties=${PROPERTY}`);
   if (!res.ok) return { projects, rows: [], error: `Jira ${res.status} searching ${projects.join(', ')}` };
   const { issues = [] } = await res.json();
@@ -278,7 +285,7 @@ resolver.define('teamBlocked', async ({ payload }) => {
         next: s.next ? firstLine(s.next.text) : null, why: blockers.length ? `blocked by ${blockers.map((b) => b.key).join(', ')}` : firstLine(stuck.text), since: (stuck ?? s.next)?.created ?? null };
     } catch { return null; }
   }));
-  return { projects, rows: rows.filter(Boolean) };
+  return { projects, rows: sortTeam(rows.filter(Boolean)) };
 });
 
 // The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
@@ -288,10 +295,10 @@ const LZ = { Blocked: 'blocked', Waiting: 'blocked', Next: 'next', 'Open questio
 resolver.define('myFocus', async () => {
   const me = await currentUser();
   const focus = await readFocus(me.accountId);
-  const across = await acrossMyIssues();
+  const { rows: across, error: acrossError } = await acrossMyIssues();
   const placed = new Set([...focus.lanes.today, ...focus.lanes.tomorrow, ...focus.lanes.later].map((i) => i.ref));
   const candidates = across.filter((i) => !placed.has(i.ref)).map((i) => ({ ref: i.ref, issueKey: i.issueKey, kind: i.kind, text: i.text, who: i.who, lz: LZ[i.kind] ?? 'next' }));
-  return { me, focus, candidates, across };
+  return { me, focus, candidates, across, acrossError };
 });
 resolver.define('focus', async ({ payload }) => {
   const me = await currentUser();
@@ -604,7 +611,7 @@ export async function getMyFocus() {
   const focus = await readFocus(me.accountId);
   const lane = (items) => items.map((i) => `${i.issueKey}: ${i.kind} · ${i.text}`);
   // The same ranked list the My focus page shows, so Rovo and the page never disagree.
-  const across = (await acrossMyIssues()).map((i) => `${i.issueKey}: ${i.kind}${i.waitingOn ? ` on ${i.waitingOn}` : ''} · ${i.text}`);
+  const across = (await acrossMyIssues()).rows.map((i) => `${i.issueKey}: ${i.kind}${i.waitingOn ? ` on ${i.waitingOn}` : ''} · ${i.text}`);
   return { setOn: focus.date, today: lane(focus.lanes.today), tomorrow: lane(focus.lanes.tomorrow), later: lane(focus.lanes.later), acrossMyIssues: across };
 }
 

@@ -316,4 +316,10 @@ body.demo .panel { padding: 12px 0 24px; }
 .row-edit { opacity: 0; }
 .row:hover .row-edit, .row:focus-within .row-edit { opacity: 1; }
 .page-key { white-space: normal; overflow-wrap: anywhere; }
-.team input { font: 13px/18px var(--ui); min-width: 0; flex: 1; }
+.team-form { margin: 0 0 12px; align-items: flex-end; }
+.team-projects { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.team-projects .label { margin: 0; }
+.team input { font: 13px/18px var(--ui); min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 3px; background: var(--card); color: inherit; }
+.team input:focus { outline: 2px solid var(--brand); outline-offset: -1px; border-color: transparent; }
+.waiting-row.cursor { outline: 2px solid var(--brand); outline-offset: 2px; }
+.kbd-hint { margin: 0 0 8px; }

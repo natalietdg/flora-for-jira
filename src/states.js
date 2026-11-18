@@ -93,6 +93,44 @@ export function waitingOn(me, issues) {
   return [...rows.values()].sort((a, b) => age(a) - age(b));
 }
 
+// Your list: the across items (Blocked, Waiting, Next, Open question) and the waiting rows (blocker, link, owner, slack)
+// as one ranking. Fixed rule: stuck, then yours to do, then open questions, then decisions to link; oldest first in each.
+// Each issue shows once, as its highest-ranked item, with a count of the others. Only the first row is red, and only when stuck.
+const ACROSS_GROUP = { Blocked: 0, Waiting: 0, Next: 1, 'Open question': 2 };
+const WAITING_GROUP = { blocker: 0, link: 0, owner: 1, slack: 3 };
+const WAITING_LABEL = { blocker: 'Your issue blocks this', link: 'Your issue blocks this', owner: 'Yours to do', slack: 'Link to question' };
+export function myList(across = [], waiting = []) {
+  const items = [
+    ...across.map((r) => ({ key: r.issueKey, summary: r.summary, label: r.kind === 'Waiting' ? `Waiting on ${r.waitingOn}` : r.kind, text: r.text, who: r.who, since: r.since, group: ACROSS_GROUP[r.kind] ?? 1 })),
+    ...waiting.map((r) => ({ key: r.key, summary: r.summary, label: WAITING_LABEL[r.kind], text: r.line, who: r.by ?? 'Jira link', since: r.since, group: WAITING_GROUP[r.kind] ?? 1 })),
+  ];
+  const age = (i) => (i.since ? Date.parse(i.since) : Infinity);
+  items.sort((a, b) => a.group - b.group || age(a) - age(b));
+  const byKey = new Map();
+  for (const item of items) {
+    const kept = byKey.get(item.key);
+    if (kept) kept.more += 1; else byKey.set(item.key, { ...item, more: 0 });
+  }
+  return [...byKey.values()].map((item, i) => ({ ...item, red: i === 0 && item.group === 0 }));
+}
+
+// Team rows, oldest stuck first within each project; a row with no date goes last.
+export function sortTeam(rows) {
+  const age = (r) => (r.since ? Date.parse(r.since) : Infinity);
+  return [...rows].sort((a, b) => age(a) - age(b));
+}
+
+// The guessed next step offers only comments that read as an action. Unconfirmed until the person presses Confirm.
+const STATED = /^(done|decided|open|blocked|concluded|next):/i;
+const REPORTED = /\b(merged|deployed|shipped|released|enabled|fixed|closed)\b/i;
+const BLOCKER_LIKE = /\bblocked\b|^on [A-Z][A-Z0-9]{1,9}-\d{1,6},|\bwe need\b.*\bfirst\b/i;
+const DECISION_LIKE = /\b(decided|agreed|because:|not taken:)|\b(we[’']ll|we will|let[’']s) go with\b/i;
+export function guessable(markdown) {
+  const plain = (markdown ?? '').replace(/\*\*/g, '').trim();
+  const line = oneLine(plain);
+  return !STATED.test(plain) && !/\?\s*$/.test(line) && !REPORTED.test(line) && !BLOCKER_LIKE.test(line) && !DECISION_LIKE.test(plain);
+}
+
 // The collapsed strip: "3 decided · 2 open · 1 blocked · Next: ship behind flag".
 export function stripLine(states) {
   const parts = [];

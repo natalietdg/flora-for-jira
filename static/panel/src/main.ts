@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, concludedParts, decisionFor, needsReview, statesOf } from '../../../src/states.js';
+import { STATE_WORDS, concludedParts, decisionFor, guessable, myList, needsReview, sortTeam, statesOf } from '../../../src/states.js';
 import { SAMPLE_CONCLUDED_TEXT, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -78,9 +78,11 @@ const sampleAcross = (): AcrossRow[] => [
   { ref: 'PAY-412|next:c8', issueKey: 'PAY-412', summary: 'Payout retry rollout', kind: 'Waiting', text: 'Roll the flag to 10% in production, after PAY-431 lands.', who: 'Mei', since: '2026-11-11T09:00:00.000Z', rank: 0, waitingOn: 'PAY-431' },
   { ref: 'PAY-405|next:c3', issueKey: 'PAY-405', summary: 'Partner rate-limit numbers', kind: 'Next', text: 'Send the partner the new rate-limit numbers.', who: 'Dana', since: '2026-11-06T09:00:00.000Z', rank: 1, waitingOn: null },
   { ref: 'PAY-412|open:c6', issueKey: 'PAY-412', summary: 'Payout retry rollout', kind: 'Open question', text: 'When do we roll to production?', who: 'Sam', since: '2026-11-10T11:00:00.000Z', rank: 2, waitingOn: null },
+  { ref: 'PAY-427|open:c2', issueKey: 'PAY-427', summary: 'Alerts when retries run out', kind: 'Open question', text: 'Who gets paged when a payout runs out of retries?', who: 'Priya', since: '2026-11-09T10:00:00.000Z', rank: 2, waitingOn: null },
 ];
 const sampleTeam = (): { projects: string[]; rows: TeamRow[] } => ({ projects: ['PAY', 'RISK', 'LEDG', 'APP'], rows: [
   { project: 'PAY', key: 'PAY-412', summary: 'Payout retry rollout', assignee: 'Mei', next: 'Roll the flag to 10% in production, after PAY-431 lands.', why: 'blocked by PAY-431', since: '2026-11-11T09:00:00.000Z' },
+  { project: 'PAY', key: 'PAY-433', summary: 'Payout retry dashboard', assignee: 'Arjun', next: null, why: 'On PAY-412, the retry flag must be on in production first.', since: '2026-11-05T08:00:00.000Z' },
   { project: 'PAY', key: 'PAY-418', summary: 'Payout report for finance', assignee: 'Arjun', next: null, why: 'blocked by PAY-412', since: '2026-11-10T14:00:00.000Z' },
   { project: 'RISK', key: 'RISK-77', summary: 'Chargeback rules for retried payouts', assignee: 'Lena', next: 'Ship the rule after legal signs off.', why: 'Waiting on the legal review of the hold period.', since: '2026-11-08T10:00:00.000Z' },
   { project: 'LEDG', key: 'LEDG-203', summary: 'One ledger entry per retry', assignee: 'Omar', next: 'Write the backfill for old retries.', why: 'blocked by PAY-398', since: '2026-11-04T09:00:00.000Z' },
@@ -161,19 +163,21 @@ async function load(): Promise<void> {
 let focusOnly = false;
 let adminOnly = false; // jira:adminPage: the site half of Channels, nothing else
 let waitingError = ''; // a failed search says so, rather than reading as "nothing is waiting"
+let acrossError = '';
 const loadWaiting = async (): Promise<WaitingRow[]> => { const r = (await invoke('waitingOn')) as { rows?: WaitingRow[]; error?: string }; waitingError = r.error ?? ''; return r.rows ?? []; };
 async function loadFocusPage(): Promise<void> {
   focusOnly = true;
-  void loadTeam([]);
-  const [mine, rows, week] = await Promise.all([invoke('myFocus') as Promise<{ me: Discussion['me']; focus: Focus; candidates: FocusItem[]; across?: AcrossRow[] }>, loadWaiting(), invoke('concludedWeek') as Promise<{ rows?: ConcludedRow[] }>]);
+  void loadTeam(null);
+  const [mine, rows, week] = await Promise.all([invoke('myFocus') as Promise<{ me: Discussion['me']; focus: Focus; candidates: FocusItem[]; across?: AcrossRow[]; acrossError?: string }>, loadWaiting(), invoke('concludedWeek') as Promise<{ rows?: ConcludedRow[] }>]);
   const { me, focus, candidates } = mine;
-  across = mine.across ?? [];
+  across = mine.across ?? []; acrossError = mine.acrossError ?? '';
   waiting = rows; concludedWeek = week.rows ?? [];
   discussion = { comments: [], overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, me, summary: 'My focus', project: '', focus, candidates };
   render();
 }
 
-async function loadTeam(projects: string[]): Promise<void> { team = (await invoke('teamBlocked', { projects })) as typeof team; render(); }
+// null reads the projects this person saved; a list (from Show) is searched and saved.
+async function loadTeam(projects: string[] | null): Promise<void> { team = (await invoke('teamBlocked', projects ? { projects, save: true } : {})) as typeof team; render(); }
 async function reload(): Promise<void> {
   if (discussion !== DEMO) discussion = (await invoke('discussion', { issueKey })) as Discussion;
   render();
@@ -594,40 +598,70 @@ function waitingLane(rows: WaitingRow[] | null, inDayModal = false): HTMLElement
   });
   return box;
 }
-// Across your issues: one ranked list of what you wrote or own, there on any day, no drag needed.
-function acrossSection(): HTMLElement {
+// Your list: what you wrote or own and what waits on you, one ranking, each issue once. Errors say so; empty says so.
+interface ListRow { key: string; summary: string; label: string; text: string; who: string; since: string | null; group: number; more: number; red: boolean }
+let listCursor = -1; // the row j and k have moved to; -1 is none
+let listHint = false;
+function listSection(): HTMLElement {
   const box = el('section', 'waiting across');
+  const loading = across === null || waiting === null;
+  const rows = loading ? [] : (myList(across ?? [], waiting ?? []) as ListRow[]);
   const head = el('div', 'section-head');
-  head.append(el('h2', undefined, 'Across your issues'), el('span', 'small', across === null ? 'reading your issues…' : across.length ? `${across.length} · stuck first` : ''));
+  head.append(el('h2', undefined, 'Your list'), el('span', 'small', loading ? 'reading your issues…' : rows.length ? `${rows.length} · stuck first` : ''));
   box.append(head);
-  if (across === null) return box;
-  if (!across.length) { box.append(el('p', 'small muted', 'Nothing marked on your open issues')); return box; }
-  across.forEach((r, k) => {
-    const a = issueAnchor(r.issueKey, `waiting-row${k === 0 && r.rank === 0 ? ' first' : ''}`);
+  if (listHint) box.append(el('p', 'small muted kbd-hint', 'j k move · Enter open'));
+  if (loading) return box;
+  for (const error of [acrossError, waitingError].filter(Boolean)) box.append(el('p', 'small error', `${error} · reload to retry`));
+  if (!rows.length) { if (!acrossError && !waitingError) box.append(el('p', 'small muted', 'Nothing on your list')); return box; }
+  rows.forEach((r, k) => {
+    const a = issueAnchor(r.key, `waiting-row${r.red ? ' first' : ''}${k === listCursor ? ' cursor' : ''}`);
     const top = el('p', 'focus-top');
-    top.append(lozenge(r.kind === 'Waiting' ? `Waiting on ${r.waitingOn}` : r.kind, r.rank === 0 && k === 0 ? 'blocked' : 'neutral'), el('b', 'key', r.issueKey));
+    top.append(lozenge(r.label, r.red ? 'blocked' : 'neutral'), el('b', 'key', r.key));
     const line = el('span', 'focus-text'); line.append(withKeys(r.text)); top.append(line);
-    a.append(top, el('p', 'small muted', `${r.summary} · ${r.who} · ${when(r.since)}`));
+    if (r.more) top.append(el('span', 'small muted', `+${r.more} more`));
+    a.append(top, el('p', 'small muted', `${r.summary} · ${r.who}${r.since ? ` · ${when(r.since)}` : ''}`));
     box.append(a);
   });
   return box;
 }
-// The team view: stuck next steps in up to four projects, grouped by project. Projects come from your recent issues; you can change them.
+// j and k move through Your list, Enter opens the row, ? shows the keys. Typing in a field is left alone.
+document.addEventListener('keydown', (e) => {
+  if (!focusOnly || inModal || dayOpen || e.metaKey || e.ctrlKey || e.altKey) return;
+  const target = e.target as HTMLElement | null;
+  if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+  const rows = [...panel.querySelectorAll<HTMLAnchorElement>('.across .waiting-row')];
+  if (e.key === '?') { listHint = !listHint; render(); return; }
+  if (!rows.length) return;
+  if (e.key === 'j' || e.key === 'k') {
+    listCursor = Math.max(0, Math.min(rows.length - 1, listCursor + (e.key === 'j' ? 1 : -1)));
+    render();
+    panel.querySelectorAll<HTMLAnchorElement>('.across .waiting-row')[listCursor]?.focus();
+  } else if (e.key === 'Enter' && listCursor >= 0 && document.activeElement !== rows[listCursor]) rows[listCursor]?.click();
+});
+// The team view: stuck next steps in up to four projects, grouped by project, oldest stuck first. Your projects are remembered.
 function teamSection(): HTMLElement {
   const box = el('section', 'waiting team');
   const head = el('div', 'section-head');
-  head.append(el('h2', undefined, 'Team · stuck next steps'), el('span', 'small', team === null ? 'reading the projects…' : team.projects.length ? team.projects.join(' · ') : 'no projects yet'));
+  head.append(el('h2', undefined, 'Team · stuck next steps'), el('span', 'small', team === null ? 'reading the projects…' : team.projects.length ? `${team.rows.length} stuck` : 'no projects yet'));
   box.append(head);
-  const form = el('div', 'compose-actions');
-  const input = el('input'); input.placeholder = 'Projects, e.g. PAY RISK'; input.value = team?.projects.join(' ') ?? '';
-  const go = el('button', 'link', 'Show'); go.type = 'button';
-  go.addEventListener('click', () => { const keys = input.value.toUpperCase().split(/[\s,]+/).filter(Boolean).slice(0, 4); if (demo()) return; team = null; render(); void loadTeam(keys); });
-  form.append(input, go); box.append(form);
+  const form = el('div', 'compose-actions team-form');
+  const label = el('label', 'team-projects'); label.append(el('span', 'label', 'Projects'));
+  const input = el('input'); input.placeholder = 'PAY RISK'; input.value = team?.projects.join(' ') ?? '';
+  label.append(input);
+  const go = el('button', 'button', 'Show'); go.type = 'button';
+  const show = (): void => {
+    const keys = input.value.toUpperCase().split(/[\s,]+/).filter(Boolean).slice(0, 4);
+    if (demo()) { const all = sampleTeam(); team = keys.length ? { projects: keys, rows: all.rows.filter((r) => keys.includes(r.project)) } : all; render(); return; }
+    team = null; render(); void loadTeam(keys);
+  };
+  go.addEventListener('click', show);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') show(); });
+  form.append(label, go); box.append(form);
   if (team === null) return box;
   if (team.error) { box.append(el('p', 'small error', team.error)); return box; }
   if (!team.rows.length) { box.append(el('p', 'small muted', 'Nothing stuck in these projects')); return box; }
   for (const project of team.projects) {
-    const rows = team.rows.filter((r) => r.project === project);
+    const rows = sortTeam(team.rows.filter((r) => r.project === project)) as TeamRow[];
     if (!rows.length) continue;
     box.append(el('p', 'label', `${project} · ${rows.length}`));
     for (const r of rows) {
@@ -891,7 +925,7 @@ let guessSkip = 0; // how many latest comments the person has passed over with "
 // Not inferred: the latest comment, shown as a possible next step, unconfirmed until the person confirms it.
 function possibleNext(): HTMLElement | null {
   // Only comments that read as an action: not a question, and not already a stated Done, Decided, Open or Blocked.
-  const comments = [...(discussion?.comments ?? [])].reverse().filter((x) => { const plain = x.markdown.replace(/\*\*/g, '').trim(); return !/^(done|decided|open|blocked|concluded|next):/i.test(plain) && !/\?\s*$/.test(firstLine(plain)) && !/\b(merged|deployed|shipped|released|enabled|fixed|closed)\b/i.test(firstLine(plain)); });
+  const comments = [...(discussion?.comments ?? [])].reverse().filter((x) => guessable(x.markdown));
   const c = comments[guessSkip % Math.max(1, comments.length)];
   if (!c) return null;
   const card = el('section', 'hero hero-guess');
@@ -1337,7 +1371,7 @@ function render(): void {
   if (inModal) { panel.replaceChildren(dayModalContent(states)); return; }
   if (focusOnly) {
     const week = concludedTray(concludedWeek);
-    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), acrossSection(), waitingLane(waiting), focusBox(states), teamSection(), ...(week ? [week] : []), channelsMine());
+    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), listSection(), focusBox(states), teamSection(), ...(week ? [week] : []), channelsMine());
     if (dayOpen && demo()) panel.append(dayOverlay(states));
     return;
   }
