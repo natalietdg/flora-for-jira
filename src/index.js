@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
 import { blockerCleared, myList, sortTeam, statesOf, waitingOn } from './states.js';
-import { commentBody, sampleComments, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY } from './sample.js';
+import { commentBody, sampleComments, sampleUnmarked, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
@@ -547,7 +547,13 @@ resolver.define('seedSample', async ({ payload }) => {
     if (decidedId && openId) overlay.settles[decidedId] = openId;
     if (decidedId) { overlay.touches[decidedId] = { keys: [dependent], by: me.displayName, at }; overlay.owners[decidedId] = { accountId: me.accountId, name: me.displayName, by: me.displayName, at }; }
     await writeOverlay(key, overlay);
-    return { key, dependent };
+    // The unmarked thread: plain comments, no labels, no overlay.
+    const unmarked = await issue(UNMARKED_SUMMARY, { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A sample thread nobody has marked yet. Created by Flora.' }] }] });
+    for (const text of sampleUnmarked()) {
+      const res = await post(route`/rest/api/3/issue/${unmarked}/comment`, { body: commentBody(text) });
+      if (!res.ok) return { error: `Jira ${res.status} adding a comment to ${unmarked}`, key, dependent, unmarked };
+    }
+    return { key, dependent, unmarked };
   } catch (e) {
     return { error: e.message };
   }

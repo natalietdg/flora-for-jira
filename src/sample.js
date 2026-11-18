@@ -47,6 +47,18 @@ const THREAD = [
 
 export const SAMPLE_SUMMARY = 'Retry failed payouts automatically';
 
+// The second sample: a short thread nobody has marked, the way most real threads arrive. One comment reads like a decision
+// and one like an action, so the panel's unconfirmed suggestions have something to offer.
+export const UNMARKED_SUMMARY = 'Sandbox partner timeouts';
+export function sampleUnmarked() {
+  return [
+    'The sandbox partner times out after 8 seconds, our client waits 30.',
+    'Should sandbox get its own shorter timeout?',
+    'We agreed in standup to keep one client and use a 10 second timeout everywhere.',
+    'Add the 10 second timeout to the client config and rerun the sandbox suite.',
+  ];
+}
+
 // Forty comments, authors rotating, six hours apart for the first ten and two hours apart after that.
 // `blockerKey` is the sample's real "Webhook retries" issue, so the thread names the key Jira links to.
 export function sampleComments(blockerKey = 'PAY-431') {

@@ -2,13 +2,19 @@
    ?theme=dark keeps the concept palette; ?theme=petal keeps Petal's cream reader. */
 :root {
   --ui: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --bg: #ffffff; --panel: #f7f8f9; --card: #ffffff; --line: #dcdfe4; --fg: #172b4d; --muted: #44546f; --faint: #626f86;
-  --brand: #0c66e4; --brand-bg: #e9f2ff;
-  --open: #5e4db2; --open-bg: #f3f0ff; --blocked: #ae2e24; --blocked-bg: #ffeceb; --decide: #1f845a; --decide-bg: #dcfff1;
-  --progress: #0055cc; --progress-bg: #e9f2ff; --todo: #44546f; --todo-bg: #f1f2f4; --warn: #b65c02; --warn-bg: #fff7d6;
-  --next-bg: #e9f2ff; --next-fg: #172b4d; --next-muted: #44546f; --next-bar: #1d7afc;
-  --chip: #f1f2f4; --badge-bg: #ffeceb; --badge-fg: #ae2e24; --settles-bg: #dcfff1; --settles-fg: #1f845a; --tick: #1f845a; --inset: #f7f8f9;
-  --button: #091e420f; --button-hover: #091e4224; --avatar: #dcdfe4; --avatar-fg: #172b4d;
+  /* ADS tokens: Jira supplies them once view.theme.enable() runs, light or dark; the hex after each is the light fallback. */
+  --bg: var(--ds-surface, #ffffff); --panel: var(--ds-surface-sunken, #f7f8f9); --card: var(--ds-surface-raised, #ffffff); --line: var(--ds-border, #dcdfe4);
+  --fg: var(--ds-text, #172b4d); --muted: var(--ds-text-subtle, #44546f); --faint: var(--ds-text-subtlest, #626f86);
+  --brand: var(--ds-link, #0c66e4); --brand-bg: var(--ds-background-selected, #e9f2ff);
+  --open: var(--ds-text-discovery, #5e4db2); --open-bg: var(--ds-background-discovery, #f3f0ff); --blocked: var(--ds-text-danger, #ae2e24); --blocked-bg: var(--ds-background-danger, #ffeceb);
+  --decide: var(--ds-text-success, #1f845a); --decide-bg: var(--ds-background-success, #dcfff1);
+  --progress: var(--ds-text-information, #0055cc); --progress-bg: var(--ds-background-information, #e9f2ff); --todo: var(--ds-text-subtle, #44546f); --todo-bg: var(--ds-background-neutral, #f1f2f4);
+  --warn: var(--ds-text-warning, #b65c02); --warn-bg: var(--ds-background-warning, #fff7d6);
+  --next-bg: var(--ds-background-information, #e9f2ff); --next-fg: var(--ds-text, #172b4d); --next-muted: var(--ds-text-subtle, #44546f); --next-bar: var(--ds-border-information, #1d7afc);
+  --chip: var(--ds-background-neutral, #f1f2f4); --badge-bg: var(--ds-background-danger, #ffeceb); --badge-fg: var(--ds-text-danger, #ae2e24); --settles-bg: var(--ds-background-success, #dcfff1); --settles-fg: var(--ds-text-success, #1f845a); --tick: var(--ds-icon-success, #1f845a); --inset: var(--ds-surface-sunken, #f7f8f9);
+  --button: var(--ds-background-neutral, #091e420f); --button-hover: var(--ds-background-neutral-hovered, #091e4224); --avatar: var(--ds-background-accent-gray-subtler, #dcdfe4); --avatar-fg: var(--ds-text, #172b4d);
+  --on-bold: var(--ds-text-inverse, #ffffff); --line-soft: var(--ds-border, rgba(9, 30, 66, 0.14)); --shadow: var(--ds-shadow-raised, 0 1px 1px rgba(9, 30, 66, 0.06));
+  --blanket: var(--ds-blanket, rgba(9, 30, 66, 0.54)); --shadow-overlay: var(--ds-shadow-overlay, 0 8px 28px rgba(9, 30, 66, 0.3)); --input-bg: var(--ds-background-input, rgba(255, 255, 255, 0.7)); --focus-ring: var(--ds-border-focused, #388bff);
 }
 :root[data-theme="dark"] {
   --bg: #161c2a; --panel: #1b2232; --card: #1f2736; --line: #2b3447; --fg: #e8edf6; --muted: #98a3b8; --faint: #6c7890;
@@ -45,7 +51,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .lz-next, .lz-indeterminate { background: var(--progress-bg); color: var(--progress); }
 .lz-new, .lz-neutral { background: var(--todo-bg); color: var(--todo); }
 .lz-warn { background: var(--warn-bg); color: var(--warn); }
-.lz-concluded { background: var(--decide); color: #fff; }
+.lz-concluded { background: var(--decide); color: var(--on-bold); }
 
 .crumbs { margin: 0 0 2px; color: var(--faint); font-size: 12px; line-height: 16px; }
 .title { margin: 0 0 8px; font: 500 20px/24px var(--ui); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -61,26 +67,26 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .hero .label, .hero .small { color: var(--next-muted); }
 .hero-main { display: flex; flex-direction: column; gap: 6px; }
 .hero-title { margin: 0; font: 500 20px/24px var(--ui); }
-.hero-before { border-left: 1px solid rgba(9, 30, 66, 0.14); padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.hero-before { border-left: 1px solid var(--line-soft); padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .before-key { margin: 0; font: 600 14px/20px var(--ui); }
 .before-quote { margin: 0; font-size: 13px; line-height: 18px; color: var(--next-muted); quotes: "“" "”"; }
 .before-quote .key { color: var(--next-fg); }
 .owner { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .owner-text { font-size: 13px; color: var(--next-muted); }
-.hero .pick, .hero .button { background: rgba(255, 255, 255, 0.7); }
-@media (max-width: 640px) { .hero { grid-template-columns: 1fr; } .hero-before { border-left: 0; padding: 12px 0 0; margin-top: 8px; border-top: 1px solid rgba(9, 30, 66, 0.14); } }
+.hero .pick, .hero .button { background: var(--input-bg); }
+@media (max-width: 640px) { .hero { grid-template-columns: 1fr; } .hero-before { border-left: 0; padding: 12px 0 0; margin-top: 8px; border-top: 1px solid var(--line-soft); } }
 
 .grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr); gap: 20px; align-items: start; }
 /* The side column reads as its own lane: a tinted ground and a rule, so cards and context do not run together */
-.grid > .sidebar { background: var(--inset, #f4f5f7); border-left: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-left: 4px; }
-.grid > .sidebar .side { box-shadow: none; border-color: transparent; background: #fff; }
+.grid > .sidebar { background: var(--inset); border-left: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-left: 4px; }
+.grid > .sidebar .side { box-shadow: none; border-color: transparent; background: var(--card); }
 @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
 .section-head { display: flex; justify-content: space-between; align-items: center; margin: 2px 0 8px; }
 .card + .section-head { margin-top: 20px; }
 .section-head h2 { margin: 0; font: 600 16px/20px var(--ui); }
 .section-head .count { font: 700 11px/12px var(--ui); padding: 3px 6px; border-radius: 8px; background: var(--chip); color: var(--muted); }
 
-.card { position: relative; margin: 0 0 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); box-shadow: 0 1px 1px rgba(9, 30, 66, 0.06); }
+.card { position: relative; margin: 0 0 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); box-shadow: var(--shadow); }
 .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; }
 .date { color: var(--faint); }
 .card-title { margin: 0 0 6px; font: 600 16px/20px var(--ui); overflow-wrap: anywhere; }
@@ -101,7 +107,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .pick { font: 500 13px/18px var(--ui); color: var(--fg); background: var(--button); border: 0; border-radius: 3px; padding: 5px 8px; min-height: 30px; max-width: 260px; }
 .pick:hover { background: var(--button-hover); }
 
-.side { margin: 0 0 12px; padding: 14px 16px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); box-shadow: 0 1px 1px rgba(9, 30, 66, 0.06); }
+.side { margin: 0 0 12px; padding: 14px 16px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow); }
 .side-title { margin: 0 0 2px; font: 600 14px/20px var(--ui); }
 .side-sub { margin-bottom: 10px; }
 .timeline { list-style: none; margin: 0; padding: 0; }
@@ -188,7 +194,7 @@ body { font: 14px/21px var(--ui); }
 .before-key { font: 500 14px/20px var(--ui); }
 .before-key .key { color: var(--next-fg); }
 .stale-quote { display: block; margin: 0; font-style: italic; font-size: 13px; line-height: 18px; color: var(--fg); quotes: "“" "”"; }
-.compose { margin-top: 4px; padding-top: 10px; border-top: 1px solid rgba(9, 30, 66, 0.14); }
+.compose { margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
 .card-actions .compose { flex: 1 1 100%; } /* the Decided form fills the card, not the strip's leftover width */
 .compose-actions { display: flex; align-items: center; gap: 12px; }
 
@@ -201,7 +207,7 @@ body { font: 14px/21px var(--ui); }
 .lane .label { margin: 0; }
 .lane-today .label { color: var(--brand); }
 .lane-empty { margin: auto 0; text-align: center; color: var(--faint); }
-.focus-item { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); box-shadow: 0 1px 1px rgba(9, 30, 66, 0.06); cursor: grab; display: grid; gap: 4px; }
+.focus-item { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow); cursor: grab; display: grid; gap: 4px; }
 .focus-item.dragging { opacity: 0.4; }
 .focus-top { margin: 0; display: flex; align-items: center; gap: 8px; }
 .focus-text { margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
@@ -221,11 +227,11 @@ body { font: 14px/21px var(--ui); }
 .today-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .today-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); font-size: 13px; line-height: 18px; }
 .focus .section-head .link { margin-left: auto; }
-.button.primary { background: var(--brand); color: #fff; }
+.button.primary { background: var(--ds-background-brand-bold, var(--brand)); color: var(--on-bold); }
 
 /* Start-of-day modal: an overlay in the demo; inside Jira the same content fills a bridge modal. */
-.modal-backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(9, 30, 66, 0.54); display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px; overflow: auto; }
-.modal { width: min(880px, 100%); background: var(--card); color: var(--fg); border-radius: 6px; box-shadow: 0 8px 28px rgba(9, 30, 66, 0.3); padding: 24px 28px 20px; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 20; background: var(--blanket); display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px; overflow: auto; }
+.modal { width: min(880px, 100%); background: var(--card); color: var(--fg); border-radius: 6px; box-shadow: var(--shadow-overlay); padding: 24px 28px 20px; }
 .modal-body { display: grid; gap: 14px; }
 .modal-title { margin: 0; font: 600 20px/28px var(--ui); text-wrap: balance; }
 .modal-text { margin: 0; font-size: 14px; line-height: 21px; color: var(--muted); }
@@ -248,7 +254,7 @@ body.demo .panel { padding: 12px 0 24px; }
 
 /* Waiting on you: one row per thing, the whole row a link to its issue; oldest at the top. */
 .waiting { margin: 0 0 24px; }
-.waiting-row { display: grid; gap: 4px; margin: 0 0 8px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); border-left: 3px solid var(--line); background: var(--card); color: inherit; text-decoration: none; box-shadow: 0 1px 1px rgba(9, 30, 66, 0.06); }
+.waiting-row { display: grid; gap: 4px; margin: 0 0 8px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); border-left: 3px solid var(--line); background: var(--card); color: inherit; text-decoration: none; box-shadow: var(--shadow); }
 .waiting-row:hover { background: var(--inset); }
 .waiting-row .small { margin: 0; }
 .modal .waiting { margin: 0; }
@@ -291,12 +297,12 @@ body.demo .panel { padding: 12px 0 24px; }
 .chip.toggle.chip-on { opacity: 1; border-color: var(--brand); color: var(--brand); }
 .row-link { color: var(--brand); text-decoration: none; }
 .card-head .pick, .hero-label-row .pick { padding: 2px 6px; min-height: 24px; font: 700 11px/16px var(--ui); letter-spacing: 0.02em; text-transform: uppercase; }
-.hero .rows, .hero .row { border-color: rgba(9, 30, 66, 0.14); }
+.hero .rows, .hero .row { border-color: var(--line-soft); }
 .hero .row-tag, .hero .row-none { color: var(--next-muted); }
 
 /* Conclude in steps: a thin four-part bar, the active step's input in its row, the review as the comment will post. */
 .steps-bar { display: flex; gap: 4px; margin-top: 4px; }
-.steps-seg { flex: 1; height: 3px; border-radius: 2px; background: rgba(9, 30, 66, 0.14); }
+.steps-seg { flex: 1; height: 3px; border-radius: 2px; background: var(--line-soft); }
 .steps-seg.on { background: var(--decide); }
 .hero-concluded .rows { max-width: 640px; }
 .hero-concluded .row input { background: var(--card); }
@@ -326,7 +332,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .waiting-row .focus-top .link { padding: 0; }
 .waiting-row .folded { padding-left: 10px; border-left: 2px solid var(--line); }
 .demo-note { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 3px; background: var(--fg); color: var(--bg); font-size: 13px; max-width: calc(100vw - 32px); }
-.error-note { background: var(--blocked); color: #fff; }
+.error-note { background: var(--ds-background-danger-bold, var(--blocked)); color: var(--on-bold); }
 .row-link { overflow-wrap: anywhere; min-width: 0; }
 /* Phones: every control is at least 32px tall to tap. */
 @media (max-width: 600px), (max-height: 500px), (pointer: coarse) {
@@ -334,3 +340,10 @@ body.demo .panel { padding: 12px 0 24px; }
   .row-edit { padding: 0 8px; }
   .pick, .card-head .pick, .hero-label-row .pick { min-height: 32px; }
 }
+/* Keyboard: one visible ring on whatever has focus; cards are reachable and show their actions when focused. */
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.card:focus-visible .card-actions { opacity: 1; }
+/* More on this issue: the day, the page change, affected work and delivery, folded under the essentials. */
+.more { margin: 8px 0 16px; border-top: 1px solid var(--line); padding-top: 8px; }
+.more > summary { cursor: pointer; font: 600 14px/20px var(--ui); color: var(--muted); padding: 6px 0; }
+.more[open] > summary { margin-bottom: 8px; }

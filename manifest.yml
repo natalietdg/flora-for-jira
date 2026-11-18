@@ -35,6 +35,8 @@ modules:
         rest as the decision, and read "not taken" or "rejected" phrases into notTaken. If the message names no issue
         key, ask for it and do nothing else. Never record a decision you were not given word for word.
         Tell them it is recorded as a Decided comment in their name and that they can link it to the question it settles in the panel.
+        For "what is my focus today", use get-my-focus: give the Today lane first (say it is empty if it is), then the
+        first items of yourList in order, keeping each issue key. If the result has an error, say the search failed.
       conversationStarters:
         - What was decided on this issue?
         - What is still open here?
@@ -98,8 +100,8 @@ modules:
       function: getMyFocus
       actionVerb: GET
       description: |
-        Returns the issues and items the user placed in their Today, Tomorrow and Later lanes, and the date they last
-        set it. Only what the user placed by hand; nothing is suggested.
+        The user's Today, Tomorrow and Later lanes, and yourList: the ranked list from My focus, stuck first,
+        one line per issue. Only what people wrote, linked or placed.
   rovo:mcp:
     - key: petal-mcp
       name: Flora

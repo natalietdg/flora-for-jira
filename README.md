@@ -6,13 +6,12 @@ Forge app for Jira Cloud. Working draft for Codegeist 2026, Software Teams track
 
 - Demo site: <demo site URL>
 - Atlassian Community thread: <Community thread URL>
+- Judging in ten minutes, with exact Rovo prompts: [JUDGES.md](JUDGES.md)
 
 ## What is in the panel
 
-Open an issue and the Flora panel shows the context for the next action. The original thread is one tab away, unchanged.
+Open an issue and the Flora panel shows the context for the next action. The original thread is one tab away, unchanged. The panel leads with the Next card, the Decided cards and Still unresolved. The day row, the page change, Affected work and Delivery sit folded under **More on this issue**.
 
-- **Waiting on you.** At the top of My focus: every issue where a Next or an open question is yours to answer, a Blocked comment or a Jira link names an issue of yours as the blocker, or a decision recorded elsewhere waits on you. Oldest first, each row traces to a person's comment or a Jira link, and it clears the moment the thing clears. No suggestions.
-- **Concluded.** On a Done issue, one comment in your name: what was done, the result, the impact. The card replaces the Next hero, and My focus lists the week's conclusions.
 - **Waiting on you.** The first thing on My focus: every issue where a person's words or a Jira link wait on you, a Next or question you own, a Blocked comment naming your issue, an "is blocked by" link to your issue, a Slack decision in your name not yet settled, oldest first, gone the moment it clears. No suggestions; every row traces to a comment or a link a person made.
 - **Concluded.** When an issue is Done and nobody has said why, the panel asks for what was done, the result and the impact, and writes one comment in your name. The card then replaces the Next hero, and My focus lists the week's conclusions.
 - **Your focus.** Today, Tomorrow, Later lanes, placed by drag or a day picker, yours alone, across issues. On the first open of a new day a modal asks: review the list, or continue. One click turns the prompt off. A "My focus" page in Jira's navigation shows the same list.

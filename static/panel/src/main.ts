@@ -27,7 +27,7 @@ interface ConcludedRow { key: string; summary: string; status: string; line: str
 interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
 
 // The bridge only works inside Jira's iframe, so it loads lazily; a preview or the seeded demo never touches it.
-type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; router: { open: (url: string) => Promise<void> }; view: { getContext: () => Promise<unknown>; close: (payload?: unknown) => Promise<void> }; Modal: new (opts: { resource: string; size?: string; context?: Record<string, unknown>; onClose?: (payload?: unknown) => void }) => { open: () => Promise<void> } };
+type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; router: { open: (url: string) => Promise<void> }; view: { getContext: () => Promise<unknown>; close: (payload?: unknown) => Promise<void>; theme: { enable: () => Promise<void> } }; Modal: new (opts: { resource: string; size?: string; context?: Record<string, unknown>; onClose?: (payload?: unknown) => void }) => { open: () => Promise<void> } };
 let bridge: Bridge | null = null;
 const invoke = async (key: string, payload?: Record<string, unknown>): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).invoke(key, payload);
 const view = { getContext: async (): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.getContext() };
@@ -150,6 +150,8 @@ async function load(): Promise<void> {
       : DEMO;
     render(); restoreView(); return;
   }
+  // Follow the person's Jira theme: Jira sets the ADS token variables the stylesheet reads, light or dark.
+  try { await (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.theme.enable(); } catch { /* older hosts: light fallbacks */ }
   const context = (await view.getContext()) as { siteUrl?: string; extension?: { type?: string; issue?: { key?: string }; project?: { key?: string } } };
   siteUrl = context.siteUrl ?? '';
   if (context.extension?.type === 'jira:adminPage') { adminOnly = true; panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
@@ -195,6 +197,7 @@ async function reload(): Promise<void> {
 
 function stateSelect(current: State | null, onPick: (state: State | '') => void, empty: string): HTMLSelectElement {
   const select = el('select', 'pick');
+  select.setAttribute('aria-label', current ? `${empty.replace('…', '')} · now ${STATE_WORDS[current]}` : empty.replace('…', ''));
   select.append(new Option(empty, ''));
   for (const state of ALL_STATES) select.append(new Option(STATE_WORDS[state], state, false, current === state));
   select.addEventListener('change', () => onPick(select.value as State | ''));
@@ -205,8 +208,8 @@ function stateSelect(current: State | null, onPick: (state: State | '') => void,
 let isDemo = false;
 // Where the person was: scroll and the unfolded questions, per issue, kept for this tab.
 const viewKey = (): string => (focusOnly ? 'flora:view:focus' : `flora:view:${issueKey}`); // My focus keeps its own place
-function saveView(): void { try { sessionStorage.setItem(viewKey(), JSON.stringify({ y: window.scrollY, q: heroQOpen })); } catch { /* storage blocked */ } }
-function restoreView(): void { try { const v = JSON.parse(sessionStorage.getItem(viewKey()) ?? 'null') as { y: number; q: boolean } | null; if (v) { heroQOpen = v.q; render(); window.scrollTo(0, v.y); setTimeout(() => window.scrollTo(0, v.y), 400); } } catch { /* nothing saved */ } }
+function saveView(): void { try { sessionStorage.setItem(viewKey(), JSON.stringify({ y: window.scrollY, q: heroQOpen, m: moreOpen })); } catch { /* storage blocked */ } }
+function restoreView(): void { try { const v = JSON.parse(sessionStorage.getItem(viewKey()) ?? 'null') as { y: number; q: boolean; m?: boolean } | null; if (v) { heroQOpen = v.q; moreOpen = v.m ?? false; render(); window.scrollTo(0, v.y); setTimeout(() => window.scrollTo(0, v.y), 400); } } catch { /* nothing saved */ } }
 let scrollTimer = 0;
 window.addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = window.setTimeout(saveView, 200); });
 const demo = (): boolean => isDemo;
@@ -414,7 +417,7 @@ function sourceRow(item: Stated): RowSpec {
   let value: HTMLElement | null = null;
   if (src) {
     let host = src.url; try { host = new URL(src.url).hostname.replace(/^www\./, ''); } catch { /* shown as typed */ }
-    const a = el('a', 'row-link', `${host} ↗`); a.href = src.url; a.target = '_blank'; a.rel = 'noopener'; a.title = `Link added by ${src.by}`;
+    const a = el('a', 'row-link', `${host} ↗`); a.setAttribute('aria-label', `Source: ${host}, opens in a new tab`); a.href = src.url; a.target = '_blank'; a.rel = 'noopener'; a.title = `Link added by ${src.by}`;
     value = a;
   }
   return { tag: 'Source', value, empty: 'none', editor: (close) => { const input = el('input'); input.type = 'url'; input.placeholder = 'https://…'; input.value = src?.url ?? ''; return editor(input, () => setSource(item.id, input.value.trim()), close); } };
@@ -437,6 +440,7 @@ function withKeys(text: string): HTMLElement {
 
 // The hero: the next move in large type, who owns it, and on the right what its own sentence says must happen first.
 let heroQOpen = false; // the open questions unfolded under the next step
+let moreOpen = false; // "More on this issue" unfolded
 const ago = (iso: string): string => { const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return d < 1 ? 'today' : `${d} day${d === 1 ? '' : 's'} ago`; };
 function hero(next: Stated & { settles: Stated | null }, states: States): HTMLElement {
   const card = el('section', 'hero');
@@ -451,7 +455,7 @@ function hero(next: Stated & { settles: Stated | null }, states: States): HTMLEl
   // How many open questions still wait, as a jump to them; the Answers row below carries the pick.
   // The open questions unfold in place under the next step; nothing scrolls.
   if (!next.settles && states.open.length) {
-    const a = el('button', 'link hero-q small', `${states.open.length} open question${states.open.length === 1 ? '' : 's'} ${heroQOpen ? '⌄' : '›'}`); a.type = 'button';
+    const a = el('button', 'link hero-q small', `${states.open.length} open question${states.open.length === 1 ? '' : 's'} ${heroQOpen ? '⌄' : '›'}`); a.type = 'button'; a.setAttribute('aria-expanded', String(heroQOpen));
     a.addEventListener('click', () => { heroQOpen = !heroQOpen; saveView(); render(); });
     left.append(a);
     if (heroQOpen) { const list = el('div', 'hero-qs'); for (const q of states.open) list.append(el('p', 'small', `${firstLine(q.text)} · ${q.author}`)); left.append(list); }
@@ -848,7 +852,7 @@ function deliveryCard(states: States): HTMLElement {
   const list = el('ol', 'timeline');
   for (const item of states.done) {
     const row = el('li', 'tl tl-done');
-    row.append(el('span', 'tl-mark', '✓'), el('p', 'tl-text', firstLine(item.text)), el('p', 'small', `Reported by ${item.author}`), actions(item));
+    row.append((() => { const m = el('span', 'tl-mark', '✓'); m.setAttribute('aria-hidden', 'true'); return m; })(), el('p', 'tl-text', firstLine(item.text)), el('p', 'small', `Reported by ${item.author}`), actions(item));
     list.append(row);
   }
   if (states.next) {
@@ -1240,7 +1244,7 @@ function dropBar(): HTMLElement {
   const bar = el('div', 'dropbar');
   bar.append(el('span', 'small', 'Drag a comment onto a state:'));
   for (const state of ALL_STATES) {
-    const t = el('span', `drop lozenge lz-${state}`, STATE_WORDS[state]);
+    const t = el('span', `drop lozenge lz-${state}`, STATE_WORDS[state]); t.setAttribute('aria-label', `Drop a comment here to mark it ${STATE_WORDS[state]}`);
     dropTarget(t, (p) => { if (typeof p === 'string') void markByDrop(p, state); });
     bar.append(t);
   }
@@ -1308,6 +1312,7 @@ function channelsAdmin(): HTMLElement {
   const block = el('div', 'card slack');
   block.append(el('p', 'label', 'Channels · site'));
   const status = el('p', 'small', demo() ? 'Slack connected · Teams connected.' : 'Checking…');
+  status.setAttribute('aria-live', 'polite');
   const slack = field('Slack incoming webhook · https://hooks.slack.com/services/…');
   const teams = field('Teams workflow webhook · https://….webhook.office.com/…');
   const signing = field('Slack signing secret', 'password');
@@ -1341,6 +1346,7 @@ function channelsMine(): HTMLElement {
   const block = el('div', 'card slack');
   block.append(el('p', 'label', 'Channels'));
   const status = el('p', 'small', demo() ? 'Linked as U02ABCDEF' : 'Checking…');
+  status.setAttribute('aria-live', 'polite');
   const code = field('Slack code or member ID', 'text'); code.title = 'Slack profile → ⋯ → Copy member ID';
   const found = el('p', 'small'); found.hidden = true;
   const show = (s: ChannelSettings): void => {
@@ -1433,10 +1439,20 @@ function render(): void {
   paint();
   const wanted = pendingFocus ? panel.querySelector<HTMLElement>(pendingFocus) : null;
   pendingFocus = null;
+  reachable();
   if (wanted) { wanted.focus({ preventScroll: true }); return; }
   if (!mark || (document.activeElement && document.activeElement !== document.body)) return;
   const same = [...panel.querySelectorAll<HTMLElement>('*')].filter((x) => focusSig(x) === mark.sig);
   (same.find((x) => (x.textContent ?? '') === mark.text && mark.text) ?? same[mark.n] ?? same[same.length - 1])?.focus({ preventScroll: true });
+}
+// Cards take Tab and name themselves; status and error lines announce when their text changes.
+function reachable(): void {
+  for (const card of panel.querySelectorAll<HTMLElement>('article.card')) {
+    card.tabIndex = 0;
+    const kind = card.querySelector('.lozenge, select.pick')?.getAttribute('aria-label') ?? card.querySelector('.lozenge')?.textContent ?? '';
+    card.setAttribute('aria-label', `${kind ? `${kind} · ` : ''}${card.querySelector('.card-title, .card-text')?.textContent ?? ''}`.slice(0, 160));
+  }
+  for (const line of panel.querySelectorAll<HTMLElement>('.error')) line.setAttribute('aria-live', 'polite');
 }
 function paint(): void {
   if (!discussion) return;
@@ -1459,9 +1475,10 @@ function paint(): void {
     seed.addEventListener('click', async () => {
       seed.disabled = true;
       seed.textContent = 'Creating…';
-      const result = (await invoke('seedSample', { projectKey })) as { key?: string; error?: string };
+      const result = (await invoke('seedSample', { projectKey })) as { key?: string; dependent?: string; unmarked?: string; error?: string };
       if (result.error || !result.key) { seed.textContent = result.error ?? 'Not created'; return; }
-      const created = el('p', 'muted'); created.append('Created ', issueLink(result.key), ' · open it');
+      const created = el('p', 'muted'); created.append('Created ', issueLink(result.key), ' (marked)');
+      if (result.unmarked) created.append(' and ', issueLink(result.unmarked), ' (unmarked)');
       seed.replaceWith(created);
     });
     parts.push(seed);
@@ -1474,12 +1491,7 @@ function paint(): void {
     const isDone = discussion.status?.category === 'done';
     if (states.next && !concluded && !isDone) parts.push(hero(states.next, states));
     else if (!states.next && !concluded && !isDone) { const g = possibleNext(); if (g) parts.push(g); }
-    parts.push(dayRow());
-    // The page change waits lower down until the week it is due.
     const flags = discussion.policyFlags ?? [];
-    const dueSoon = flags.some((f) => f.effectiveDate && Date.parse(f.effectiveDate) - Date.now() < 7 * 86400000);
-    if (flags.length && dueSoon) parts.push(policyCard(flags));
-    const grid = el('div', 'grid');
     const main = el('div', 'main');
     if (states.decided.length) main.append(section('Carry this forward'), ...states.decided.map((item) => decidedCard(item, states)));
     const stillBlocked = states.blocked.filter((b) => !blockerDone(b));
@@ -1488,12 +1500,15 @@ function paint(): void {
     if (unresolved.length) { const head = section('Still unresolved', unresolved.length); head.id = 'unresolved'; main.append(head, ...states.open.map((item) => openCard(item, states)), ...stillBlocked.map((item) => blockedCard(item, states))); }
     if (cleared.length) main.append(section('Blocker done', cleared.length), ...cleared.map((item) => blockedCard(item, states)));
     if (!states.decided.length && !unresolved.length && !cleared.length) main.append(...unlabelled(states));
-    const side = el('div', 'sidebar');
-    if (related.size || pages.length) side.append(relatedCard(states));
-    if (states.done.length || states.next) side.append(deliveryCard(states));
-    grid.append(main, side);
-    parts.push(grid);
-    if (flags.length && !dueSoon) parts.push(policyCard(flags));
+    parts.push(main);
+    // Everything else stays one click away, folded: the day, the page change, affected work, delivery.
+    const more = el('details', 'more'); more.open = moreOpen;
+    more.addEventListener('toggle', () => { moreOpen = more.open; saveView(); });
+    more.append(el('summary', undefined, 'More on this issue'), dayRow());
+    if (flags.length) more.append(policyCard(flags));
+    if (related.size || pages.length) more.append(relatedCard(states));
+    if (states.done.length || states.next) more.append(deliveryCard(states));
+    parts.push(more);
   }
 
   const foot = el('div', 'foot');
