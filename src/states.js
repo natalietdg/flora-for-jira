@@ -38,6 +38,7 @@ export function statesOf(comments, overlay = { tags: {}, settles: {} }) {
     decided,
     done: group('done'),
     next,
+    nextAll, // every comment marked Next, for the thread list; only the latest leads
     concluded: group('concluded'),
     unmarked: all.filter((c) => !c.state).length,
     total: all.length,

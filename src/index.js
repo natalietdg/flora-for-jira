@@ -41,10 +41,17 @@ async function writeOverlay(issueKey, overlay, client = api.asUser()) {
   if (!res.ok) throw new Error(`Jira ${res.status} saving the panel’s picks on ${issueKey}`);
 }
 
+// Every comment, page by page: a long thread's newest states are the ones that matter, so none are cut off.
+const COMMENT_PAGE = 100, COMMENT_CAP = 2000;
 async function readComments(issueKey) {
-  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=created&maxResults=200`);
-  if (!res.ok) throw new Error(`Jira ${res.status} reading comments of ${issueKey}`);
-  const { comments = [] } = await res.json();
+  const comments = [];
+  for (let startAt = 0; startAt < COMMENT_CAP; startAt += COMMENT_PAGE) {
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=created&startAt=${startAt}&maxResults=${COMMENT_PAGE}`);
+    if (!res.ok) throw new Error(`Jira ${res.status} reading comments of ${issueKey}`);
+    const page = await res.json();
+    comments.push(...(page.comments ?? []));
+    if (!page.comments?.length || comments.length >= (page.total ?? 0)) break;
+  }
   return comments.map((c) => ({
     id: c.id,
     author: c.author?.displayName ?? 'Unknown',
@@ -222,33 +229,69 @@ resolver.define('concludedWeek', async () => {
   return { rows: rows.filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)) };
 });
 
-// The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
-// My focus on day one: the Next, Open and Blocked items on issues you are assigned or reported, not yet placed.
-// Still nothing inferred: each item is a state a person wrote; the page only gathers them for you to place.
-async function myCandidates(focus) {
-  const placed = new Set([...focus.lanes.today, ...focus.lanes.tomorrow, ...focus.lanes.later].map((i) => i.ref));
-  const jql = '(assignee = currentUser() OR reporter = currentUser()) AND updated >= -30d ORDER BY updated DESC';
-  const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=8&fields=summary`);
+// Across your issues: every Next, Open and Blocked on the open issues you are assigned or reported, ranked by one rule:
+// stuck first (a Blocked, or a Next whose issue is blocked by unfinished work), then Next, then open questions; oldest first.
+// Each item is a state a person wrote; the rank is the rule, not a judgement.
+const MINE_OPEN_JQL = '(assignee = currentUser() OR reporter = currentUser()) AND statusCategory != Done ORDER BY updated DESC';
+const blockersOf = (issue) => linksOf(issue).filter((l) => /blocked by/i.test(l.relation ?? '') && l.category !== 'done');
+async function acrossMyIssues() {
+  const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${MINE_OPEN_JQL}&maxResults=50&fields=summary,issuelinks&properties=${PROPERTY}`);
   if (!res.ok) return [];
   const { issues = [] } = await res.json();
   const perIssue = await Promise.all(issues.map(async (issue) => {
     try {
-      const [comments, overlay] = await Promise.all([readComments(issue.key), readOverlay(issue.key)]);
-      const s = statesOf(comments, overlay);
-      const item = (id, kind, c, lz) => ({ ref: `${issue.key}|${id}`, issueKey: issue.key, kind, text: firstLine(c.text), who: c.author, lz });
+      const overlay = { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, ...(issue.properties?.[PROPERTY] ?? {}) };
+      const s = statesOf(await readComments(issue.key), overlay);
+      const blockers = blockersOf(issue);
+      const item = (id, kind, c, rank, waitingOn = null) => ({ ref: `${issue.key}|${id}`, issueKey: issue.key, summary: issue.fields?.summary ?? '', kind, text: firstLine(c.text), who: c.author, since: c.created, rank, waitingOn });
       return [
-        ...(s.next ? [item(`next:${s.next.id}`, 'Next', s.next, 'next')] : []),
-        ...s.open.map((o) => item(`open:${o.id}`, 'Open question', o, 'open')),
-        ...s.blocked.map((b) => item(`blocked:${b.id}`, 'Blocked', b, 'blocked')),
+        ...s.blocked.map((b) => item(`blocked:${b.id}`, 'Blocked', b, 0)),
+        ...(s.next ? [blockers.length ? item(`next:${s.next.id}`, 'Waiting', s.next, 0, blockers[0].key) : item(`next:${s.next.id}`, 'Next', s.next, 1)] : []),
+        ...s.open.map((o) => item(`open:${o.id}`, 'Open question', o, 2)),
       ];
     } catch { return []; }
   }));
-  return perIssue.flat().filter((i) => !placed.has(i.ref));
+  return perIssue.flat().sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since));
 }
+// Team view: open issues in up to four projects whose next step is stuck: a Blocked comment, or an unfinished
+// "is blocked by" link. One row per issue, grouped by project; only what people wrote and linked.
+resolver.define('teamBlocked', async ({ payload }) => {
+  let projects = (payload?.projects ?? []).filter((k) => /^[A-Z][A-Z0-9]{1,9}$/.test(k)).slice(0, 4);
+  if (!projects.length) {
+    const mine = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${'(assignee = currentUser() OR reporter = currentUser()) AND updated >= -60d ORDER BY updated DESC'}&maxResults=50&fields=project`);
+    const { issues = [] } = mine.ok ? await mine.json() : {};
+    projects = [...new Set(issues.map((i) => i.fields?.project?.key).filter(Boolean))].slice(0, 4);
+  }
+  if (!projects.length) return { projects, rows: [] };
+  const jql = `project in (${projects.join(',')}) AND statusCategory != Done ORDER BY updated DESC`;
+  const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=50&fields=summary,assignee,issuelinks,project&properties=${PROPERTY}`);
+  if (!res.ok) return { projects, rows: [], error: `Jira ${res.status} searching ${projects.join(', ')}` };
+  const { issues = [] } = await res.json();
+  const rows = await Promise.all(issues.map(async (issue) => {
+    try {
+      const blockers = blockersOf(issue);
+      const overlay = { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, ...(issue.properties?.[PROPERTY] ?? {}) };
+      const s = statesOf(await readComments(issue.key), overlay);
+      const stuck = s.blocked[s.blocked.length - 1];
+      if (!blockers.length && !stuck) return null;
+      return { project: issue.fields?.project?.key ?? '', key: issue.key, summary: issue.fields?.summary ?? '', assignee: issue.fields?.assignee?.displayName ?? 'unassigned',
+        next: s.next ? firstLine(s.next.text) : null, why: blockers.length ? `blocked by ${blockers.map((b) => b.key).join(', ')}` : firstLine(stuck.text), since: (stuck ?? s.next)?.created ?? null };
+    } catch { return null; }
+  }));
+  return { projects, rows: rows.filter(Boolean) };
+});
+
+// The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
+// My focus on day one: the Next, Open and Blocked items on issues you are assigned or reported, not yet placed.
+// Still nothing inferred: each item is a state a person wrote; the page only gathers them for you to place.
+const LZ = { Blocked: 'blocked', Waiting: 'blocked', Next: 'next', 'Open question': 'open' };
 resolver.define('myFocus', async () => {
   const me = await currentUser();
   const focus = await readFocus(me.accountId);
-  return { me, focus, candidates: await myCandidates(focus) };
+  const across = await acrossMyIssues();
+  const placed = new Set([...focus.lanes.today, ...focus.lanes.tomorrow, ...focus.lanes.later].map((i) => i.ref));
+  const candidates = across.filter((i) => !placed.has(i.ref)).map((i) => ({ ref: i.ref, issueKey: i.issueKey, kind: i.kind, text: i.text, who: i.who, lz: LZ[i.kind] ?? 'next' }));
+  return { me, focus, candidates, across };
 });
 resolver.define('focus', async ({ payload }) => {
   const me = await currentUser();
@@ -498,7 +541,21 @@ export async function slackEvents(request) {
 
 // The decision as typed in Slack, split the way the Rovo action splits it, posted as the app and named to the person.
 const DECIDED_CLAUSE = /\s*\b(Because|Not taken):\s*/i;
+// The app posts the comment, so it first asks Jira whether the person could have: browse the issue and add comments.
+async function canComment(accountId, issueKey) {
+  try {
+    const issue = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=project`);
+    if (!issue.ok) return false;
+    const id = Number((await issue.json()).id);
+    const res = await api.asApp().requestJira(route`/rest/api/3/permissions/check`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accountId, projectPermissions: [{ issues: [id], permissions: ['BROWSE_PROJECTS', 'ADD_COMMENTS'] }] }) });
+    if (!res.ok) return false;
+    const { projectPermissions = [] } = await res.json();
+    const has = (key) => (projectPermissions.find((x) => x.permission === key)?.issues ?? []).includes(id);
+    return has('BROWSE_PROJECTS') && has('ADD_COMMENTS');
+  } catch { return false; }
+}
 async function recordFromSlack(person, { issueKey, text, teamDomain, channelId }) {
+  if (!(await canComment(person.accountId, issueKey))) return { error: `You can't comment on ${issueKey} in Jira, so nothing was posted.` };
   const parts = text.split(DECIDED_CLAUSE);
   const clause = (name) => { const i = parts.findIndex((x) => x.toLowerCase() === name.toLowerCase()); return i >= 0 ? ` ${name}: ${parts[i + 1].trim().replace(/\.$/, '')}.` : ''; };
   const decision = parts[0].trim();
@@ -546,7 +603,9 @@ export async function getMyFocus() {
   const me = await currentUser();
   const focus = await readFocus(me.accountId);
   const lane = (items) => items.map((i) => `${i.issueKey}: ${i.kind} · ${i.text}`);
-  return { setOn: focus.date, today: lane(focus.lanes.today), tomorrow: lane(focus.lanes.tomorrow), later: lane(focus.lanes.later) };
+  // The same ranked list the My focus page shows, so Rovo and the page never disagree.
+  const across = (await acrossMyIssues()).map((i) => `${i.issueKey}: ${i.kind}${i.waitingOn ? ` on ${i.waitingOn}` : ''} · ${i.text}`);
+  return { setOn: focus.date, today: lane(focus.lanes.today), tomorrow: lane(focus.lanes.tomorrow), later: lane(focus.lanes.later), acrossMyIssues: across };
 }
 
 // The Rovo action: the same grouping the panel shows, as plain data.

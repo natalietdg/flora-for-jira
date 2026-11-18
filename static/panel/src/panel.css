@@ -315,3 +315,5 @@ body.demo .panel { padding: 12px 0 24px; }
 .hero-guess { border-style: dashed; background: transparent; }
 .row-edit { opacity: 0; }
 .row:hover .row-edit, .row:focus-within .row-edit { opacity: 1; }
+.page-key { white-space: normal; overflow-wrap: anywhere; }
+.team input { font: 13px/18px var(--ui); min-width: 0; flex: 1; }

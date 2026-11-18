@@ -153,3 +153,12 @@ describe('decisionFor', () => {
     expect(decisionFor(states, { touches: { d1: { keys: ['X-1'] }, d2: { keys: ['X-1'] } } }, 'X-1').id).toBe('d2');
   });
 });
+
+describe('every marked Next is known to the thread list', () => {
+  it('keeps the latest as the lead and lists the older ones too', () => {
+    const c = (id, markdown) => ({ id, author: 'Mei', authorId: 'mei', created: `2026-11-1${id.slice(1)}T09:00:00.000Z`, markdown });
+    const s = statesOf([c('n1', '**Next:** draft the runbook'), c('n2', '**Next:** roll the flag to 10%')]);
+    expect(s.next.id).toBe('n2');
+    expect(s.nextAll.map((x) => x.id)).toEqual(['n1', 'n2']);
+  });
+});

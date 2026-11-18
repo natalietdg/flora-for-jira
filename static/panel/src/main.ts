@@ -20,7 +20,7 @@ type PolicyState = 'scheduled' | 'published' | 'cancelled';
 interface PolicyFlag { pageId: string; title: string; pageTitle?: string; version: number; effectiveDate: string | null; proposal?: string; proposalId?: string; state?: PolicyState; reason?: string | null; change?: { newText: string; oldText: string | null; more: number } | null; newText?: string; oldText?: string | null; more?: number; at: string; by?: string; mergedBy?: string; confirmedBy?: string; confirmedAt?: string; changedBy?: string; changedAt?: string }
 interface Status { name: string; category: 'new' | 'indeterminate' | 'done' | null }
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; status?: Status | null; focus?: Focus; policyFlags?: PolicyFlag[]; candidates?: FocusItem[] }
-interface States { open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; concluded: Stated[]; unmarked: number; total: number }
+interface States { nextAll?: Stated[]; open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; concluded: Stated[]; unmarked: number; total: number }
 // Waiting on you: one row per thing that waits for this person, each behind a comment someone wrote or a link someone set.
 interface WaitingRow { key: string; summary: string; kind: 'owner' | 'blocker' | 'link' | 'slack'; line: string; by: string | null; since: string | null }
 interface ConcludedRow { key: string; summary: string; status: string; line: string; by: string; at: string }
@@ -43,6 +43,11 @@ let pages: LinkedPage[] = [];
 let inOrder = false;
 let waiting: WaitingRow[] | null = null; // null until the My focus page or the day modal has asked
 let concludedWeek: ConcludedRow[] = [];
+// Across your issues: every Next, Open and Blocked on your open issues, ranked; and the team's stuck next steps.
+interface AcrossRow { ref: string; issueKey: string; summary: string; kind: 'Blocked' | 'Waiting' | 'Next' | 'Open question'; text: string; who: string; since: string; rank: number; waitingOn: string | null }
+interface TeamRow { project: string; key: string; summary: string; assignee: string; next: string | null; why: string; since: string | null }
+let across: AcrossRow[] | null = null;
+let team: { projects: string[]; rows: TeamRow[]; error?: string } | null = null;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag);
@@ -67,6 +72,19 @@ const reasonOf = (text: string): string | null => BECAUSE.exec(text)?.[1]?.trim(
 const withoutReason = (text: string): string => withoutRuledOut(text).replace(BECAUSE, '').trim();
 // A precondition is shown only from a Jira link that says this issue is blocked; never from the wording of a comment.
 const BLOCKING = /^is blocked by$/i;
+
+// The demo's ranked list and team view, consistent with the demo thread: Mei owns PAY-412, Arjun owns PAY-431.
+const sampleAcross = (): AcrossRow[] => [
+  { ref: 'PAY-412|next:c8', issueKey: 'PAY-412', summary: 'Payout retry rollout', kind: 'Waiting', text: 'Roll the flag to 10% in production, after PAY-431 lands.', who: 'Mei', since: '2026-11-11T09:00:00.000Z', rank: 0, waitingOn: 'PAY-431' },
+  { ref: 'PAY-405|next:c3', issueKey: 'PAY-405', summary: 'Partner rate-limit numbers', kind: 'Next', text: 'Send the partner the new rate-limit numbers.', who: 'Dana', since: '2026-11-06T09:00:00.000Z', rank: 1, waitingOn: null },
+  { ref: 'PAY-412|open:c6', issueKey: 'PAY-412', summary: 'Payout retry rollout', kind: 'Open question', text: 'When do we roll to production?', who: 'Sam', since: '2026-11-10T11:00:00.000Z', rank: 2, waitingOn: null },
+];
+const sampleTeam = (): { projects: string[]; rows: TeamRow[] } => ({ projects: ['PAY', 'RISK', 'LEDG', 'APP'], rows: [
+  { project: 'PAY', key: 'PAY-412', summary: 'Payout retry rollout', assignee: 'Mei', next: 'Roll the flag to 10% in production, after PAY-431 lands.', why: 'blocked by PAY-431', since: '2026-11-11T09:00:00.000Z' },
+  { project: 'PAY', key: 'PAY-418', summary: 'Payout report for finance', assignee: 'Arjun', next: null, why: 'blocked by PAY-412', since: '2026-11-10T14:00:00.000Z' },
+  { project: 'RISK', key: 'RISK-77', summary: 'Chargeback rules for retried payouts', assignee: 'Lena', next: 'Ship the rule after legal signs off.', why: 'Waiting on the legal review of the hold period.', since: '2026-11-08T10:00:00.000Z' },
+  { project: 'LEDG', key: 'LEDG-203', summary: 'One ledger entry per retry', assignee: 'Omar', next: 'Write the backfill for old retries.', why: 'blocked by PAY-398', since: '2026-11-04T09:00:00.000Z' },
+] });
 
 // Outside Jira (a preview, the seeded demo, a judge's first look) the panel shows a sample thread instead of failing.
 const DEMO: Discussion = {
@@ -115,6 +133,7 @@ async function load(): Promise<void> {
     // ?demo=unlabelled: the same thread before anyone marked anything, the way most real threads arrive.
     // ?demo=done: the issue is Done with no conclusion yet, so the Concluded form shows. ?demo=concluded: the card.
     const which = params.get('demo');
+    across = sampleAcross(); team = sampleTeam();
     if (which === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     const done: Status = { name: 'Done', category: 'done' };
     const concludedComment: Comment = { id: 'c9', author: 'Sam', authorId: 'sam', created: sampleConcluded().at, markdown: SAMPLE_CONCLUDED_TEXT };
@@ -145,13 +164,16 @@ let waitingError = ''; // a failed search says so, rather than reading as "nothi
 const loadWaiting = async (): Promise<WaitingRow[]> => { const r = (await invoke('waitingOn')) as { rows?: WaitingRow[]; error?: string }; waitingError = r.error ?? ''; return r.rows ?? []; };
 async function loadFocusPage(): Promise<void> {
   focusOnly = true;
-  const [mine, rows, week] = await Promise.all([invoke('myFocus') as Promise<{ me: Discussion['me']; focus: Focus; candidates: FocusItem[] }>, loadWaiting(), invoke('concludedWeek') as Promise<{ rows?: ConcludedRow[] }>]);
+  void loadTeam([]);
+  const [mine, rows, week] = await Promise.all([invoke('myFocus') as Promise<{ me: Discussion['me']; focus: Focus; candidates: FocusItem[]; across?: AcrossRow[] }>, loadWaiting(), invoke('concludedWeek') as Promise<{ rows?: ConcludedRow[] }>]);
   const { me, focus, candidates } = mine;
+  across = mine.across ?? [];
   waiting = rows; concludedWeek = week.rows ?? [];
   discussion = { comments: [], overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, me, summary: 'My focus', project: '', focus, candidates };
   render();
 }
 
+async function loadTeam(projects: string[]): Promise<void> { team = (await invoke('teamBlocked', { projects })) as typeof team; render(); }
 async function reload(): Promise<void> {
   if (discussion !== DEMO) discussion = (await invoke('discussion', { issueKey })) as Discussion;
   render();
@@ -176,7 +198,7 @@ let isDemo = false;
 // Where the person was: scroll and the unfolded questions, per issue, kept for this tab.
 const viewKey = (): string => `flora:view:${issueKey}`;
 function saveView(): void { try { sessionStorage.setItem(viewKey(), JSON.stringify({ y: window.scrollY, q: heroQOpen })); } catch { /* storage blocked */ } }
-function restoreView(): void { try { const v = JSON.parse(sessionStorage.getItem(viewKey()) ?? 'null') as { y: number; q: boolean } | null; if (v) { heroQOpen = v.q; render(); window.scrollTo(0, v.y); } } catch { /* nothing saved */ } }
+function restoreView(): void { try { const v = JSON.parse(sessionStorage.getItem(viewKey()) ?? 'null') as { y: number; q: boolean } | null; if (v) { heroQOpen = v.q; render(); window.scrollTo(0, v.y); setTimeout(() => window.scrollTo(0, v.y), 400); } } catch { /* nothing saved */ } }
 let scrollTimer = 0;
 window.addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = window.setTimeout(saveView, 200); });
 const demo = (): boolean => isDemo;
@@ -405,7 +427,7 @@ function hero(next: Stated & { settles: Stated | null }, states: States): HTMLEl
   const head = el('div', 'hero-label-row');
   head.append(stateControl(next, (form) => head.after(form), (message) => head.append(el('span', 'error', message))));
   left.append(head);
-  left.append(el('h2', 'hero-title', firstLine(next.text).replace(/\.$/, '') + '.'));
+  const t = firstLine(next.text); left.append(el('h2', 'hero-title', /[.?!]$/.test(t) ? t : `${t}.`));
   const meta = el('p', 'hero-meta');
   meta.append(avatar(next.author), document.createTextNode(`${next.author} · ${when(next.created)}`));
   left.append(meta);
@@ -555,7 +577,7 @@ function issueLink(key: string): HTMLAnchorElement { return issueAnchor(key, 'ke
 function waitingLane(rows: WaitingRow[] | null, inDayModal = false): HTMLElement {
   const box = el('section', 'waiting');
   const head = el('div', 'section-head');
-  head.append(el('h2', undefined, 'Waiting on you'), el('span', 'small', rows === null ? 'checking your issues…' : rows.length ? `${rows.length} item${rows.length === 1 ? '' : 's'} · oldest first` : ''));
+  head.append(el('h2', undefined, 'Waiting on you'), el('span', 'small', rows === null ? 'checking your issues…' : rows.length ? `${rows.length} item${rows.length === 1 ? '' : 's'} · blocking first` : ''));
   box.append(head);
   if (rows === null) return box;
   if (waitingError) { box.append(el('p', 'small error', `${waitingError} · reload to retry`)); return box; }
@@ -570,6 +592,53 @@ function waitingLane(rows: WaitingRow[] | null, inDayModal = false): HTMLElement
     a.append(top, el('p', 'small muted', `${r.summary} · ${r.by ?? 'Jira link'} · ${waitingFor(r.since)}`));
     box.append(a);
   });
+  return box;
+}
+// Across your issues: one ranked list of what you wrote or own, there on any day, no drag needed.
+function acrossSection(): HTMLElement {
+  const box = el('section', 'waiting across');
+  const head = el('div', 'section-head');
+  head.append(el('h2', undefined, 'Across your issues'), el('span', 'small', across === null ? 'reading your issues…' : across.length ? `${across.length} · stuck first` : ''));
+  box.append(head);
+  if (across === null) return box;
+  if (!across.length) { box.append(el('p', 'small muted', 'Nothing marked on your open issues')); return box; }
+  across.forEach((r, k) => {
+    const a = issueAnchor(r.issueKey, `waiting-row${k === 0 && r.rank === 0 ? ' first' : ''}`);
+    const top = el('p', 'focus-top');
+    top.append(lozenge(r.kind === 'Waiting' ? `Waiting on ${r.waitingOn}` : r.kind, r.rank === 0 && k === 0 ? 'blocked' : 'neutral'), el('b', 'key', r.issueKey));
+    const line = el('span', 'focus-text'); line.append(withKeys(r.text)); top.append(line);
+    a.append(top, el('p', 'small muted', `${r.summary} · ${r.who} · ${when(r.since)}`));
+    box.append(a);
+  });
+  return box;
+}
+// The team view: stuck next steps in up to four projects, grouped by project. Projects come from your recent issues; you can change them.
+function teamSection(): HTMLElement {
+  const box = el('section', 'waiting team');
+  const head = el('div', 'section-head');
+  head.append(el('h2', undefined, 'Team · stuck next steps'), el('span', 'small', team === null ? 'reading the projects…' : team.projects.length ? team.projects.join(' · ') : 'no projects yet'));
+  box.append(head);
+  const form = el('div', 'compose-actions');
+  const input = el('input'); input.placeholder = 'Projects, e.g. PAY RISK'; input.value = team?.projects.join(' ') ?? '';
+  const go = el('button', 'link', 'Show'); go.type = 'button';
+  go.addEventListener('click', () => { const keys = input.value.toUpperCase().split(/[\s,]+/).filter(Boolean).slice(0, 4); if (demo()) return; team = null; render(); void loadTeam(keys); });
+  form.append(input, go); box.append(form);
+  if (team === null) return box;
+  if (team.error) { box.append(el('p', 'small error', team.error)); return box; }
+  if (!team.rows.length) { box.append(el('p', 'small muted', 'Nothing stuck in these projects')); return box; }
+  for (const project of team.projects) {
+    const rows = team.rows.filter((r) => r.project === project);
+    if (!rows.length) continue;
+    box.append(el('p', 'label', `${project} · ${rows.length}`));
+    for (const r of rows) {
+      const a = issueAnchor(r.key, 'waiting-row');
+      const top = el('p', 'focus-top'); top.append(el('b', 'key', r.key));
+      const line = el('span', 'focus-text'); line.append(withKeys(r.next ?? r.summary)); top.append(line);
+      const why = el('p', 'small muted'); why.append(withKeys(`${r.assignee} · ${r.why}${r.since ? ` · ${when(r.since)}` : ''}`));
+      a.append(top, why);
+      box.append(a);
+    }
+  }
   return box;
 }
 // Concluded this week: the person's Done issues that got a Concluded comment in the last seven days.
@@ -786,7 +855,7 @@ function relatedRow(issue: Related, states: States): HTMLElement {
 function pageRow(page: LinkedPage): HTMLElement {
   const row = el('div', 'related-row');
   const head = el('p', 'related-head');
-  const a = el('a', 'key', page.title); a.href = page.url; a.target = '_blank'; a.rel = 'noopener';
+  const a = el('a', 'key page-key', page.title); a.href = page.url; a.target = '_blank'; a.rel = 'noopener';
   head.append(a);
   row.append(head, el('span', 'small related-relation', 'Page'));
   return row;
@@ -821,7 +890,8 @@ function howTo(): HTMLElement {
 let guessSkip = 0; // how many latest comments the person has passed over with "Pick another"
 // Not inferred: the latest comment, shown as a possible next step, unconfirmed until the person confirms it.
 function possibleNext(): HTMLElement | null {
-  const comments = [...(discussion?.comments ?? [])].reverse();
+  // Only comments that read as an action: not a question, and not already a stated Done, Decided, Open or Blocked.
+  const comments = [...(discussion?.comments ?? [])].reverse().filter((x) => { const plain = x.markdown.replace(/\*\*/g, '').trim(); return !/^(done|decided|open|blocked|concluded|next):/i.test(plain) && !/\?\s*$/.test(firstLine(plain)) && !/\b(merged|deployed|shipped|released|enabled|fixed|closed)\b/i.test(firstLine(plain)); });
   const c = comments[guessSkip % Math.max(1, comments.length)];
   if (!c) return null;
   const card = el('section', 'hero hero-guess');
@@ -943,7 +1013,7 @@ function focusBox(states: States): HTMLElement {
   const head = el('div', 'section-head');
   const me = discussion?.me.displayName ?? 'you';
   if (f.date !== todayStr() && !shouldAsk(f)) { void saveFocus({ ...rolled(f), expanded: f.expanded }); }
-  if (f.date !== todayStr()) { head.append(el('h2', undefined, 'Today'), el('span', 'small', 'not set today')); box.append(head); return box; }
+  if (f.date !== todayStr()) { head.append(el('h2', undefined, 'Today'), el('span', 'small', 'not set today')); const plan = el('button', 'link', 'Plan today'); plan.type = 'button'; plan.addEventListener('click', () => void saveFocus({ ...rolled(f), expanded: true })); head.append(plan); box.append(head); return box; }
   // 2. Continue mode: just Today, compact, one click to edit.
   if (!f.expanded) {
     head.append(el('h2', undefined, 'Today'), el('span', 'small', `${f.lanes.today.length} item${f.lanes.today.length === 1 ? '' : 's'} · ${me}`));
@@ -1104,7 +1174,7 @@ function header(states: States): HTMLElement[] {
 
 function orderedList(states: States): HTMLElement {
   const settledOpens = [...states.decided, ...(states.next ? [states.next] : [])].map((d) => d.settles).filter((o): o is Stated => Boolean(o));
-  const stated = new Map<string, Stated>([...states.open, ...settledOpens, ...states.blocked, ...states.decided, ...states.done, ...(states.next ? [states.next] : [])].map((item) => [item.id, item]));
+  const stated = new Map<string, Stated>([...states.open, ...settledOpens, ...states.blocked, ...states.decided, ...states.done, ...(states.nextAll ?? (states.next ? [states.next] : []))].map((item) => [item.id, item]));
   const settled = new Set(settledOpens.map((o) => o.id));
   const wrap = el('section', 'ordered');
   const head = el('div', 'section-head');
@@ -1220,7 +1290,7 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
   for (const f of flags.slice(-3).reverse()) {
     const v = flagView(f);
     const item = el('div', 'policy-item');
-    const pageLink = (text: string): HTMLAnchorElement => { const a = el('a', 'key', text); a.href = `${siteUrl}/wiki/pages/viewpage.action?pageId=${f.pageId}`; a.target = '_blank'; a.rel = 'noopener'; return a; };
+    const pageLink = (text: string): HTMLAnchorElement => { const a = el('a', 'key page-key', text); a.href = `${siteUrl}/wiki/pages/viewpage.action?pageId=${f.pageId}`; a.target = '_blank'; a.rel = 'noopener'; return a; };
     if (v.state === 'cancelled') {
       item.append(el('p', 'small muted', `“${v.pageTitle}” v${f.version} · cancelled`));
       card.append(item); continue;
@@ -1267,7 +1337,7 @@ function render(): void {
   if (inModal) { panel.replaceChildren(dayModalContent(states)); return; }
   if (focusOnly) {
     const week = concludedTray(concludedWeek);
-    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), waitingLane(waiting), focusBox(states), ...(week ? [week] : []), el('p', 'small muted', 'Ask Rovo: “What is my focus today?”'), channelsMine());
+    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), acrossSection(), waitingLane(waiting), focusBox(states), teamSection(), ...(week ? [week] : []), channelsMine());
     if (dayOpen && demo()) panel.append(dayOverlay(states));
     return;
   }
@@ -1292,8 +1362,9 @@ function render(): void {
     const concluded = states.concluded[states.concluded.length - 1];
     if (concluded) parts.push(concludedCard(concluded, states));
     else if (discussion.status?.category === 'done') parts.push(concludeForm());
-    if (states.next && !concluded) parts.push(hero(states.next, states));
-    else if (!concluded && !states.decided.length && !states.open.length && !states.blocked.length) { const g = possibleNext(); if (g) parts.push(g); }
+    const isDone = discussion.status?.category === 'done';
+    if (states.next && !concluded && !isDone) parts.push(hero(states.next, states));
+    else if (!states.next && !concluded && !isDone) { const g = possibleNext(); if (g) parts.push(g); }
     parts.push(dayRow());
     // The page change waits lower down until the week it is due.
     const flags = discussion.policyFlags ?? [];
