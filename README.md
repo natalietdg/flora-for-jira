@@ -1,4 +1,4 @@
-# Petal for Jira
+# Flora
 
 A Jira thread read as Decided, Next, Waiting on. Every state placed by a person, nothing inferred, and Slack decisions land on the ticket.
 
@@ -9,7 +9,7 @@ Forge app for Jira Cloud. Working draft for Codegeist 2026, Software Teams track
 
 ## What is in the panel
 
-Open an issue and the Petal panel shows the context for the next action. The original thread is one tab away, unchanged.
+Open an issue and the Flora panel shows the context for the next action. The original thread is one tab away, unchanged.
 
 - **Waiting on you.** At the top of My focus: every issue where a Next or an open question is yours to answer, a Blocked comment or a Jira link names an issue of yours as the blocker, or a decision recorded elsewhere waits on you. Oldest first, each row traces to a person's comment or a Jira link, and it clears the moment the thing clears. No suggestions.
 - **Concluded.** On a Done issue, one comment in your name: what was done, the result, the impact. The card replaces the Next hero, and My focus lists the week's conclusions.
@@ -33,7 +33,7 @@ nvm use 22
 npm install && npm --prefix static/panel install
 npm test                                   # 32 tests: states, waiting on you, conclusions, channels, sample thread
 npm run build                              # builds the panel into static/panel/dist
-forge register "Petal for Jira" --accept-terms   # once, rewrites app.id in manifest.yml
+forge register "Flora" --accept-terms   # once, rewrites app.id in manifest.yml
 forge lint && forge deploy && forge install      # Jira, your dev site
 ```
 
@@ -81,10 +81,10 @@ Out: every state mark, check-with-owner and confirmation posts one line to the S
 
 ### Slack app setup, once per site
 
-One Slack app serves both Petal for Jira and Policy review.
+One Slack app serves both Flora and Policy review.
 
 1. Create a Slack app with an incoming webhook (the channel), a slash command `/decided`, and note its signing secret.
-2. In Jira, open Apps → Petal for Jira channels (admin only). Paste the Slack webhook, the Teams workflow webhook if you use one, and the signing secret. Each newly saved webhook gets one test line.
+2. In Jira, open Apps → Flora channels (admin only). Paste the Slack webhook, the Teams workflow webhook if you use one, and the signing secret. Each newly saved webhook gets one test line.
 3. The admin page shows the trigger URL. In the Slack app, put it under Slash Commands as the request URL for `/decided`. Policy review's URL goes under Interactivity. Save the same signing secret on both admin pages.
 
 ### Linking a person
@@ -93,7 +93,7 @@ Each person links their own Slack identity once, under My focus → Channels. Ei
 
 ## Rovo and MCP
 
-Agent "Petal context" with three actions: `get-issue-states`, `record-decision` (a Slack or meeting decision pasted in becomes a Decided comment in your name, exact wording, after Rovo's confirmation), `get-my-focus`. The same three are exposed over Rovo MCP (`rovo:mcp`, Preview). In Slack, the Rovo app routes to the agent through a trigger set with `/rovo manage`.
+Agent "Flora context" with three actions: `get-issue-states`, `record-decision` (a Slack or meeting decision pasted in becomes a Decided comment in your name, exact wording, after Rovo's confirmation), `get-my-focus`. The same three are exposed over Rovo MCP (`rovo:mcp`, Preview). In Slack, the Rovo app routes to the agent through a trigger set with `/rovo manage`.
 
 ## How it works
 
@@ -101,4 +101,4 @@ A state is a bold label at the start of your own comment (`**Decided:** …`), o
 
 An issue a decision affects, last updated before that decision, shows "not yet confirmed" until its owner marks it unaffected or updates it. The app never infers a state, owner or dependency from wording or timing.
 
-One Slack app serves Petal for Jira and Policy review; the signing secret is pasted on both admin pages.
+One Slack app serves Flora and Policy review; the signing secret is pasted on both admin pages.

@@ -17,13 +17,13 @@ const slackIssue = (issueKey) => siteLink(`/browse/${issueKey}`, issueKey);
 const APP_ID = '22d5b377-8f23-4420-83dc-213acd5d1bd2'; // manifest app.id; My focus lives at /jira/apps/{appId}/{envId}
 resolver.define('channelSettings', async ({ context }) => {
   if (context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/jira/apps/${APP_ID}/${context.environmentId}`);
-  return channelSettings((await currentUser()).accountId, 'Petal for Jira');
+  return channelSettings((await currentUser()).accountId, 'Flora');
 });
-resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: 'Petal for Jira' }) : { error: 'Channels are set by a Jira admin under Apps → Petal for Jira.' }));
+resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: 'Flora' }) : { error: 'Channels are set by a Jira admin under Apps → Flora.' }));
 // Linking replays the /decided that Slack was holding, as the person who just linked, and tells the channel.
 resolver.define('pairSlack', async ({ payload }) => {
   const me = await currentUser();
-  const paired = await pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId, appName: 'Petal for Jira' });
+  const paired = await pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId, appName: 'Flora' });
   if (paired.error || !paired.pending) return paired;
   const done = await recordFromSlack({ accountId: me.accountId, name: me.displayName }, paired.pending);
   if (done.error) return { slackUserId: paired.slackUserId, replayed: done.error };
@@ -449,7 +449,7 @@ resolver.define('seedSample', async ({ payload }) => {
   };
   try {
     // The dependent first, so its last update is older than the decision that touches it.
-    const dependent = await issue('Webhook retries', { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Retry webhook deliveries with the same budget as payouts. Created by Petal for Jira as sample affected work.' }] }] });
+    const dependent = await issue('Webhook retries', { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Retry webhook deliveries with the same budget as payouts. Created by Flora as sample affected work.' }] }] });
     const key = await issue(SAMPLE_SUMMARY, SAMPLE_DESCRIPTION);
     // Jira reads a Blocks link as 'inward blocks outward': the dependent is inward, so the sample 'is blocked by' it.
     await post(route`/rest/api/3/issueLink`, { type: { name: 'Blocks' }, inwardIssue: { key: dependent }, outwardIssue: { key } });

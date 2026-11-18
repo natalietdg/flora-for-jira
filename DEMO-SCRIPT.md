@@ -1,4 +1,4 @@
-# Demo script · Petal for Jira · under 5 minutes
+# Demo script · Flora · under 5 minutes
 
 Verify the 2026 limit on the Devpost rules page before cutting.
 

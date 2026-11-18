@@ -126,7 +126,7 @@ describe('waitingOn', () => {
   });
 
   it('lists a decision recorded from Slack in my name until it is linked to its question', () => {
-    const base = { comments: [c('o1', '**Open:** which client?', 'Dana'), c('d1', '**Decided:** the same client', 'Petal for Jira')], overlay: { ...overlay(), owners: { d1: { accountId: me, name: 'Mei', by: 'Mei (Slack)', at: 'x' } }, sources: { d1: { url: 'https://x.slack.com/archives/C1', by: 'Mei', at: 'x' } } } };
+    const base = { comments: [c('o1', '**Open:** which client?', 'Dana'), c('d1', '**Decided:** the same client', 'Flora')], overlay: { ...overlay(), owners: { d1: { accountId: me, name: 'Mei', by: 'Mei (Slack)', at: 'x' } }, sources: { d1: { url: 'https://x.slack.com/archives/C1', by: 'Mei', at: 'x' } } } };
     expect(waitingOn(me, [issue('A-1', base)]).map((r) => [r.kind, r.line, r.by])).toEqual([['slack', 'Decided: the same client', 'Mei']]);
     expect(waitingOn(me, [issue('A-1', { ...base, overlay: { ...base.overlay, settles: { d1: 'o1' } } })])).toEqual([]);
   });

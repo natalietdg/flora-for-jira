@@ -1,4 +1,4 @@
-# Petal for Jira
+# Flora
 
 A Jira thread read as Decided, Next, Waiting on. Every state placed by a person.
 
@@ -8,7 +8,7 @@ Sections follow the standard Devpost shape (Inspiration, What it does, How we bu
 
 ## Summary
 
-Petal for Jira reads an issue's comments as Decided, Next and Waiting on. Nothing is inferred: a state is a label a person wrote, or a reader's tag on another comment. A Decided carries owner, because, settles, ruled out and touches. Slack /decided lands on the ticket. My focus shows what is yours today and what waits on you.
+Flora reads an issue's comments as Decided, Next and Waiting on. Nothing is inferred: a state is a label a person wrote, or a reader's tag on another comment. A Decided carries owner, because, settles, ruled out and touches. Slack /decided lands on the ticket. My focus shows what is yours today and what waits on you.
 
 ## Inspiration
 
@@ -16,7 +16,7 @@ Somewhere in forty comments is the decision, the question nobody answered, the b
 
 The complaints on Atlassian Community, Hacker News and Reddit are not "the thread is too long". They are "which version is where". The decision was made in Slack and never reached the ticket. The ticket was updated and nobody told the dependent work. Atlassian's own mention-search request took twelve years and 993 votes to land (Atlassian issue tracker); finding who said what is not a solved problem.
 
-Carrying a decision from the channel to the ticket, and from the ticket to the work it changes, is glue work nobody owns. Petal makes the ticket hold it, in the words of the person who decided.
+Carrying a decision from the channel to the ticket, and from the ticket to the work it changes, is glue work nobody owns. Flora makes the ticket hold it, in the words of the person who decided.
 
 ## What it does
 
@@ -58,7 +58,7 @@ The panel is useful on a thread with zero labels. It shows the latest comment fr
 
 People do not want structure they have to maintain. Every field the app asked for had to earn its place by being read later. Because, Settles and Ruled out stayed because the next person asks exactly those three questions. Everything that could be inferred for the reader's convenience was cut, because a guessed state teaches people to ignore the panel.
 
-The second lesson is the one Policy review grew from. The same rule, a state placed by a person with a receipt, applies to the page people are bound by as much as to the ticket. Petal is the software-team expression; Policy review is the business-team one.
+The second lesson is the one Policy review grew from. The same rule, a state placed by a person with a receipt, applies to the page people are bound by as much as to the ticket. Flora is the software-team expression; Policy review is the business-team one.
 
 ## What's next
 

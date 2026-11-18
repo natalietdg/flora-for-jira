@@ -97,5 +97,5 @@ export function commentBody(text) {
 
 export const SAMPLE_DESCRIPTION = {
   version: 1, type: 'doc',
-  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A sample issue created by Petal for Jira. Its forty comments are a realistic thread: a few carry states, most do not. Open the Discussion as states panel.' }] }],
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A sample issue created by Flora. Its forty comments are a realistic thread: a few carry states, most do not. Open the Discussion as states panel.' }] }],
 };

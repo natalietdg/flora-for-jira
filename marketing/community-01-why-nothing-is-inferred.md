@@ -6,7 +6,7 @@ Open items before posting: the two placeholders at the end; "open since 2020" fo
 
 ---
 
-Petal for Jira reads an issue's thread as states: Decided, Next, Waiting on, Open, Blocked. None of them is inferred. A state exists because a person wrote the label, or tagged someone else's comment with it. That was the first decision in the build, and this post is about why it holds.
+Flora reads an issue's thread as states: Decided, Next, Waiting on, Open, Blocked. None of them is inferred. A state exists because a person wrote the label, or tagged someone else's comment with it. That was the first decision in the build, and this post is about why it holds.
 
 The complaint behind it, from Reddit and Community threads, is not "the thread is too long". It is "which version is where". A decision was made, in the ticket or in Slack or on a call, and three weeks later nobody can say which one is current or where it lives. The request to pin a comment in Jira has been open since 2020. Copying a Slack decision back to the ticket is glue work, and glue work nobody owns does not get done. The same threads are hard on wide-and-shallow suites that add a field for everything. Teams skip the structure and read the thread anyway.
 
@@ -16,7 +16,7 @@ So the panel shows only what a person stated. Here is a comment before the conve
 
 Ten weeks later that line is one of forty. It does not say what was ruled out, and the ticket was never updated.
 
-The same decision, written the way Petal reads it:
+The same decision, written the way Flora reads it:
 
 > **Decided:** Refunds hold for 7 days before payout. Because: chargebacks land inside the 7-day auth hold. Not taken: a 3-day hold, since chargebacks would post after payout.
 

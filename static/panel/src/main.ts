@@ -127,7 +127,7 @@ async function load(): Promise<void> {
   }
   const context = (await view.getContext()) as { siteUrl?: string; extension?: { type?: string; issue?: { key?: string }; project?: { key?: string } } };
   siteUrl = context.siteUrl ?? '';
-  if (context.extension?.type === 'jira:adminPage') { adminOnly = true; panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
+  if (context.extension?.type === 'jira:adminPage') { adminOnly = true; panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
   issueKey = context.extension?.issue?.key ?? '';
   projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
   const modal = (context as { extension?: { modal?: { focusModal?: boolean; issueKey?: string; projectKey?: string } } }).extension?.modal;
@@ -1220,7 +1220,7 @@ function render(): void {
   const newDay = shouldAsk(focusOf()) || modalMode === 'lanes';
   if (focusOnly) {
     const week = concludedTray(concludedWeek);
-    panel.replaceChildren(el('p', 'crumbs', 'Petal for Jira'), el('h1', 'title', 'My focus'), waitingLane(waiting), focusBox(states), ...(week ? [week] : []), el('p', 'small muted', 'Ask Rovo: “What is my focus today?”'), channelsMine());
+    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), waitingLane(waiting), focusBox(states), ...(week ? [week] : []), el('p', 'small muted', 'Ask Rovo: “What is my focus today?”'), channelsMine());
     if (newDay && demo()) panel.append(dayOverlay(states));
     return;
   }

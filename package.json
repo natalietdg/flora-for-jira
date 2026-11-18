@@ -2,7 +2,7 @@
   "name": "petal-for-jira",
   "version": "0.1.0",
   "private": true,
-  "description": "Petal for Jira: an issue's discussion read as states, the context behind it, and a Rovo agent that answers from both. Codegeist 2026, Software Teams.",
+  "description": "Flora: an issue's discussion read as states, the context behind it, and a Rovo agent that answers from both. Codegeist 2026, Software Teams.",
   "type": "module",
   "scripts": {
     "sync:petal": "scripts/sync-petal-shared.sh",

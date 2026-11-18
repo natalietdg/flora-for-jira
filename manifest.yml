@@ -5,7 +5,7 @@ modules:
       resolver:
         function: resolver
       viewportSize: large
-      title: Petal
+      title: Flora
       icon: resource:panel;icon.svg
   jira:globalPage:
     - key: petal-focus-page
@@ -18,10 +18,10 @@ modules:
       resource: panel
       resolver:
         function: resolver
-      title: Petal for Jira channels
+      title: Flora channels
   rovo:agent:
     - key: petal-context-agent
-      name: Petal context
+      name: Flora context
       description: Answers what was decided, what is still open and what happens next
         on an issue, from its discussion states.
       prompt: |
@@ -102,7 +102,7 @@ modules:
         set it. Only what the user placed by hand; nothing is suggested.
   rovo:mcp:
     - key: petal-mcp
-      name: Petal for Jira
+      name: Flora
       tools:
         - get-issue-states
         - record-decision
