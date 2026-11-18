@@ -19,12 +19,18 @@ Every step names what you should see. `<MAIN>`, `<DEP>` and `<UNMARKED>` are the
    - The top card reads "POSSIBLE NEXT STEP · UNCONFIRMED" and "Add the 10 second timeout to the client config and rerun the sandbox suite."
    - Nothing is marked until you press **Confirm next step**. Press it: the card becomes the Next card.
 
+## Without editing anyone's words
+
+6. On `<UNMARKED>`, open **Original thread**. The comment "We agreed in standup to keep one client…" carries **Looks like a decision · Mark**. Press it: it becomes a Decided card. The comment text in Jira is unchanged.
+7. Search in Jira (Filters → Advanced): `floraDecided > 0` lists `<MAIN>` and `<UNMARKED>` once each panel has been opened. `floraDecision ~ "production"` finds `<MAIN>` (its latest decision, "start production at 10%").
+
 ## My focus
 
-6. In Jira's Apps menu, open **My focus**.
+8. In Jira's Apps menu, open **My focus**.
    - **Your list** puts stuck work first, with one red row at most. `<MAIN>` appears once, with "+N more", and the + button unfolds its other items.
    - Press `?` for "j k move · Enter open", then `j`, `k` and Enter.
    - **Team · stuck next steps**: type your project key in **Projects**, press **Show** and reload. The key is still there.
+   - **Decision register**: unfold it to see every Decided in your projects with Because and Not taken. Filter by project or date, then **Download CSV**.
 
 ## Rovo (needs Rovo on the site)
 

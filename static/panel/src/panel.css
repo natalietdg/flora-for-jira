@@ -347,3 +347,8 @@ body.demo .panel { padding: 12px 0 24px; }
 .more { margin: 8px 0 16px; border-top: 1px solid var(--line); padding-top: 8px; }
 .more > summary { cursor: pointer; font: 600 14px/20px var(--ui); color: var(--muted); padding: 6px 0; }
 .more[open] > summary { margin-bottom: 8px; }
+.register-filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 12px; }
+.register-filters input { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: var(--card); color: inherit; }
+.register-row .small b { color: var(--muted); font-weight: 600; }
+.decision-chip { display: inline-block; margin-top: 4px; }
+.write-label { display: inline-flex; gap: 6px; align-items: center; }

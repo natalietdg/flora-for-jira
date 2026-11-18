@@ -2,14 +2,14 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, blockerCleared, concludedParts, decisionFor, guessable, myList, needsReview, sortTeam, statesOf } from '../../../src/states.js';
+import { STATE_WORDS, blockerCleared, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, sortTeam, statesOf } from '../../../src/states.js';
 import { SAMPLE_CONCLUDED_TEXT, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
 const ALL_STATES: State[] = ['open', 'blocked', 'decided', 'done', 'next', 'concluded'];
 interface Comment { id: string; author: string; authorId: string | null; created: string; markdown: string }
 interface Stated extends Comment { state: State | null; text: string; taggedBy: string | null; settles?: Stated | null }
-interface Overlay { tags: Record<string, { label: State; by: string; at: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string; reason?: string }>; owners: Record<string, { accountId: string; name: string; by: string; at: string }>; touches: Record<string, { keys: string[]; pages?: TouchedPage[]; by: string; at: string }>; sources: Record<string, { url: string; by: string; at: string }> }
+interface Overlay { tags: Record<string, { label: State; by: string; at: string; reason?: string; notTaken?: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string; reason?: string }>; owners: Record<string, { accountId: string; name: string; by: string; at: string }>; touches: Record<string, { keys: string[]; pages?: TouchedPage[]; by: string; at: string }>; sources: Record<string, { url: string; by: string; at: string }> }
 interface FocusItem { ref: string; issueKey: string; kind: string; text: string; who: string; lz: string }
 interface Lanes { today: FocusItem[]; tomorrow: FocusItem[]; later: FocusItem[] }
 type Lane = keyof Lanes;
@@ -272,24 +272,45 @@ async function settle(answerId: string, openId: string | null): Promise<void> {
   applyOverlay((await invoke('settle', { issueKey, decidedId: answerId, openId })) as { overlay?: Overlay; error?: string });
 }
 
+// Mark as on your own comment keeps the state beside the comment (the overlay), leaving the text as written.
+// "Also write the label into my comment" puts it in the text instead, so it survives an uninstall.
+const WRITE_LABEL_KEY = 'flora:write-label';
+const writeLabel = (): boolean => { try { return localStorage.getItem(WRITE_LABEL_KEY) === '1'; } catch { return false; } };
+async function markMine(item: Stated, state: State | '', reason = '', notTaken = ''): Promise<string | null> {
+  if (!discussion) return null;
+  const inText = Boolean(item.state && !item.taggedBy); // the label was typed into the comment
+  const toText = state ? writeLabel() : inText;
+  if (demo()) {
+    const c = discussion.comments.find((x) => x.id === item.id);
+    if (c && (toText || inText)) c.markdown = c.markdown.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, '');
+    if (state && toText && c) { const clause = (name: string, value: string): string => (value.trim() ? ` ${name}: ${value.trim().replace(/\.$/, '')}.` : ''); c.markdown = `**${STATE_WORDS[state]}:** ${withoutReason(c.markdown)}${clause('Because', reason)}${clause('Not taken', notTaken)}`; }
+    if (state && !toText) discussion.overlay.tags[item.id] = { label: state, by: discussion.me.displayName, at: new Date().toISOString(), ...(reason.trim() ? { reason: reason.trim() } : {}), ...(notTaken.trim() ? { notTaken: notTaken.trim() } : {}) };
+    else delete discussion.overlay.tags[item.id];
+    render(); return null;
+  }
+  if (toText) {
+    const result = (await invoke('markOwn', { issueKey, commentId: item.id, label: state ? STATE_WORDS[state] : null, reason, notTaken })) as { error?: string };
+    if (result?.error) return result.error;
+    if (item.taggedBy) await invoke('tag', { issueKey, commentId: item.id, label: null });
+    await reload(); return null;
+  }
+  const result = (await invoke('tag', { issueKey, commentId: item.id, label: state || null, reason, notTaken })) as { overlay?: Overlay; error?: string };
+  if (result.error) return result.error;
+  if (inText) await invoke('markOwn', { issueKey, commentId: item.id, label: null }); // one place per state: the typed label goes
+  applyOverlay(result);
+  if (inText) await reload();
+  return null;
+}
 // The state control: Mark as… on your own comment, Tag as… on anyone else's. Picking Decided opens the why form
 // where the caller places it. On someone else's comment this is the only control.
 function stateControl(item: Stated, placeForm: (form: HTMLElement) => void, onError: (message: string) => void): HTMLSelectElement {
   const mine = item.authorId === discussion?.me.accountId;
   if (mine) {
     return stateSelect(item.state, async (state) => {
-      if (!state) {
-        if (!item.state) return;
-        if (demo()) { const c = discussion?.comments.find((x) => x.id === item.id); if (c) c.markdown = c.markdown.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, ''); render(); return; }
-        const result = (await invoke('markOwn', { issueKey, commentId: item.id, label: null })) as { error?: string };
-        if (result?.error) { onError(result.error); return; }
-        await reload(); return;
-      }
+      if (!state && !item.state) return;
       if (state === 'decided') { placeForm(whyForm(item)); return; }
-      if (demo()) { await markByDrop(item.id, state); return; }
-      const result = (await invoke('markOwn', { issueKey, commentId: item.id, label: STATE_WORDS[state] })) as { error?: string };
-      if (result?.error) { onError(result.error); return; }
-      await reload();
+      const error = await markMine(item, state);
+      if (error) onError(error);
     }, 'Mark as…');
   }
   return stateSelect(item.taggedBy ? item.state : null, async (state) => {
@@ -350,6 +371,8 @@ const quoteBy = (q: Stated): HTMLElement => { const s = el('span'); s.append(el(
 // WHY and NOT TAKEN live in the comment's own text, so they are added while empty and read from the text after.
 async function addClause(item: Stated, reason: string, notTaken: string): Promise<string | null> {
   if (!discussion) return null;
+  // A decision marked beside the comment keeps its why there too; one typed into the text gets it in the text.
+  if (item.taggedBy && item.authorId === discussion.me.accountId) { const tag = discussion.overlay.tags[item.id]; return markMine(item, 'decided', reason || tag?.reason || '', notTaken || tag?.notTaken || ''); }
   if (demo()) {
     const c = discussion.comments.find((x) => x.id === item.id);
     const clause = (name: string, value: string | null): string => (value?.trim() ? ` ${name}: ${value.trim().replace(/\.$/, '')}.` : '');
@@ -729,6 +752,59 @@ function teamSection(): HTMLElement {
   }
   return box;
 }
+// The decision register: every Decided in your projects, filtered by project and date, one CSV away. Read on first open.
+interface DecisionRow { key: string; summary: string; project: string; text: string; who: string; at: string; because: string; notTaken: string; settles: string; source: string }
+let register: { projects: string[]; rows: DecisionRow[]; error?: string } | null = null;
+let registerOpen = false;
+const registerFilter = { project: '', from: '', to: '' };
+const sampleDecisions = (): DecisionRow[] => [
+  { key: 'PAY-412', summary: 'Payout retry rollout', project: 'PAY', text: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it', who: 'Arjun', at: '2026-11-04T10:05:00.000Z', because: 'the partner allows 10 requests a second per key, so 3 is safe for both paths', notTaken: '5 retries, a separate webhook budget', settles: 'do webhook retries share this budget?', source: 'https://paymentsteam.slack.com/archives/C01PAY/p1762250700000100' },
+  { key: 'PAY-420', summary: 'Sandbox partner timeouts', project: 'PAY', text: 'Sandbox goes through the same client', who: 'Mei', at: '2026-11-12T16:30:00.000Z', because: '', notTaken: 'a separate sandbox client', settles: '', source: '' },
+  { key: 'RISK-77', summary: 'Chargeback rules for retried payouts', project: 'RISK', text: 'Hold refunds 7 days', who: 'Lena', at: '2026-11-08T10:00:00.000Z', because: 'chargebacks land inside the hold', notTaken: 'a 3-day hold', settles: '', source: '' },
+];
+async function loadRegister(): Promise<void> {
+  register = demo() ? { projects: ['PAY', 'RISK'], rows: sampleDecisions() } : (await invoke('decisionRegister', {})) as typeof register;
+  render();
+}
+function downloadCsv(rows: DecisionRow[]): void {
+  const blob = new Blob([decisionsCsv(rows)], { type: 'text/csv;charset=utf-8' });
+  const a = el('a'); a.href = URL.createObjectURL(blob); a.download = `flora-decisions-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function registerSection(): HTMLElement {
+  const box = el('details', 'more register'); box.open = registerOpen;
+  box.addEventListener('toggle', () => { registerOpen = box.open; if (box.open && register === null) void loadRegister(); });
+  const rows = register ? (filterDecisions(register.rows, registerFilter) as DecisionRow[]) : [];
+  box.append(el('summary', undefined, register ? `Decision register · ${rows.length}` : 'Decision register'));
+  if (!registerOpen) return box;
+  if (register === null) { box.append(el('p', 'small muted', 'Reading your projects…')); return box; }
+  if (register.error) { box.append(el('p', 'small error', `${register.error} · reload to retry`)); return box; }
+  const filters = el('div', 'register-filters');
+  const project = el('select', 'pick'); project.setAttribute('aria-label', 'Project');
+  project.append(new Option('All projects', ''), ...register.projects.map((k) => new Option(k, k, false, registerFilter.project === k)));
+  project.addEventListener('change', () => { registerFilter.project = project.value; render(); });
+  const date = (name: 'from' | 'to', text: string): HTMLLabelElement => {
+    const wrap = el('label', 'small'); const input = el('input'); input.type = 'date'; input.value = registerFilter[name];
+    input.addEventListener('change', () => { registerFilter[name] = input.value; render(); });
+    wrap.append(`${text} `, input); return wrap;
+  };
+  const csv = el('button', 'button', 'Download CSV'); csv.type = 'button'; csv.disabled = !rows.length;
+  csv.addEventListener('click', () => downloadCsv(rows));
+  filters.append(project, date('from', 'From'), date('to', 'To'), csv);
+  box.append(filters);
+  if (!rows.length) { box.append(el('p', 'small muted', 'No decisions match')); return box; }
+  for (const r of rows) {
+    const item = el('div', 'waiting-row register-row');
+    const top = el('p', 'focus-top'); top.append(lozenge('Decided', 'decided'), issueAnchor(r.key, 'key', r.key));
+    const line = el('span', 'focus-text', r.text); top.append(line);
+    item.append(top, el('p', 'small muted', `${r.summary} · ${r.who} · ${when(r.at)}`));
+    const detail = (name: string, value: string): void => { if (value) { const p = el('p', 'small'); p.append(el('b', undefined, `${name} `), value); item.append(p); } };
+    detail('Because', r.because); detail('Not taken', r.notTaken); detail('Settles', r.settles);
+    if (r.source) { const p = el('p', 'small'); const a = el('a', 'row-link', 'Source ↗'); a.href = r.source; a.target = '_blank'; a.rel = 'noopener'; a.setAttribute('aria-label', 'Source, opens in a new tab'); p.append(a); item.append(p); }
+    box.append(item);
+  }
+  return box;
+}
 // Concluded this week: the person's Done issues that got a Concluded comment in the last seven days.
 function concludedTray(rows: ConcludedRow[]): HTMLElement | null {
   if (!rows.length) return null;
@@ -775,18 +851,8 @@ function whyForm(item: Stated): HTMLElement {
   const save = el('button', 'button primary', 'Mark as Decided'); save.type = 'button';
   const cancel = el('button', 'link', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => form.remove());
   save.addEventListener('click', async () => {
-    if (!discussion) return;
-    if (demo()) {
-      const c = discussion.comments.find((x) => x.id === item.id);
-      if (c) {
-        const clause = (name: string, value: string): string => (value.trim() ? ` ${name}: ${value.trim().replace(/\.$/, '')}.` : '');
-        c.markdown = `**Decided:** ${withoutReason(c.markdown.replace(/^\*\*[^*]+\*\*\s*/, ''))}${clause('Because', reason.value)}${clause('Not taken', notTaken.value)}`;
-      }
-      render(); return;
-    }
-    const result = (await invoke('markOwn', { issueKey, commentId: item.id, label: 'Decided', reason: reason.value, notTaken: notTaken.value })) as { error?: string };
-    if (result?.error) { form.append(el('span', 'error', result.error)); return; }
-    await reload();
+    const error = await markMine(item, 'decided', reason.value, notTaken.value);
+    if (error) form.append(el('span', 'error', error));
   });
   const actionsRow = el('div', 'compose-actions'); actionsRow.append(save, cancel);
   form.append(label('Why did this win?', 'small'), reason, notTaken, actionsRow);
@@ -1003,6 +1069,7 @@ function unlabelled(states: States): HTMLElement[] {
     const head = el('div', 'card-head');
     head.append(avatar(c.author), el('b', undefined, c.author), el('span', 'date', when(c.created)));
     card.append(head, el('p', 'card-text', firstLine(item.text)));
+    const chip = decisionChip(item); if (chip) card.append(chip);
     const keys = keysIn(item.text).filter((k) => related.has(k));
     if (keys.length) card.append(el('p', 'small', `Names ${keys.join(', ')}`));
     card.append(actions(item));
@@ -1232,12 +1299,8 @@ async function markByDrop(commentId: string, state: State): Promise<void> {
   const c = discussion.comments.find((x) => x.id === commentId);
   if (!c) return;
   const mine = c.authorId === discussion.me.accountId;
-  if (demo()) {
-    if (mine) c.markdown = `**${STATE_WORDS[state]}:** ${c.markdown.replace(/^\*\*[^*]+\*\*\s*/, '')}`;
-    else discussion.overlay.tags[commentId] = { label: state, by: discussion.me.displayName, at: new Date().toISOString() };
-    render(); return;
-  }
-  if (mine) { await invoke('markOwn', { issueKey, commentId, label: STATE_WORDS[state] }); await reload(); return; }
+  if (mine) { const states = statesOf(discussion.comments, discussion.overlay) as States; const item = [...states.decided, ...states.open, ...states.blocked, ...states.done, ...(states.nextAll ?? []), ...states.concluded].find((x) => x.id === commentId) ?? { ...c, state: null, text: c.markdown, taggedBy: null }; const error = await markMine(item, state); if (error) flash(error, true); return; }
+  if (demo()) { discussion.overlay.tags[commentId] = { label: state, by: discussion.me.displayName, at: new Date().toISOString() }; render(); return; }
   applyOverlay((await invoke('tag', { issueKey, commentId, label: state })) as { overlay?: Overlay; error?: string });
 }
 function dropBar(): HTMLElement {
@@ -1270,6 +1333,14 @@ function header(states: States): HTMLElement[] {
   return [crumbs, title, bar];
 }
 
+// An unmarked comment worded like a decision gets a quiet chip; nothing is marked until the person presses it.
+function decisionChip(item: Stated): HTMLElement | null {
+  if (item.state || !looksLikeDecision(item.markdown)) return null;
+  const chip = el('button', 'link decision-chip small', 'Looks like a decision · Mark'); chip.type = 'button';
+  chip.setAttribute('aria-label', 'Looks like a decision. Mark it Decided');
+  chip.addEventListener('click', () => void markByDrop(item.id, 'decided'));
+  return chip;
+}
 function orderedList(states: States): HTMLElement {
   const settledOpens = [...states.decided, ...(states.next ? [states.next] : [])].map((d) => d.settles).filter((o): o is Stated => Boolean(o));
   const stated = new Map<string, Stated>([...states.open, ...settledOpens, ...states.blocked, ...states.decided, ...states.done, ...(states.nextAll ?? (states.next ? [states.next] : []))].map((item) => [item.id, item]));
@@ -1288,6 +1359,7 @@ function orderedList(states: States): HTMLElement {
     if (item.state) meta.append(lozenge(STATE_WORDS[item.state], item.state));
     meta.append(el('span', undefined, item.state ? tag.split(' · ').slice(1).join(' · ') : 'Unmarked'));
     body.append(meta, el('p', 'ordered-text', firstLine(item.text)));
+    const chip = decisionChip(item); if (chip) body.append(chip);
     row.append(el('span', 'ordered-date', when(c.created)), body, actions(item));
     dragSource(row, c.id);
     wrap.append(row);
@@ -1462,7 +1534,7 @@ function paint(): void {
   if (inModal) { panel.replaceChildren(dayModalContent(states)); return; }
   if (focusOnly) {
     const week = concludedTray(concludedWeek);
-    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), listSection(), focusBox(states), teamSection(), ...(week ? [week] : []), channelsMine());
+    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), listSection(), focusBox(states), teamSection(), registerSection(), ...(week ? [week] : []), channelsMine());
     if (dayOpen && demo()) panel.append(dayOverlay(states));
     return;
   }
@@ -1513,6 +1585,9 @@ function paint(): void {
 
   const foot = el('div', 'foot');
   foot.append(el('span', 'small', `${states.total} original comment${states.total === 1 ? '' : 's'} · ${states.unmarked} unmarked`));
+  const pref = el('label', 'small write-label'); const box = el('input'); box.type = 'checkbox'; box.checked = writeLabel();
+  box.addEventListener('change', () => { try { localStorage.setItem(WRITE_LABEL_KEY, box.checked ? '1' : '0'); } catch { /* private mode */ } });
+  pref.append(box, document.createTextNode(' Also write the label into my comment')); foot.append(pref);
   const all = el('button', 'link', inOrder ? '← Back to working context' : 'Read the thread →');
   all.type = 'button';
   all.addEventListener('click', () => { inOrder = !inOrder; render(); });

@@ -21,11 +21,15 @@ Open an issue and the Flora panel shows the context for the next action. The ori
 - **Affected work.** Issues linked in Jira or named in stated comments, with status and owner. An issue a decision touches and that was last updated before that decision shows "Needs review", the decision quoted, and two actions: Unaffected (with a reason) or Ask the decision owner, the recorder and the issue owner in one editable comment.
 - **Page changed.** When Policy review merges a page that names this issue, the card shows the page, its new version and who merged it. Still complies records a comment on the issue in your name and a footer comment on the page.
 - **Original thread.** Chronological, nothing hidden. Drag a comment onto a state to mark it (your own) or tag it (anyone else's). Mark as Decided asks why.
+- **Mark as leaves your words alone.** Marking your own comment stores the state beside it, in the issue property, the same way a tag does; the comment is not edited. Tick "Also write the label into my comment" at the foot of the panel to put `**Decided:**` into the text instead, so it survives an uninstall. Labels you type yourself keep working.
+- **Decision register.** On My focus, every Decided in your projects with who, when, Because, Not taken, the question it settles and its source. Filter by project and date, then Download CSV.
 - **Unmarked thread.** When nothing is marked yet, the latest comment from each person, with Mark as and Tag as visible.
 
 No state is set without a person. A state is the bold label the author wrote (`**Decided:** …`), or a tag a reader put on someone else's comment. A decision is linked to its question by a pick. A dependency is a Jira issue link. A decision marks an affected issue "needs review" only when someone picked that issue as touched. Rovo answers from the same records and never invents a state.
 
-One exception is shown as a guess: on a thread with no Next, the panel offers the latest comment that reads like an action (not a question, a status report, a blocker or a decision, judged by its wording) as "Possible next step · unconfirmed". It is a suggestion only; nothing is marked until someone presses Confirm next step.
+Two suggestions are read from wording, and both are labelled and wait for a press:
+- **Possible next step · unconfirmed.** On a thread with no Next, the latest comment that is not a question, a status report ("merged", "deployed"…), a blocker ("blocked", "On KEY-1,", "we need … first") or a decision. Nothing is marked until someone presses Confirm next step.
+- **Looks like a decision · Mark.** On an unmarked comment containing "decided", "agreed", "we'll go with", "let's go with", "Because:" or "Not taken:". Nothing is marked until someone presses the chip.
 
 ## Install
 
@@ -56,7 +60,8 @@ From `manifest.yml`:
 
 ## Where things are stored
 
-- **On the issue.** Tags, settles, owners, touches, reviews and sources are one issue property (`petal-overlay`), so they stay with the issue after uninstall. State labels go into your own comments. Policy review writes `policy-review-flags` on merge; Petal reads it for the Page changed card.
+- **On the issue.** Tags (yours and readers'), settles, owners, touches, reviews and sources are one issue property (`petal-overlay`), so they stay with the issue after uninstall. Jira caps a property at 32 KB; a save past it is refused with "Not saved · KEY picks are full (32 KB)". Labels go into your comment text only when you tick the box or type them.
+- **Searchable.** A second, small property, `flora-states`, holds the counts and the latest Decided and Next, refreshed when the panel reads the issue or a state changes. The manifest indexes it (`jira:entityProperty`), so JQL finds it: `floraDecided > 0`, `floraOpen > 0 AND project = PAY`, `floraDecision ~ "production"`, `floraBlocked > 0 ORDER BY updated`. Policy review writes `policy-review-flags` on merge; Petal reads it for the Page changed card.
 - **On the page.** A touched Confluence page gets a footer comment and a `petal-decisions` property that the Policy review board reads. Nothing on the page is changed.
 - **In Forge storage.** Your focus lanes, the channel webhooks and signing secret (as a Forge secret), Slack pairings and 15-minute pairing codes.
 

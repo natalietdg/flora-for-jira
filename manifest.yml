@@ -13,6 +13,26 @@ modules:
       resolver:
         function: resolver
       title: My focus
+  jira:entityProperty:
+    - key: flora-states-index
+      entityType: issue
+      propertyKey: flora-states
+      values:
+        - path: decided
+          type: number
+          searchAlias: floraDecided
+        - path: open
+          type: number
+          searchAlias: floraOpen
+        - path: blocked
+          type: number
+          searchAlias: floraBlocked
+        - path: latestDecided
+          type: text
+          searchAlias: floraDecision
+        - path: next
+          type: text
+          searchAlias: floraNext
   jira:adminPage:
     - key: petal-channels-admin
       resource: panel

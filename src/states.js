@@ -13,12 +13,14 @@ export function ownState(markdown) {
   return { state: KEY[m[1].toLowerCase()], text: markdown.slice(m[0].length).trim() };
 }
 
-// One comment with its state: the author's own label wins; a reviewer's tag fills in when there is none.
+// One comment with its state: the author's own label wins; a tag (a reader's, or the author's own Mark as) fills in
+// when there is none. A tag's Because and Not taken read as if written after the text, so every reader sees one shape.
+const tagClauses = (tag) => [tag.reason?.trim() && `Because: ${tag.reason.trim().replace(/\.$/, '')}.`, tag.notTaken?.trim() && `Not taken: ${tag.notTaken.trim().replace(/\.$/, '')}.`].filter(Boolean).join(' ');
 export function stateOf(comment, overlay) {
   const own = ownState(comment.markdown);
   if (own.state) return { ...comment, state: own.state, text: own.text, taggedBy: null };
   const tag = overlay?.tags?.[comment.id];
-  if (tag) return { ...comment, state: tag.label, text: own.text, taggedBy: tag.by };
+  if (tag) { const extra = tagClauses(tag); return { ...comment, state: tag.label, text: extra ? `${own.text} ${extra}` : own.text, taggedBy: tag.by }; }
   return { ...comment, state: null, text: own.text, taggedBy: null };
 }
 
@@ -132,6 +134,11 @@ const STATED = /^(done|decided|open|blocked|concluded|next):/i;
 const REPORTED = /\b(merged|deployed|shipped|released|enabled|fixed|closed)\b/i;
 const BLOCKER_LIKE = /\bblocked\b|^on [A-Z][A-Z0-9]{1,9}-\d{1,6},|\bwe need\b.*\bfirst\b/i;
 const DECISION_LIKE = /\b(decided|agreed|because:|not taken:)|\b(we[’']ll|we will|let[’']s) go with\b/i;
+// "Looks like a decision": an unmarked comment whose wording reads as one. Only ever a chip a person presses.
+export function looksLikeDecision(markdown) {
+  const plain = (markdown ?? '').replace(/\*\*/g, '').trim();
+  return !STATED.test(plain) && DECISION_LIKE.test(plain);
+}
 export function guessable(markdown) {
   const plain = (markdown ?? '').replace(/\*\*/g, '').trim();
   const line = oneLine(plain);
@@ -162,4 +169,22 @@ export function needsReview(decision, dependent, review) {
   if (!decision || !dependent?.updated) return false;
   if (review?.sourceId === decision.id) return false;
   return Date.parse(dependent.updated) < Date.parse(decision.created);
+}
+
+// The decision register: rows filtered by project and an inclusive date range (YYYY-MM-DD), then as CSV for a spreadsheet.
+export function filterDecisions(rows, { project = '', from = '', to = '' } = {}) {
+  return rows.filter((r) => (!project || r.project === project)
+    && (!from || (r.at ?? '').slice(0, 10) >= from)
+    && (!to || (r.at ?? '').slice(0, 10) <= to));
+}
+const CSV_COLUMNS = [['Issue', 'key'], ['Project', 'project'], ['Decision', 'text'], ['Who', 'who'], ['When', 'at'], ['Because', 'because'], ['Not taken', 'notTaken'], ['Settles', 'settles'], ['Source', 'source']];
+const csvCell = (value) => { const v = String(value ?? ''); return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+export function decisionsCsv(rows) {
+  return [CSV_COLUMNS.map(([name]) => name).join(','), ...rows.map((r) => CSV_COLUMNS.map(([, field]) => csvCell(r[field])).join(','))].join('\r\n');
+}
+// The searchable summary written to the flora-states issue property: counts and the latest Decided and Next, short.
+export function stateIndex(states) {
+  const latest = states.decided[states.decided.length - 1];
+  const cut = (text) => oneLine(text).slice(0, 250);
+  return { decided: states.decided.length, open: states.open.length, blocked: states.blocked.length, next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(latest.text) : '' };
 }

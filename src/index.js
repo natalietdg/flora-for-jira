@@ -5,7 +5,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { blockerCleared, myList, sortTeam, statesOf, waitingOn } from './states.js';
+import { blockerCleared, myList, sortTeam, stateIndex, statesOf, waitingOn } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
@@ -171,10 +171,22 @@ resolver.define('policyChanges', async ({ payload }) => {
 });
 
 // Everything the panel needs in one call: comments as markdown, the overlay, and who is looking.
+// The searchable summary JQL reads (floraDecided > 0, via the jira:entityProperty module), refreshed when the panel reads the
+// issue or a tag changes; written only when it differs, and best effort: a reader without edit rights still sees the panel.
+const INDEX_PROPERTY = 'flora-states';
+async function refreshIndex(issueKey, comments, overlay) {
+  try {
+    const next = stateIndex(statesOf(comments, overlay));
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${INDEX_PROPERTY}`);
+    const current = res.ok ? (await res.json()).value : null;
+    if (JSON.stringify(current) === JSON.stringify(next)) return;
+    await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${INDEX_PROPERTY}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
+  } catch { /* the index catches up on the next read */ }
+}
 resolver.define('discussion', async ({ payload }) => {
   const { issueKey } = payload;
   const [comments, overlay, me, issue] = await Promise.all([readComments(issueKey), readOverlay(issueKey), currentUser(), readSummary(issueKey)]);
-  const [focus, policyFlags] = await Promise.all([readFocus(me.accountId), readPolicyFlags(issueKey)]);
+  const [focus, policyFlags] = await Promise.all([readFocus(me.accountId), readPolicyFlags(issueKey), refreshIndex(issueKey, comments, overlay)]);
   return { comments, overlay, me, summary: issue.summary, project: issue.project, status: issue.status, focus, policyFlags: currentPolicyFlags(policyFlags) };
 });
 
@@ -279,18 +291,22 @@ async function doneAmong(keys) {
 // named issues are all Done drops out; a link row is dated from when the link was set.
 // The projects a person picks with Show are kept per person; with none picked, their recent issues' projects stand in.
 const teamKey = (accountId) => `teamProjects:${accountId}`;
+const valid = (keys) => (keys ?? []).filter((k) => /^[A-Z][A-Z0-9]{1,9}$/.test(k)).slice(0, 4);
+// The projects a view covers: the ones passed, else the person's saved picks, else their recent issues' projects.
+async function projectsFor(me, passed) {
+  let projects = valid(passed);
+  if (!projects.length) projects = valid(await storage.get(teamKey(me.accountId)));
+  if (projects.length) return projects;
+  const mine = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${'(assignee = currentUser() OR reporter = currentUser()) AND updated >= -60d ORDER BY updated DESC'}&maxResults=50&fields=project`);
+  const { issues = [] } = mine.ok ? await mine.json() : {};
+  return [...new Set(issues.map((i) => i.fields?.project?.key).filter(Boolean))].slice(0, 4);
+}
 const STUCK_JQL = 'statusCategory != Done AND (issueLinkType = "is blocked by" OR comment ~ "\\"Blocked:\\"") ORDER BY updated ASC';
 resolver.define('teamBlocked', async ({ payload }) => {
   const me = await currentUser();
-  const valid = (keys) => (keys ?? []).filter((k) => /^[A-Z][A-Z0-9]{1,9}$/.test(k)).slice(0, 4);
-  let projects = valid(payload?.projects);
-  if (payload?.save) { if (projects.length) await storage.set(teamKey(me.accountId), projects); else await storage.delete(teamKey(me.accountId)); }
-  else projects = valid(await storage.get(teamKey(me.accountId)));
-  if (!projects.length) {
-    const mine = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${'(assignee = currentUser() OR reporter = currentUser()) AND updated >= -60d ORDER BY updated DESC'}&maxResults=50&fields=project`);
-    const { issues = [] } = mine.ok ? await mine.json() : {};
-    projects = [...new Set(issues.map((i) => i.fields?.project?.key).filter(Boolean))].slice(0, 4);
-  }
+  const picked = valid(payload?.projects);
+  if (payload?.save) { if (picked.length) await storage.set(teamKey(me.accountId), picked); else await storage.delete(teamKey(me.accountId)); }
+  const projects = await projectsFor(me, payload?.save ? picked : null);
   if (!projects.length) return { projects, rows: [] };
   const jql = `project in (${projects.join(',')}) AND ${STUCK_JQL}`;
   const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=50&fields=summary,assignee,issuelinks,project&properties=${PROPERTY}&expand=changelog`);
@@ -361,15 +377,42 @@ resolver.define('markOwn', async ({ payload }) => {
 });
 
 // Tag as…: a reviewer's overlay on someone else's comment, kept by the app with who tagged it and when.
+// Also Mark as on your own comment, by default: the state lives here and the comment text stays as written.
 resolver.define('tag', async ({ payload }) => {
-  const { issueKey, commentId, label } = payload;
+  const { issueKey, commentId, label, reason, notTaken } = payload;
   const me = await currentUser();
   const overlay = await readOverlay(issueKey);
-  if (label) overlay.tags[commentId] = { label, by: me.displayName, at: new Date().toISOString() };
+  if (label) overlay.tags[commentId] = { label, by: me.displayName, at: new Date().toISOString(), ...(reason?.trim() ? { reason: reason.trim() } : {}), ...(notTaken?.trim() ? { notTaken: notTaken.trim() } : {}) };
   else delete overlay.tags[commentId];
   await writeOverlay(issueKey, overlay);
+  await refreshIndex(issueKey, await readComments(issueKey), overlay);
   return { overlay };
 });
+
+// The decision register: every Decided on open or closed issues in the person's projects, newest issues first.
+// Read from the index property and the typed label, so decisions marked before the index existed are found too.
+resolver.define('decisionRegister', async ({ payload }) => {
+  const me = await currentUser();
+  const projects = await projectsFor(me, payload?.projects);
+  if (!projects.length) return { projects, rows: [] };
+  const jql = `project in (${projects.join(',')}) AND (floraDecided > 0 OR comment ~ "\\"Decided:\\"") ORDER BY updated DESC`;
+  const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=50&fields=summary,project&properties=${PROPERTY}`);
+  if (!res.ok) return { projects, rows: [], error: `Jira ${res.status} searching ${projects.join(', ')}` };
+  const { issues = [] } = await res.json();
+  const perIssue = await Promise.all(issues.map(async (issue) => {
+    try {
+      const overlay = { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, ...(issue.properties?.[PROPERTY] ?? {}) };
+      return statesOf(await readComments(issue.key), overlay).decided.map((d) => ({
+        key: issue.key, summary: issue.fields?.summary ?? '', project: issue.fields?.project?.key ?? '', text: decisionText(d.text), who: d.author, at: d.created,
+        because: clauseOf(d.text, 'because'), notTaken: clauseOf(d.text, 'not taken'), settles: d.settles ? firstLine(d.settles.text) : '', source: overlay.sources?.[d.id]?.url ?? '',
+      }));
+    } catch { return []; }
+  }));
+  return { projects, rows: perIssue.flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at)) };
+});
+// "Because: …" and "Not taken: …" read from a decision's text, as the panel reads them; the decision is what is left.
+const clauseOf = (text, name) => new RegExp(`\\b${name}:\\s*(.+?)\\s*(?=\\b(?:because|not taken):|$)`, 'is').exec(text ?? '')?.[1]?.trim().replace(/\.$/, '') ?? '';
+const decisionText = (text) => firstLine((text ?? '').replace(/\b(because|not taken):\s*.+?(?=\b(?:because|not taken):|$)/gis, '').trim()).replace(/\.$/, '');
 
 // Explicit pick: this Decided settles that Open question.
 resolver.define('settle', async ({ payload }) => {
