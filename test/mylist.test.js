@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { guessable, myList, sortTeam } from '../src/states.js';
+import { blockerCleared, guessable, myList, sortTeam } from '../src/states.js';
 
 const across = (issueKey, kind, since, waitingOn = null) => ({ issueKey, summary: issueKey, kind, text: `${kind} on ${issueKey}`, who: 'Mei', since, waitingOn });
 const wait = (key, kind, since) => ({ key, summary: key, kind, line: `${kind} on ${key}`, by: kind === 'link' ? null : 'Arjun', since });
@@ -18,6 +18,7 @@ describe('myList', () => {
     const rows = myList([across('A-1', 'Open question', '2026-11-01T00:00:00Z'), across('A-1', 'Waiting', '2026-11-09T00:00:00Z', 'Z-9')], [wait('A-1', 'owner', '2026-11-02T00:00:00Z')]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ key: 'A-1', label: 'Waiting on Z-9', more: 2 });
+    expect(rows[0].others.map((o) => o.label)).toEqual(['Yours to do', 'Open question']);
   });
   it('makes only the first row red, and only when it is stuck', () => {
     expect(myList([across('A-1', 'Blocked', '2026-11-01T00:00:00Z'), across('B-1', 'Blocked', '2026-11-02T00:00:00Z')]).map((r) => r.red)).toEqual([true, false]);
@@ -55,5 +56,21 @@ describe('guessable', () => {
     expect(guessable('We decided to start at 10%.')).toBe(false);
     expect(guessable("Let's go with the shared budget.")).toBe(false);
     expect(guessable('We’ll go with option B.')).toBe(false);
+  });
+});
+
+describe('blockerCleared', () => {
+  const done = (k) => ['PAY-398', 'PAY-1'].includes(k);
+  it('clears a Blocked when every issue it names is Done', () => {
+    expect(blockerCleared('on PAY-398, we need the keys first.', done)).toBe(true);
+    expect(blockerCleared('PAY-398 and PAY-1 first', done)).toBe(true);
+  });
+  it('keeps it when any named issue is open, or none is named', () => {
+    expect(blockerCleared('PAY-398 and PAY-431 first', done)).toBe(false);
+    expect(blockerCleared('waiting on legal', done)).toBe(false);
+  });
+  it('ignores the issue the comment sits on', () => {
+    expect(blockerCleared('PAY-412 waits on PAY-398', done, 'PAY-412')).toBe(true);
+    expect(blockerCleared('PAY-398 only', done, 'PAY-398')).toBe(false);
   });
 });

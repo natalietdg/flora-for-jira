@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, concludedParts, decisionFor, guessable, myList, needsReview, sortTeam, statesOf } from '../../../src/states.js';
+import { STATE_WORDS, blockerCleared, concludedParts, decisionFor, guessable, myList, needsReview, sortTeam, statesOf } from '../../../src/states.js';
 import { SAMPLE_CONCLUDED_TEXT, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -85,8 +85,12 @@ const sampleTeam = (): { projects: string[]; rows: TeamRow[] } => ({ projects: [
   { project: 'PAY', key: 'PAY-433', summary: 'Payout retry dashboard', assignee: 'Arjun', next: null, why: 'On PAY-412, the retry flag must be on in production first.', since: '2026-11-05T08:00:00.000Z' },
   { project: 'PAY', key: 'PAY-418', summary: 'Payout report for finance', assignee: 'Arjun', next: null, why: 'blocked by PAY-412', since: '2026-11-10T14:00:00.000Z' },
   { project: 'RISK', key: 'RISK-77', summary: 'Chargeback rules for retried payouts', assignee: 'Lena', next: 'Ship the rule after legal signs off.', why: 'Waiting on the legal review of the hold period.', since: '2026-11-08T10:00:00.000Z' },
-  { project: 'LEDG', key: 'LEDG-203', summary: 'One ledger entry per retry', assignee: 'Omar', next: 'Write the backfill for old retries.', why: 'blocked by PAY-398', since: '2026-11-04T09:00:00.000Z' },
+  { project: 'LEDG', key: 'LEDG-203', summary: 'One ledger entry per retry', assignee: 'Omar', next: 'Write the backfill for old retries.', why: 'blocked by RISK-77', since: '2026-11-09T09:00:00.000Z' },
 ] });
+// The demo has no Forge storage, so the filter is kept for the tab: the box and the rows always agree.
+const DEMO_TEAM_KEY = 'flora:demo:team';
+const demoTeam = (keys: string[]): { projects: string[]; rows: TeamRow[] } => { const all = sampleTeam(); return keys.length ? { projects: keys, rows: all.rows.filter((r) => keys.includes(r.project)) } : all; };
+const savedDemoTeam = (): string[] => { try { return JSON.parse(sessionStorage.getItem(DEMO_TEAM_KEY) ?? '[]') as string[]; } catch { return []; } };
 
 // Outside Jira (a preview, the seeded demo, a judge's first look) the panel shows a sample thread instead of failing.
 const DEMO: Discussion = {
@@ -135,7 +139,7 @@ async function load(): Promise<void> {
     // ?demo=unlabelled: the same thread before anyone marked anything, the way most real threads arrive.
     // ?demo=done: the issue is Done with no conclusion yet, so the Concluded form shows. ?demo=concluded: the card.
     const which = params.get('demo');
-    across = sampleAcross(); team = sampleTeam();
+    across = sampleAcross(); team = demoTeam(savedDemoTeam());
     if (which === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     const done: Status = { name: 'Done', category: 'done' };
     const concludedComment: Comment = { id: 'c9', author: 'Sam', authorId: 'sam', created: sampleConcluded().at, markdown: SAMPLE_CONCLUDED_TEXT };
@@ -200,7 +204,7 @@ function stateSelect(current: State | null, onPick: (state: State | '') => void,
 // In the demo there is no Forge behind the panel, so overlay changes apply locally and comments are described, not posted.
 let isDemo = false;
 // Where the person was: scroll and the unfolded questions, per issue, kept for this tab.
-const viewKey = (): string => `flora:view:${issueKey}`;
+const viewKey = (): string => (focusOnly ? 'flora:view:focus' : `flora:view:${issueKey}`); // My focus keeps its own place
 function saveView(): void { try { sessionStorage.setItem(viewKey(), JSON.stringify({ y: window.scrollY, q: heroQOpen })); } catch { /* storage blocked */ } }
 function restoreView(): void { try { const v = JSON.parse(sessionStorage.getItem(viewKey()) ?? 'null') as { y: number; q: boolean } | null; if (v) { heroQOpen = v.q; render(); window.scrollTo(0, v.y); setTimeout(() => window.scrollTo(0, v.y), 400); } } catch { /* nothing saved */ } }
 let scrollTimer = 0;
@@ -574,8 +578,15 @@ const waitingFor = (since: string | null): string => {
 async function openIssue(key: string): Promise<void> { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(`/browse/${key}`); }
 function issueAnchor(key: string, className: string, text?: string): HTMLAnchorElement {
   const a = el('a', className, text); a.href = `${siteUrl}/browse/${key}`; a.target = '_blank'; a.rel = 'noopener';
-  a.addEventListener('click', (e) => { e.preventDefault(); if (!demo()) void openIssue(key); });
+  a.addEventListener('click', (e) => { e.preventDefault(); if (demo()) demoOpen(key); else void openIssue(key); });
   return a;
+}
+// The demo has one issue to open; any other key says where it would open, so no click is dead.
+function demoOpen(key: string): void {
+  if (key === 'PAY-412') { const params = new URLSearchParams(location.search); params.set('demo', '1'); location.search = params.toString(); return; }
+  document.querySelector('.demo-note')?.remove();
+  const note = el('p', 'demo-note', `Demo · ${key} opens in Jira`); note.setAttribute('role', 'status');
+  document.body.append(note); setTimeout(() => note.remove(), 2500);
 }
 function issueLink(key: string): HTMLAnchorElement { return issueAnchor(key, 'key', key); }
 function waitingLane(rows: WaitingRow[] | null, inDayModal = false): HTMLElement {
@@ -599,9 +610,12 @@ function waitingLane(rows: WaitingRow[] | null, inDayModal = false): HTMLElement
   return box;
 }
 // Your list: what you wrote or own and what waits on you, one ranking, each issue once. Errors say so; empty says so.
-interface ListRow { key: string; summary: string; label: string; text: string; who: string; since: string | null; group: number; more: number; red: boolean }
+interface ListItem { label: string; text: string; who: string; since: string | null; group: number }
+interface ListRow extends ListItem { key: string; summary: string; more: number; others: ListItem[]; red: boolean }
 let listCursor = -1; // the row j and k have moved to; -1 is none
 let listHint = false;
+const listOpen = new Set<string>(); // rows whose folded items are unfolded
+const GROUP_LZ = ['blocked', 'next', 'open', 'neutral']; // one colour per kind: stuck, yours, question, decision to link
 function listSection(): HTMLElement {
   const box = el('section', 'waiting across');
   const loading = across === null || waiting === null;
@@ -616,10 +630,16 @@ function listSection(): HTMLElement {
   rows.forEach((r, k) => {
     const a = issueAnchor(r.key, `waiting-row${r.red ? ' first' : ''}${k === listCursor ? ' cursor' : ''}`);
     const top = el('p', 'focus-top');
-    top.append(lozenge(r.label, r.red ? 'blocked' : 'neutral'), el('b', 'key', r.key));
+    top.append(lozenge(r.label, GROUP_LZ[r.group] ?? 'neutral'), el('b', 'key', r.key));
     const line = el('span', 'focus-text'); line.append(withKeys(r.text)); top.append(line);
-    if (r.more) top.append(el('span', 'small muted', `+${r.more} more`));
-    a.append(top, el('p', 'small muted', `${r.summary} · ${r.who}${r.since ? ` · ${when(r.since)}` : ''}`));
+    const open = listOpen.has(r.key);
+    if (r.more) {
+      const more = el('button', 'link small', open ? 'Hide' : `+${r.more} more`); more.type = 'button';
+      more.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (open) listOpen.delete(r.key); else listOpen.add(r.key); render(); });
+      top.append(more);
+    }
+    a.append(top, el('p', 'small muted', `${r.summary} · ${r.who} · ${waitingFor(r.since)}`));
+    if (open) for (const o of r.others) { const p = el('p', 'focus-top folded'); const t = el('span', 'focus-text'); t.append(withKeys(o.text)); p.append(lozenge(o.label, GROUP_LZ[o.group] ?? 'neutral'), t, el('span', 'small muted', `${o.who} · ${waitingFor(o.since)}`)); a.append(p); }
     box.append(a);
   });
   return box;
@@ -638,7 +658,7 @@ document.addEventListener('keydown', (e) => {
     panel.querySelectorAll<HTMLAnchorElement>('.across .waiting-row')[listCursor]?.focus();
   } else if (e.key === 'Enter' && listCursor >= 0 && document.activeElement !== rows[listCursor]) rows[listCursor]?.click();
 });
-// The team view: stuck next steps in up to four projects, grouped by project, oldest stuck first. Your projects are remembered.
+// The team view: stuck next steps in up to four projects, oldest stuck first across all of them. Your projects are remembered.
 function teamSection(): HTMLElement {
   const box = el('section', 'waiting team');
   const head = el('div', 'section-head');
@@ -646,12 +666,12 @@ function teamSection(): HTMLElement {
   box.append(head);
   const form = el('div', 'compose-actions team-form');
   const label = el('label', 'team-projects'); label.append(el('span', 'label', 'Projects'));
-  const input = el('input'); input.placeholder = 'PAY RISK'; input.value = team?.projects.join(' ') ?? '';
+  const input = el('input'); input.placeholder = 'PAY RISK'; input.autocomplete = 'off'; input.value = team?.projects.join(' ') ?? '';
   label.append(input);
   const go = el('button', 'button', 'Show'); go.type = 'button';
   const show = (): void => {
     const keys = input.value.toUpperCase().split(/[\s,]+/).filter(Boolean).slice(0, 4);
-    if (demo()) { const all = sampleTeam(); team = keys.length ? { projects: keys, rows: all.rows.filter((r) => keys.includes(r.project)) } : all; render(); return; }
+    if (demo()) { team = demoTeam(keys); try { sessionStorage.setItem(DEMO_TEAM_KEY, JSON.stringify(keys)); } catch { /* storage blocked */ } render(); return; }
     team = null; render(); void loadTeam(keys);
   };
   go.addEventListener('click', show);
@@ -660,18 +680,13 @@ function teamSection(): HTMLElement {
   if (team === null) return box;
   if (team.error) { box.append(el('p', 'small error', team.error)); return box; }
   if (!team.rows.length) { box.append(el('p', 'small muted', 'Nothing stuck in these projects')); return box; }
-  for (const project of team.projects) {
-    const rows = sortTeam(team.rows.filter((r) => r.project === project)) as TeamRow[];
-    if (!rows.length) continue;
-    box.append(el('p', 'label', `${project} · ${rows.length}`));
-    for (const r of rows) {
-      const a = issueAnchor(r.key, 'waiting-row');
-      const top = el('p', 'focus-top'); top.append(el('b', 'key', r.key));
-      const line = el('span', 'focus-text'); line.append(withKeys(r.next ?? r.summary)); top.append(line);
-      const why = el('p', 'small muted'); why.append(withKeys(`${r.assignee} · ${r.why}${r.since ? ` · ${when(r.since)}` : ''}`));
-      a.append(top, why);
-      box.append(a);
-    }
+  for (const r of sortTeam(team.rows) as TeamRow[]) {
+    const a = issueAnchor(r.key, 'waiting-row');
+    const top = el('p', 'focus-top'); top.append(el('b', 'key', r.key));
+    const line = el('span', 'focus-text'); line.append(withKeys(r.next ?? r.summary)); top.append(line);
+    const why = el('p', 'small muted'); why.append(withKeys(`${r.assignee} · ${r.why}${r.since ? ` · ${when(r.since)}` : ''}`));
+    a.append(top, why);
+    box.append(a);
   }
   return box;
 }
@@ -934,8 +949,9 @@ function possibleNext(): HTMLElement | null {
   const meta = el('p', 'hero-meta'); meta.append(avatar(c.author), document.createTextNode(`${c.author} · ${when(c.created)}`)); left.append(meta);
   const row = el('div', 'compose-actions');
   const yes = el('button', 'button', 'Confirm next step'); yes.type = 'button'; yes.addEventListener('click', () => void markByDrop(c.id, 'next'));
-  const other = el('button', 'link', 'Pick another'); other.type = 'button'; other.addEventListener('click', () => { guessSkip += 1; render(); });
-  row.append(yes, other); left.append(row);
+  row.append(yes);
+  if (comments.length > 1) { const other = el('button', 'link', 'Pick another'); other.type = 'button'; other.addEventListener('click', () => { guessSkip += 1; render(); }); row.append(other); }
+  left.append(row);
   card.append(left);
   return card;
 }
@@ -1189,12 +1205,14 @@ function dropBar(): HTMLElement {
   return bar;
 }
 
+// A Blocked whose named issues are all Done is shown apart and not counted as unresolved.
+const blockerDone = (item: Stated): boolean => blockerCleared(item.text, (k: string) => related.get(k)?.category === 'done', issueKey);
 function header(states: States): HTMLElement[] {
-  const unresolved = states.open.length + states.blocked.length;
+  const unresolved = states.open.length + states.blocked.filter((b) => !blockerDone(b)).length;
   const crumbs = el('p', 'crumbs', `${discussion?.project || projectKey} / Issue discussion`);
   const title = el('h1', 'title');
   title.append(el('span', undefined, discussion?.summary ?? issueKey));
-  if (unresolved) { const b = el('button', 'badge badge-quiet', `${unresolved} unresolved`); b.type = 'button'; b.addEventListener('click', () => { heroQOpen = true; saveView(); render(); }); title.append(b); }
+  if (unresolved) { const b = el('button', 'badge badge-quiet', `${unresolved} unresolved`); b.type = 'button'; b.addEventListener('click', () => { inOrder = false; render(); document.getElementById('unresolved')?.scrollIntoView({ block: 'start' }); }); title.append(b); }
   const context = el('button', `tab${inOrder ? '' : ' on'}`, 'Working context');
   const thread = el('button', `tab tab-right${inOrder ? ' on' : ''}`);
   thread.append(document.createTextNode('Original thread '), el('span', 'count', String(states.total)));
@@ -1407,9 +1425,12 @@ function render(): void {
     const grid = el('div', 'grid');
     const main = el('div', 'main');
     if (states.decided.length) main.append(section('Carry this forward'), ...states.decided.map((item) => decidedCard(item, states)));
-    const unresolved = [...states.open, ...states.blocked];
-    if (unresolved.length) { const head = section('Still unresolved', unresolved.length); head.id = 'unresolved'; main.append(head, ...states.open.map((item) => openCard(item, states)), ...states.blocked.map((item) => blockedCard(item, states))); }
-    if (!states.decided.length && !unresolved.length) main.append(...unlabelled(states));
+    const stillBlocked = states.blocked.filter((b) => !blockerDone(b));
+    const cleared = states.blocked.filter(blockerDone);
+    const unresolved = [...states.open, ...stillBlocked];
+    if (unresolved.length) { const head = section('Still unresolved', unresolved.length); head.id = 'unresolved'; main.append(head, ...states.open.map((item) => openCard(item, states)), ...stillBlocked.map((item) => blockedCard(item, states))); }
+    if (cleared.length) main.append(section('Blocker done', cleared.length), ...cleared.map((item) => blockedCard(item, states)));
+    if (!states.decided.length && !unresolved.length && !cleared.length) main.append(...unlabelled(states));
     const side = el('div', 'sidebar');
     if (related.size || pages.length) side.append(relatedCard(states));
     if (states.done.length || states.next) side.append(deliveryCard(states));

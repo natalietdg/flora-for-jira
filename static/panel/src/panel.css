@@ -323,3 +323,6 @@ body.demo .panel { padding: 12px 0 24px; }
 .team input:focus { outline: 2px solid var(--brand); outline-offset: -1px; border-color: transparent; }
 .waiting-row.cursor { outline: 2px solid var(--brand); outline-offset: 2px; }
 .kbd-hint { margin: 0 0 8px; }
+.waiting-row .focus-top .link { padding: 0; }
+.waiting-row .folded { padding-left: 10px; border-left: 2px solid var(--line); }
+.demo-note { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 3px; background: var(--fg); color: var(--bg); font-size: 13px; max-width: calc(100vw - 32px); }

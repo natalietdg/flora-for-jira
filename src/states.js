@@ -95,7 +95,7 @@ export function waitingOn(me, issues) {
 
 // Your list: the across items (Blocked, Waiting, Next, Open question) and the waiting rows (blocker, link, owner, slack)
 // as one ranking. Fixed rule: stuck, then yours to do, then open questions, then decisions to link; oldest first in each.
-// Each issue shows once, as its highest-ranked item, with a count of the others. Only the first row is red, and only when stuck.
+// Each issue shows once, as its highest-ranked item, with the others folded under it. Only the first row is red, and only when stuck.
 const ACROSS_GROUP = { Blocked: 0, Waiting: 0, Next: 1, 'Open question': 2 };
 const WAITING_GROUP = { blocker: 0, link: 0, owner: 1, slack: 3 };
 const WAITING_LABEL = { blocker: 'Your issue blocks this', link: 'Your issue blocks this', owner: 'Yours to do', slack: 'Link to question' };
@@ -109,12 +109,19 @@ export function myList(across = [], waiting = []) {
   const byKey = new Map();
   for (const item of items) {
     const kept = byKey.get(item.key);
-    if (kept) kept.more += 1; else byKey.set(item.key, { ...item, more: 0 });
+    if (kept) { kept.others.push(item); kept.more += 1; } else byKey.set(item.key, { ...item, more: 0, others: [] });
   }
   return [...byKey.values()].map((item, i) => ({ ...item, red: i === 0 && item.group === 0 }));
 }
 
-// Team rows, oldest stuck first within each project; a row with no date goes last.
+// A Blocked that names issues, all of them Done, no longer blocks anything. isDone answers per key.
+/** @param {string} text @param {(key: string) => boolean} isDone @param {string | null} [self] */
+export function blockerCleared(text, isDone, self = null) {
+  const keys = [...new Set(text?.match(ISSUE_KEY) ?? [])].filter((k) => k !== self);
+  return keys.length > 0 && keys.every((k) => isDone(k));
+}
+
+// Team rows, oldest stuck first across every project; a row with no date goes last.
 export function sortTeam(rows) {
   const age = (r) => (r.since ? Date.parse(r.since) : Infinity);
   return [...rows].sort((a, b) => age(a) - age(b));

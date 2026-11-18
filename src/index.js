@@ -5,7 +5,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph } from './adf.js';
-import { sortTeam, statesOf, waitingOn } from './states.js';
+import { blockerCleared, myList, sortTeam, statesOf, waitingOn } from './states.js';
 import { commentBody, sampleComments, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
@@ -197,8 +197,7 @@ const linkLogOf = (issue) => (issue.changelog?.histories ?? []).flatMap((h) => (
   .filter((item) => item.field === 'Link' && item.toString)
   .map((item) => ({ key: /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/.exec(item.toString)?.[0], by: h.author?.displayName ?? null, at: h.created }))
   .filter((l) => l.key));
-resolver.define('waitingOn', async () => {
-  const me = await currentUser();
+async function waitingRows(me) {
   const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${WAITING_JQL}&maxResults=50&fields=summary,status,assignee,issuelinks&properties=${PROPERTY}&expand=changelog`);
   if (!res.ok) return { rows: [], error: `Jira ${res.status} searching your issues` };
   const { issues = [] } = await res.json();
@@ -209,7 +208,8 @@ resolver.define('waitingOn', async () => {
     } catch { return null; }
   }));
   return { rows: waitingOn(me.accountId, loaded.filter(Boolean)) };
-});
+}
+resolver.define('waitingOn', async () => waitingRows(await currentUser()));
 
 // Concluded this week: the person's Done issues with a Concluded comment from the last seven days, one line each.
 const CONCLUDED_JQL = '(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND statusCategory = Done AND updated >= -7d ORDER BY updated DESC';
@@ -254,7 +254,8 @@ async function acrossMyIssues() {
   return { rows: perIssue.flat().sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since)) };
 }
 // Team view: open issues in up to four projects whose next step is stuck: a Blocked comment, or an unfinished
-// "is blocked by" link. One row per issue, grouped by project, oldest stuck first; only what people wrote and linked.
+// "is blocked by" link. One row per issue, oldest stuck first; only what people wrote and linked. A Blocked comment whose
+// named issues are all Done drops out; a link row is dated from when the link was set.
 // The projects a person picks with Show are kept per person; with none picked, their recent issues' projects stand in.
 const teamKey = (accountId) => `teamProjects:${accountId}`;
 const STUCK_JQL = 'statusCategory != Done AND (issueLinkType = "is blocked by" OR comment ~ "\\"Blocked:\\"") ORDER BY updated ASC';
@@ -271,21 +272,29 @@ resolver.define('teamBlocked', async ({ payload }) => {
   }
   if (!projects.length) return { projects, rows: [] };
   const jql = `project in (${projects.join(',')}) AND ${STUCK_JQL}`;
-  const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=50&fields=summary,assignee,issuelinks,project&properties=${PROPERTY}`);
+  const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=50&fields=summary,assignee,issuelinks,project&properties=${PROPERTY}&expand=changelog`);
   if (!res.ok) return { projects, rows: [], error: `Jira ${res.status} searching ${projects.join(', ')}` };
   const { issues = [] } = await res.json();
-  const rows = await Promise.all(issues.map(async (issue) => {
+  const found = (await Promise.all(issues.map(async (issue) => {
     try {
       const blockers = blockersOf(issue);
       const overlay = { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, ...(issue.properties?.[PROPERTY] ?? {}) };
       const s = statesOf(await readComments(issue.key), overlay);
       const stuck = s.blocked[s.blocked.length - 1];
       if (!blockers.length && !stuck) return null;
+      const linkedAt = linkLogOf(issue).filter((l) => blockers.some((b) => b.key === l.key)).map((l) => l.at).sort()[0] ?? null;
       return { project: issue.fields?.project?.key ?? '', key: issue.key, summary: issue.fields?.summary ?? '', assignee: issue.fields?.assignee?.displayName ?? 'unassigned',
-        next: s.next ? firstLine(s.next.text) : null, why: blockers.length ? `blocked by ${blockers.map((b) => b.key).join(', ')}` : firstLine(stuck.text), since: (stuck ?? s.next)?.created ?? null };
+        next: s.next ? firstLine(s.next.text) : null, why: blockers.length ? `blocked by ${blockers.map((b) => b.key).join(', ')}` : firstLine(stuck.text),
+        since: (blockers.length ? linkedAt : null) ?? (stuck ?? s.next)?.created ?? null, stuckText: blockers.length ? null : stuck.text };
     } catch { return null; }
-  }));
-  return { projects, rows: sortTeam(rows.filter(Boolean)) };
+  }))).filter(Boolean);
+  const named = [...new Set(found.flatMap((r) => (r.stuckText?.match(/\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g) ?? []).filter((k) => k !== r.key)))];
+  const done = new Set((await Promise.all(named.map(async (key) => {
+    const r = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=status`);
+    return r.ok && (await r.json()).fields?.status?.statusCategory?.key === 'done' ? key : null;
+  }))).filter(Boolean));
+  const rows = found.filter((r) => !r.stuckText || !blockerCleared(r.stuckText, (k) => done.has(k), r.key)).map(({ stuckText, ...row }) => row);
+  return { projects, rows: sortTeam(rows) };
 });
 
 // The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
@@ -610,9 +619,11 @@ export async function getMyFocus() {
   const me = await currentUser();
   const focus = await readFocus(me.accountId);
   const lane = (items) => items.map((i) => `${i.issueKey}: ${i.kind} · ${i.text}`);
-  // The same ranked list the My focus page shows, so Rovo and the page never disagree.
-  const across = (await acrossMyIssues()).rows.map((i) => `${i.issueKey}: ${i.kind}${i.waitingOn ? ` on ${i.waitingOn}` : ''} · ${i.text}`);
-  return { setOn: focus.date, today: lane(focus.lanes.today), tomorrow: lane(focus.lanes.tomorrow), later: lane(focus.lanes.later), acrossMyIssues: across };
+  // The same merged list the My focus page shows (myList over across and waiting), so Rovo and the page never disagree.
+  const [across, waiting] = await Promise.all([acrossMyIssues(), waitingRows(me)]);
+  const yourList = myList(across.rows, waiting.rows).map((i) => `${i.key}: ${i.label} · ${i.text}${i.more ? ` (+${i.more} more: ${i.others.map((o) => `${o.label} · ${o.text}`).join('; ')})` : ''}`);
+  const errors = [across.error, waiting.error].filter(Boolean);
+  return { setOn: focus.date, today: lane(focus.lanes.today), tomorrow: lane(focus.lanes.tomorrow), later: lane(focus.lanes.later), yourList, ...(errors.length ? { error: errors.join(' · ') } : {}) };
 }
 
 // The Rovo action: the same grouping the panel shows, as plain data.
