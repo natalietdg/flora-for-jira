@@ -16,6 +16,7 @@ module.exports = [
     await t.expectText('.demo-note', 'Demo · PAY-431 opens in Jira');
   } },
   { name: 'r3-04 lead: a team row for the demo issue opens it', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await page.locator('section.team .root-row button', { hasText: 'Show 3' }).click();
     await page.locator('section.team a.waiting-row[href$="/PAY-412"]').click(); await page.waitForSelector('.hero');
     t.expect(new URL(page.url()).searchParams.get('demo') === '1', 'opened ?demo=1', page.url());
     await t.expectText('.hero .hero-title', 'Roll the flag to 10%');
@@ -33,11 +34,12 @@ module.exports = [
     await t.expectNoText('section.team', 'blocked by PAY-398');
   } },
   { name: 'r3-08 paid: team rows oldest first across projects', route: '?demo=focus', viewport: D, run: async (page, t) => {
-    const keys = await page.locator('section.team .waiting-row .focus-top > b.key').allInnerTexts();
+    await page.locator('section.team .root-row button', { hasText: 'Show 3' }).click();
+    const keys = await page.locator('section.team .waiting-row:not(.root-row) .focus-top > b.key').allInnerTexts();
     t.expect(JSON.stringify(keys) === JSON.stringify(['PAY-433', 'RISK-77', 'LEDG-203', 'PAY-418', 'PAY-412']), 'team order', keys);
   } },
   { name: 'r3-09 lead: the team filter comes back as shown', route: '?demo=focus', viewport: D, run: async (page, t, ctx) => {
-    await page.locator('section.team input').fill('PAY'); await page.locator('section.team button', { hasText: 'Show' }).click();
+    await page.locator('section.team input').fill('PAY'); await page.locator('section.team button', { hasText: /^Show$/ }).click();
     await page.goto(ctx.url.replace('demo=focus', 'demo')); await page.waitForSelector('.hero');
     await page.goBack(); await page.waitForSelector('section.team .waiting-row');
     t.expect(await page.locator('section.team input').inputValue() === 'PAY', 'input after coming back', await page.locator('section.team input').inputValue());

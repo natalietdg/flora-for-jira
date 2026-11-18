@@ -28,7 +28,7 @@ module.exports = [
       await t.expectText('details.register', ['Decision register · 3', 'Download CSV']);
       const [file] = await Promise.all([page.waitForEvent('download'), page.click('details.register button:has-text("Download CSV")')]);
       const csv = fs.readFileSync(await file.path(), 'utf8');
-      const header = csv.split('\n')[0];
+      const header = csv.split('\n').find((l) => l.startsWith('Issue,')) ?? '';
       t.expect(['Issue', 'Who', 'When', 'Because', 'Not taken', 'Source'].every((c) => header.includes(c)), 'CSV header', header);
       t.expect(csv.includes('PAY-412') && csv.includes('Arjun'), 'CSV carries the PAY-412 decision by Arjun', csv.split('\n').length - 1 + ' data lines');
     },

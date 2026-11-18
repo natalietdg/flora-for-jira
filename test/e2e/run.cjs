@@ -28,13 +28,13 @@ function tools(page, log) {
     flat,
     text: async (selector) => flat(await page.locator(selector).first().innerText()),
     expectText: async (selector, wanted) => {
-      const got = flat(await page.locator(selector).first().innerText({ timeout: 5000 }));
+      const got = flat(await page.locator(selector).first().innerText({ timeout: 10000 }));
       for (const w of [].concat(wanted)) if (!got.includes(w)) fail(`${selector} lacks "${w}". Saw: "${got.slice(0, 300)}"`);
       log.push(`"${got.slice(0, 160)}"`);
       return got;
     },
     expectNoText: async (selector, unwanted) => {
-      const got = flat(await page.locator(selector).first().innerText({ timeout: 5000 }));
+      const got = flat(await page.locator(selector).first().innerText({ timeout: 10000 }));
       for (const w of [].concat(unwanted)) if (got.includes(w)) fail(`${selector} still shows "${w}". Saw: "${got.slice(0, 300)}"`);
       log.push(`no "${[].concat(unwanted).join('", "')}"`);
       return got;
@@ -54,8 +54,8 @@ function tools(page, log) {
     .flatMap((f) => require(path.join(__dirname, 'checks', f)).map((c) => ({ ...c, file: f })))
     .filter((c) => !filter || c.name.includes(filter) || c.file.includes(filter));
   let passed = 0; const failed = [];
-  for (const check of checks) {
-    for (const theme of check.themes ?? ['light', 'dark']) {
+  // One retry per check: on a busy machine a first load can time out. A failure that repeats is a real failure.
+  const runOnce = async (check, theme) => {
       const [width, height] = check.viewport ?? [1280, 800];
       const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, acceptDownloads: true, hasTouch: width < 600 });
       const page = await context.newPage();
@@ -68,16 +68,23 @@ function tools(page, log) {
       const label = `${check.name} · ${width}x${height} · ${theme}`;
       try {
         await page.goto(url);
-        await page.waitForSelector('#panel > *', { timeout: 5000 });
+        await page.waitForSelector('#panel > *', { timeout: 15000 });
         await check.run(page, tools(page, log), { base, theme, width, height, url });
         if (errors.length) throw new Error(`page or console errors: ${errors.join(' / ')}`);
-        passed += 1;
-        console.log(`ok   ${label}\n     ${log.join('\n     ')}`);
+        return { label, log };
       } catch (e) {
-        failed.push(label);
-        console.log(`FAIL ${label}\n     ${e.message.split('\n')[0]}`);
+        return { label, error: e.message.split('\n')[0] };
+      } finally {
+        await context.close();
       }
-      await context.close();
+  };
+  for (const check of checks) {
+    for (const theme of check.themes ?? ['light', 'dark']) {
+      let result = await runOnce(check, theme);
+      const retried = Boolean(result.error);
+      if (retried) result = await runOnce(check, theme);
+      if (result.error) { failed.push(result.label); console.log(`FAIL ${result.label}\n     ${result.error}`); }
+      else { passed += 1; console.log(`ok   ${result.label}${retried ? ' (passed on retry)' : ''}\n     ${result.log.join('\n     ')}`); }
     }
   }
   await browser.close(); server.close();

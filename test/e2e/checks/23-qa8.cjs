@@ -94,7 +94,7 @@ module.exports = [
     t.expect(await t.count('.card-decided') === before + 1, 'Decided cards', [before, await t.count('.card-decided')]);
   } },
   { name: 'qa8-21 more than four projects says which were left out', route: '?demo=focus', viewport: D, run: async (page, t) => {
-    await page.locator('section.team input').fill('pay, risk ledg app xyz'); await page.locator('section.team button', { hasText: 'Show' }).click();
+    await page.locator('section.team input').fill('pay, risk ledg app xyz'); await page.locator('section.team button', { hasText: /^Show$/ }).click();
     await t.expectText('section.team', 'Showing the first 4 · XYZ left out');
   } },
   { name: 'qa8-22 the Slack hint uses a key from this site', route: '?demo=focus', viewport: D, run: async (page, t) => {

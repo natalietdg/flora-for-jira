@@ -29,11 +29,11 @@ module.exports = [
     await t.expectNoText('section.team .section-head', 'PAY · RISK');
   } },
   { name: 'r2-06 free/paid: Show filters the team view in the demo', route: '?demo=focus', viewport: D, run: async (page, t) => {
-    await page.locator('section.team input').fill('RISK'); await page.locator('section.team button', { hasText: 'Show' }).click();
+    await page.locator('section.team input').fill('RISK'); await page.locator('section.team button', { hasText: /^Show$/ }).click();
     await t.expectText('section.team', ['1 stuck', 'RISK-77']);
   } },
   { name: 'r2-07 paid: team rows oldest stuck first', route: '?demo=focus', viewport: D, run: async (page, t) => {
-    const dates = await page.locator('section.team .waiting-row').evaluateAll((rows) => rows.map((r) => r.querySelector('.small').textContent.split(' · ').pop()));
+    const dates = await page.locator('section.team .waiting-row:not(.root-row)').evaluateAll((rows) => rows.map((r) => r.querySelector('.small').textContent.split(' · ').pop()));
     const sorted = [...dates].sort((a, b) => Date.parse(`${a} 2026`) - Date.parse(`${b} 2026`));
     t.expect(JSON.stringify(dates) === JSON.stringify(sorted), 'team dates ascending', dates);
   } },

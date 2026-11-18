@@ -5,7 +5,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { anchorHits, answeredAt, blockerCleared, myList, sortTeam, stateIndex, statesOf, waitingOn } from './states.js';
+import { anchorHits, answersOf, blockerCleared, historyLine, myList, needsReview, quietFollowup, rootBlockers, sortTeam, stateIndex, statesOf, waitingOn } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
@@ -65,6 +65,7 @@ async function readComments(issueKey) {
     id: c.id,
     author: c.author?.displayName ?? 'Unknown',
     authorId: c.author?.accountId ?? null,
+    authorType: c.author?.accountType ?? 'atlassian', // 'app' for bots and apps: not a person breaking a silence
     created: c.created,
     markdown: adfToMarkdown(c.body),
     mentions: mentionIds(c.body),
@@ -105,7 +106,14 @@ async function searchAll(jql, fields, { properties = PROPERTY, expand = 'names',
   } while (token && issues.length < cap);
   return { issues, more: Boolean(token) };
 }
-const overlayOf = (issue) => ({ tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, anchors: {}, stillHolds: {}, supersededBy: {}, ...(issue.properties?.[PROPERTY] ?? {}) });
+const overlayOf = (issue) => ({ tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, anchors: {}, stillHolds: {}, supersededBy: {}, history: {}, ...(issue.properties?.[PROPERTY] ?? {}) });
+// Source, Owner and Affects keep their edits: who, when, the old value and the new one. Twenty per comment.
+function remember(overlay, commentId, field, old, value, by, at) {
+  const same = JSON.stringify(old ?? null) === JSON.stringify(value ?? null);
+  if (same) return;
+  overlay.history ??= {};
+  overlay.history[commentId] = [...(overlay.history[commentId] ?? []), { field, old: old ?? null, new: value ?? null, by, at }].slice(-20);
+}
 // The index says an issue has no states at all: its comments need not be read for lists built from states.
 const nothingMarked = (issue) => { const i = issue.properties?.['flora-states']; return Boolean(i) && !i.decided && !i.open && !i.blocked && !i.next; };
 
@@ -128,7 +136,7 @@ async function readOverlay(issueKey, client = api.asUser()) {
   // The overlay is a Jira issue property, so it stays on the issue after the app is uninstalled, next to the comments.
   const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY}`);
   const stored = res.ok ? (await res.json()).value ?? {} : {};
-  return { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, anchors: {}, stillHolds: {}, supersededBy: {}, ...stored };
+  return { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, anchors: {}, stillHolds: {}, supersededBy: {}, history: {}, ...stored };
 }
 
 // Focus: one person's Today / Tomorrow / Later lanes across every issue, placed only by their own drag.
@@ -250,7 +258,7 @@ resolver.define('conclude', async ({ payload }) => {
 const WAITING_JQL = '(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND statusCategory != Done ORDER BY updated DESC';
 const linksOf = (issue) => (issue.fields?.issuelinks ?? []).map((link) => {
   const other = link.outwardIssue ?? link.inwardIssue;
-  return { key: other?.key, summary: other?.fields?.summary ?? '', relation: link.outwardIssue ? link.type?.outward : link.type?.inward, category: other?.fields?.status?.statusCategory?.key ?? null };
+  return { key: other?.key, summary: other?.fields?.summary ?? '', relation: link.outwardIssue ? link.type?.outward : link.type?.inward, category: other?.fields?.status?.statusCategory?.key ?? null, type: other?.fields?.issuetype?.name ?? null };
 }).filter((l) => l.key);
 // Who made each link and when, from the changelog Jira returns with the search: the one date a link row can carry.
 const linkLogOf = (issue) => (issue.changelog?.histories ?? []).flatMap((h) => (h.items ?? [])
@@ -360,13 +368,21 @@ resolver.define('teamBlocked', async ({ payload }) => {
       if (!blockers.length && !stuck) return null;
       const linkedAt = linkLogOf(issue).filter((l) => blockers.some((b) => b.key === l.key)).map((l) => l.at).sort()[0] ?? null;
       return { project: issue.fields?.project?.key ?? '', key: issue.key, summary: issue.fields?.summary ?? '', assignee: issue.fields?.assignee?.displayName ?? 'unassigned',
+        blockedBy: blockers.length ? blockers.map((b) => b.key) : namedKeys(stuck.text, issue.key),
         next: s.next ? firstLine(s.next.text) : null, why: blockers.length ? `blocked by ${blockers.map((b) => b.key).join(', ')}` : firstLine(stuck.text),
         since: (blockers.length ? linkedAt : null) ?? (stuck ?? s.next)?.created ?? null, stuckText: blockers.length ? null : stuck.text };
     } catch { return null; }
   }))).filter(Boolean);
   const done = await doneAmong(found.flatMap((r) => namedKeys(r.stuckText, r.key)));
   const rows = found.filter((r) => !r.stuckText || !blockerCleared(r.stuckText, (k) => done.has(k), r.key)).map(({ stuckText, ...row }) => row);
-  return { projects, rows: sortTeam(rows), more };
+  // The issue at the root of each chain, with its owner and how long it has sat: one read per root.
+  const run = limiter();
+  const roots = await Promise.all(rootBlockers(rows).map(async (root) => {
+    const res = await run(() => api.asUser().requestJira(route`/rest/api/3/issue/${root.key}?fields=summary,status,assignee,updated`));
+    const f = res.ok ? (await res.json()).fields ?? {} : {};
+    return { ...root, summary: f.summary ?? '', status: f.status?.name ?? '', owner: f.assignee?.displayName ?? 'unassigned', since: f.updated ?? null };
+  }));
+  return { projects, rows: sortTeam(rows), roots, more };
 });
 
 // The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
@@ -378,10 +394,10 @@ resolver.define('myFocus', async () => {
   const read = commentReader();
   const loaded = [];
   const [focus, { rows: across, error: acrossError }, waiting] = await Promise.all([readFocus(me.accountId), acrossMyIssues(read, loaded), waitingRows(me, read)]);
-  const changed = await changedUnderYou(me, loaded, read);
+  const [changed, reviews] = await Promise.all([changedUnderYou(me, loaded, read), reviewsFor()]);
   const placed = new Set([...focus.lanes.today, ...focus.lanes.tomorrow, ...focus.lanes.later].map((i) => i.ref));
   const candidates = across.filter((i) => !placed.has(i.ref)).map((i) => ({ ref: i.ref, issueKey: i.issueKey, kind: i.kind, text: i.text, who: i.who, lz: LZ[i.kind] ?? 'next' }));
-  return { me, focus, candidates, across, acrossError, waiting: waiting.rows, waitingError: waiting.error, changed };
+  return { me, focus, candidates, across, acrossError, waiting: waiting.rows, waitingError: waiting.error, changed, reviews };
 });
 
 // Changed under you: what moved under the person's open issues since they last answered. Each item carries its
@@ -389,6 +405,25 @@ resolver.define('myFocus', async () => {
 // a decision elsewhere that touches your issue, an anchor named by a later comment, an unanswered page change,
 // and an Incident or Bug whose Next has gone quiet for FOLLOWUP_DAYS.
 const FOLLOWUP_DAYS = 14;
+// Waiting on your review: open issues where you are named in a Reviewer or Approver field, or assigned while the
+// status says review. Field names are read from the site, so a site without such fields simply has fewer rows.
+async function reviewsFor() {
+  const res = await api.asUser().requestJira(route`/rest/api/3/field`);
+  const fields = res.ok ? (await res.json()).filter((f) => /^(reviewers?|approvers?|code reviewers?)$/i.test(f.name ?? '') && /^(user|array)$/.test(f.schema?.type ?? '') && f.schema?.custom) : [];
+  const named = fields.map((f) => `cf[${f.schema.customId}] = currentUser()`);
+  const jql = `(${[...named, 'assignee = currentUser()'].join(' OR ')}) AND statusCategory != Done ORDER BY updated ASC`;
+  const { issues, error } = await searchAll(jql, `summary,status,reporter,assignee,updated,${fields.map((f) => f.id).join(',') || 'summary'}`, { cap: 50 });
+  if (error) return { rows: [], error: `${error} searching your reviews` };
+  const me = await currentUser();
+  const rows = issues.flatMap((issue) => {
+    const f = issue.fields ?? {};
+    const namedIn = fields.find((field) => [].concat(f[field.id] ?? []).some((u) => u?.accountId === me.accountId));
+    const inReview = f.assignee?.accountId === me.accountId && /review|approv/i.test(f.status?.name ?? '');
+    if (!namedIn && !inReview) return [];
+    return [{ key: issue.key, summary: f.summary ?? '', status: f.status?.name ?? '', asker: f.reporter?.displayName ?? 'unknown', since: f.updated ?? null, why: namedIn ? `named in ${namedIn.name}` : `assigned · ${f.status?.name}` }];
+  });
+  return { rows: rows.slice(0, 5), more: Math.max(0, rows.length - 5) };
+}
 const clearedKey = (accountId) => `changedCleared:${accountId}`;
 async function changedUnderYou(me, loaded, read) {
   const items = [];
@@ -405,9 +440,10 @@ async function changedUnderYou(me, loaded, read) {
       items.push({ id: `page:${issue.key}:${f.pageId}:${f.version}`, kind: 'page', key: issue.key, text: `“${pageTitleOf(f)}” is now version ${f.version}`, evidence: `${f.mergedBy ?? f.by ?? 'Policy Approvals'} · ${f.effectiveDate ? `effective ${f.effectiveDate}` : 'published'}`, url: null, at: f.at, clear: { action: 'policyComplies', issueKey: issue.key, pageId: f.pageId, version: f.version } });
     }
     const type = issue.fields?.issuetype?.name ?? '';
-    const quiet = Date.now() - FOLLOWUP_DAYS * 86400000;
-    if (/^(incident|bug)$/i.test(type) && s.next && Date.parse(s.next.created) < quiet && Date.parse(issue.fields?.updated ?? 0) < quiet) {
-      items.push({ id: `followup:${issue.key}:${s.next.id}`, kind: 'followup', key: issue.key, text: firstLine(s.next.text), evidence: `${type} · no update for ${Math.floor((Date.now() - Date.parse(issue.fields.updated)) / 86400000)} days`, url: null, at: s.next.created, clear: { action: 'dismiss' } });
+    const incident = linksOf(issue).find((l) => /^incident$/i.test(l.type ?? ''));
+    const quiet = quietFollowup({ type, linkedIncident: Boolean(incident), next: s.next, comments, days: FOLLOWUP_DAYS });
+    if (quiet) {
+      items.push({ id: `followup:${issue.key}:${s.next.id}`, kind: 'followup', key: issue.key, text: firstLine(s.next.text), evidence: `${incident ? `Follow-up from ${incident.key}` : type} · no word from a person for ${quiet.quietDays} days`, url: null, at: s.next.created, clear: { action: 'dismiss' } });
     }
   }
   // Decisions on other issues that name one of yours as affected: found through the flora-states index.
@@ -422,8 +458,7 @@ async function changedUnderYou(me, loaded, read) {
         for (const d of s.decided) for (const key of overlay.touches?.[d.id]?.keys ?? []) {
           const dependent = mine.get(key);
           if (!dependent) continue;
-          const answered = answeredAt(dependent.comments, dependent.overlay);
-          if (!needsReviewFor(d, answered, overlay.reviews?.[key])) continue;
+          if (!needsReview(d, { answers: answersOf(dependent.comments, dependent.overlay) }, overlay.reviews?.[key], source.key)) continue;
           items.push({ id: `review:${source.key}:${d.id}:${key}`, kind: 'review', key, text: `${source.key} decided: ${firstLine(d.text)}`, evidence: `${d.author} · ${d.created.slice(0, 10)}`, url: null, at: d.created, clear: { action: 'review', issueKey: source.key, dependentKey: key, sourceId: d.id } });
         }
       } catch { /* a source we cannot read is skipped */ }
@@ -432,12 +467,13 @@ async function changedUnderYou(me, loaded, read) {
   const cleared = (await storage.get(clearedKey(me.accountId))) ?? {};
   return { items, cleared };
 }
-const needsReviewFor = (decision, answered, review) => review?.sourceId !== decision.id && !(answered && Date.parse(answered) > Date.parse(decision.created));
 // One click from My focus: a follow-up dropped, or any item put away for this person only.
 resolver.define('clearChanged', async ({ payload }) => {
   const me = await currentUser();
+  const reason = String(payload.reason ?? '').trim();
+  if (!reason) return { error: 'Say why, in one line' };
   const cleared = (await storage.get(clearedKey(me.accountId))) ?? {};
-  cleared[payload.id] = new Date().toISOString();
+  cleared[payload.id] = { at: new Date().toISOString(), reason: reason.slice(0, 200) };
   await storage.set(clearedKey(me.accountId), cleared);
   return { cleared };
 });
@@ -527,14 +563,15 @@ resolver.define('decisionRegister', async ({ payload }) => {
   const projects = await projectsFor(me, payload?.projects);
   if (!projects.length) return { projects, rows: [] };
   const jql = `project in (${projects.join(',')}) AND (floraDecided > 0 OR comment ~ "\\"Decided:\\"") ORDER BY updated DESC`;
-  const { issues, error, more } = await searchAll(jql, 'summary,project', { cap: 200 });
+  const { issues, error, more } = await searchAll(jql, 'summary,project,issuetype', { cap: 200 });
   if (error) return { projects, rows: [], error: `${error} searching ${projects.join(', ')}` };
   const read = commentReader();
   const perIssue = await Promise.all(issues.map(async (issue) => {
     try {
       const overlay = overlayOf(issue);
       return statesOf(await read(issue.key), overlay).decided.map((d) => ({
-        key: issue.key, summary: issue.fields?.summary ?? '', project: issue.fields?.project?.key ?? '', text: decisionText(d.text), who: d.author, at: d.created,
+        key: issue.key, issueType: issue.fields?.issuetype?.name ?? '', summary: issue.fields?.summary ?? '', project: issue.fields?.project?.key ?? '', text: decisionText(d.text), who: d.author, at: d.created,
+        history: (overlay.history?.[d.id] ?? []).map(historyLine).join('; '),
         because: clauseOf(d.text, 'because'), notTaken: clauseOf(d.text, 'not taken'), settles: d.settles ? firstLine(d.settles.text) : '', source: overlay.sources?.[d.id]?.url ?? '',
       }));
     } catch { return []; }
@@ -585,12 +622,12 @@ resolver.define('related', async ({ payload }) => {
     const { fields = {} } = await res.json();
     Object.assign(issue, { owner: fields.assignee?.displayName ?? null, ownerId: fields.assignee?.accountId ?? null, updated: fields.updated ?? null });
   }));
-  // Whether each touched issue answered a decision since: its own newest Decided or Done, read five at a time.
+  // Each touched issue's own Decided and Done, read five at a time: one that names a decision answers it.
   const overlay = await readOverlay(issueKey);
   const touched = new Set(Object.values(overlay.touches ?? {}).flatMap((t) => t.keys ?? []));
   const read = commentReader();
   await Promise.all([...found.values()].filter((i) => touched.has(i.key)).map(async (issue) => {
-    try { issue.answeredAt = answeredAt(await read(issue.key), await readOverlay(issue.key)); } catch { issue.answeredAt = null; }
+    try { issue.answers = answersOf(await read(issue.key), await readOverlay(issue.key)); } catch { issue.answers = []; }
   }));
   // Pages linked from the issue (Confluence pages, runbooks): the remote link is the evidence; no page is read.
   const pages = [];
@@ -604,7 +641,9 @@ resolver.define('own', async ({ payload }) => {
   const { issueKey, commentId, ownerId, ownerName } = payload;
   const me = await currentUser();
   const overlay = await readOverlay(issueKey);
-  if (ownerId) overlay.owners[commentId] = { accountId: ownerId, name: ownerName, by: me.displayName, at: new Date().toISOString() };
+  const at = new Date().toISOString();
+  remember(overlay, commentId, 'Owner', overlay.owners[commentId]?.name, ownerId ? ownerName : null, me.displayName, at);
+  if (ownerId) overlay.owners[commentId] = { accountId: ownerId, name: ownerName, by: me.displayName, at };
   else delete overlay.owners[commentId];
   await writeOverlay(issueKey, overlay);
   return { overlay };
@@ -620,6 +659,8 @@ resolver.define('touch', async ({ payload }) => {
   const overlay = await readOverlay(issueKey);
   const before = new Set((overlay.touches[decidedId]?.pages ?? []).map((p) => p.id));
   const at = new Date().toISOString();
+  const label = (t) => [...(t?.keys ?? []), ...(t?.pages ?? []).map((p) => p.title)];
+  remember(overlay, decidedId, 'Affects', label(overlay.touches[decidedId]), label({ keys, pages }), me.displayName, at);
   if (keys.length || pages.length) overlay.touches[decidedId] = { keys: [...new Set(keys)], pages, by: me.displayName, at };
   else delete overlay.touches[decidedId];
   await writeOverlay(issueKey, overlay);
@@ -657,7 +698,9 @@ resolver.define('source', async ({ payload }) => {
   const me = await currentUser();
   const overlay = await readOverlay(issueKey);
   if (url && !/^https?:\/\//i.test(url)) return { error: 'Paste a link (https://…)' };
-  if (url) overlay.sources[commentId] = { url, by: me.displayName, at: new Date().toISOString() };
+  const at = new Date().toISOString();
+  remember(overlay, commentId, 'Source', overlay.sources[commentId]?.url, url || null, me.displayName, at);
+  if (url) overlay.sources[commentId] = { url, by: me.displayName, at };
   else delete overlay.sources[commentId];
   await writeOverlay(issueKey, overlay);
   return { overlay };

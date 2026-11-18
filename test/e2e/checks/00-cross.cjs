@@ -37,15 +37,16 @@ for (const route of ['?demo', '?demo=unlabelled']) for (const viewport of [[1280
     t.expect(before.every((c) => /crumbs|title|tabbar/.test(c)), 'only the crumbs, title and tabs above the hero', before);
   },
 });
-for (const viewport of [[1280, 800], [390, 844]]) checks.push({
-  name: 'cross-04 My focus sections keep their order and Your list stays above the fold', route: '?demo=focus', viewport,
+// Desktop: Changed under you, your reviews, Team and Your list all start above the fold, in that order.
+// Phone: Your list stays right under Changed under you, so it never drops below the fold.
+for (const [viewport, wanted] of [[[1280, 800], ['Changed under you', 'Waiting on your review', 'Team', 'Your list']], [[390, 844], ['Changed under you', 'Your list']]]) checks.push({
+  name: 'cross-04 My focus sections keep their order and stay above the fold', route: '?demo=focus', viewport,
   run: async (page, t, ctx) => {
-    const order = await page.evaluate(() => [...document.querySelectorAll('#panel > section, #panel > details')].map((s) => s.querySelector('h2, summary')?.textContent?.split(' · ')[0] ?? s.className));
-    const wanted = ['Changed under you', 'Your list', 'Today', 'Team', 'Decision register'];
-    const seen = order.filter((o) => wanted.some((w) => o.startsWith(w))).map((o) => wanted.find((w) => o.startsWith(w)));
-    t.expect(JSON.stringify(seen) === JSON.stringify(wanted), 'section order', order);
-    const listTop = await page.evaluate(() => Math.round(document.querySelector('section.across h2').getBoundingClientRect().top));
-    t.expect(listTop < ctx.height, 'Your list heading above the fold', listTop);
+    const tops = await page.evaluate(() => [...document.querySelectorAll('#panel > section, #panel > details')].map((s) => [s.querySelector('h2, summary')?.textContent?.split(' · ')[0] ?? s.className, Math.round(s.getBoundingClientRect().top)]).sort((a, b) => a[1] - b[1]));
+    const seen = tops.map(([name]) => wanted.find((w) => name.startsWith(w))).filter(Boolean).filter((w, i, all) => all.indexOf(w) === i);
+    t.expect(JSON.stringify(seen.slice(0, wanted.length)) === JSON.stringify(wanted), 'section order by position', tops);
+    const below = tops.filter(([name, top]) => wanted.some((w) => name.startsWith(w)) && top >= ctx.height);
+    t.expect(below.length === 0, 'these headings above the fold', tops.filter(([name]) => wanted.some((w) => name.startsWith(w))));
   },
 });
 module.exports = checks;

@@ -23,7 +23,7 @@ module.exports = [
     route: '?demo=focus', viewport: PHONE,
     run: async (page, t) => {
       await page.locator('.team-projects input').fill('LEDG RISK');
-      await page.click('.team button:has-text("Show")');
+      await page.click('.team-form button:has-text("Show")');
       await page.reload();
       await page.waitForSelector('#panel > *');
       const kept = await page.locator('.team-projects input').inputValue();

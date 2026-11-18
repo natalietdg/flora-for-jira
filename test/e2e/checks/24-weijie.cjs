@@ -19,10 +19,10 @@ module.exports = [
     await t.expectNoText('#panel > .main', 'Carry this forward');
   } },
   { name: 'weijie-04 Changed under you: at most five rows, each with evidence and one clear', route: '?demo=focus', viewport: D, run: async (page, t) => {
-    const rows = await t.count('.changed-row');
+    const rows = await t.count('section.changed .changed-row');
     t.expect(rows > 0 && rows <= 5, 'rows', rows);
     await t.expectText('section.changed', ['PR #231 changed MAX_RETRIES', 'Still holds', 'Mark unaffected']);
-    await page.locator('.changed-row', { hasText: 'PAY-377' }).locator('button').click();
-    t.expect(await t.count('.changed-row') === rows - 1, 'one row cleared', await t.count('.changed-row'));
+    await page.locator('section.changed .changed-row', { hasText: 'PAY-405' }).locator('button').click();
+    t.expect(await t.count('section.changed .changed-row') === rows - 1, 'one row cleared', await t.count('section.changed .changed-row'));
   } },
 ];

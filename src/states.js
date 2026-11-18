@@ -169,31 +169,39 @@ export function decisionFor(states, overlay, key) {
   const touching = states.decided.filter((d) => (overlay?.touches?.[d.id]?.keys ?? []).includes(key));
   return touching.length ? touching[touching.length - 1] : null;
 }
-// Cleared only by an answer: an explicit review against this decision, or a Decided or Done on the dependent issue
-// (typed or tagged) dated after the decision. Jira's `updated` moves on any comment, label or bot, so it never clears.
-export function needsReview(decision, dependent, review) {
+// Cleared only by an answer to this decision: an explicit review against it, or a Decided or Done on the dependent
+// issue, dated after the decision, that names it (its issue key or a link to the decision's comment). Jira's
+// `updated` moves on any comment, label or bot, and an unrelated Done says nothing about this decision.
+export function needsReview(decision, dependent, review, sourceKey = decision?.issueKey ?? null) {
   if (!decision || !dependent) return false;
   if (review?.sourceId === decision.id) return false;
-  return !(dependent.answeredAt && Date.parse(dependent.answeredAt) > Date.parse(decision.created));
+  const after = Date.parse(decision.created);
+  return !(dependent.answers ?? []).some((a) => Date.parse(a.at) > after && namesDecision(a.text, sourceKey, decision.id));
 }
-// When an issue last answered for itself: its newest Decided or Done, typed or tagged.
-export function answeredAt(comments, overlay) {
+const namesDecision = (text, sourceKey, decisionId) => Boolean((sourceKey && new RegExp(`(^|[^A-Z0-9-])${sourceKey}(?![0-9])`).test(text ?? '')) || (decisionId && (text ?? '').includes(`focusedCommentId=${decisionId}`)));
+// An issue's own answers: each Decided or Done on it, typed or tagged, with its date and text.
+export function answersOf(comments, overlay) {
   const s = statesOf(comments ?? [], overlay ?? { tags: {}, settles: {} });
-  const dates = [...s.decided, ...s.superseded, ...s.done].map((c) => c.created).filter(Boolean).sort();
-  return dates.length ? dates[dates.length - 1] : null;
+  return [...s.decided, ...s.superseded, ...s.done].map((c) => ({ at: c.created, text: c.markdown ?? c.text }));
 }
 
 // Anchors: the file paths, config keys, flags or endpoints a decision rests on, named by a person. A comment after the
 // decision that names an anchor is evidence it changed; a PR or commit it names is shown as that evidence. Plain
 // matching only: exact text, or a glob with * for paths. A "Still holds" up to a date clears what came before it.
-const PR_REF = /(https?:\/\/\S+\/(?:pull|pull-requests|merge_requests|commit|commits)\/[\w.-]+)|\b(?:PR|MR)\s*#?(\d+)\b|(?:^|\s)#(\d+)\b/i;
+// A PR reference needs the word PR (or MR) or a pull-request URL; a bare "#12" is not one.
+const PR_REF = /(https?:\/\/\S+\/(?:pull|pull-requests|merge_requests|commit|commits)\/[\w.-]+)|\b(?:PR|MR)\s*#?(\d+)\b/i;
 const globRegex = (anchor) => new RegExp(anchor.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^\\s]*'));
-export const anchorMatches = (anchor, text) => (anchor.includes('*') ? globRegex(anchor).test(text ?? '') : (text ?? '').includes(anchor));
+// Whole tokens only: MAX_RETRIES does not match MAX_RETRIES_WEBHOOK, and retry/* does not match a longer word.
+const TOKEN_EDGE = '[A-Za-z0-9_]';
+export const anchorMatches = (anchor, text) => {
+  const body = anchor.includes('*') ? globRegex(anchor).source : anchor.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<!${TOKEN_EDGE})${body}(?!${TOKEN_EDGE})`).test(text ?? '');
+};
 export function prOf(text) {
   const m = PR_REF.exec(text ?? '');
   if (!m) return null;
   if (m[1]) { const url = m[1].replace(/[.,)]+$/, ''); const n = /\/(?:pull|pull-requests|merge_requests)\/(\d+)/.exec(url)?.[1]; return { label: n ? `PR #${n}` : 'Commit', url }; }
-  return { label: `PR #${m[2] ?? m[3]}`, url: null };
+  return { label: `PR #${m[2]}`, url: null };
 }
 /** @param {any} decision @param {string[]} anchors @param {any[]} comments @param {{ upTo?: string } | null} [stillHolds] */
 export function anchorHits(decision, anchors, comments, stillHolds = null) {
@@ -224,7 +232,7 @@ export function filterDecisions(rows, { project = '', from = '', to = '' } = {})
     && (!from || (r.at ?? '').slice(0, 10) >= from)
     && (!to || (r.at ?? '').slice(0, 10) <= to));
 }
-const CSV_COLUMNS = [['Issue', 'key'], ['Project', 'project'], ['Decision', 'text'], ['Who', 'who'], ['When', 'at'], ['Because', 'because'], ['Not taken', 'notTaken'], ['Settles', 'settles'], ['Source', 'source']];
+const CSV_COLUMNS = [['Issue', 'key'], ['Issue type', 'issueType'], ['Project', 'project'], ['Decision', 'text'], ['Who', 'who'], ['When', 'at'], ['Because', 'because'], ['Not taken', 'notTaken'], ['Settles', 'settles'], ['Source', 'source'], ['Edit history', 'history']];
 const csvCell = (value) => { const v = String(value ?? ''); return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
 export function decisionsCsv(rows) {
   return [CSV_COLUMNS.map(([name]) => name).join(','), ...rows.map((r) => CSV_COLUMNS.map(([, field]) => csvCell(r[field])).join(','))].join('\r\n');
@@ -234,4 +242,49 @@ export function stateIndex(states, overlay = null) {
   const latest = states.decided[states.decided.length - 1];
   const cut = (text) => oneLine(text).slice(0, 250);
   return { decided: states.decided.length, open: states.open.length, blocked: states.blocked.length, next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(latest.text) : '', touches: [...new Set(Object.values(overlay?.touches ?? {}).flatMap((t) => t.keys ?? []))].slice(0, 20) };
+}
+
+// The register file proves which cut it is: the period in its name, and a cover line with range, time, who, rows, hash.
+export function registerFileName({ from = '', to = '', today }) {
+  return `flora-decisions_${from || 'start'}_to_${to || today}.csv`;
+}
+export function registerCover({ from = '', to = '', generatedAt, by, rows, sha256 }) {
+  return `# Flora decision register · range ${from || 'start'} to ${to || generatedAt.slice(0, 10)} · generated ${generatedAt} · by ${by} · ${rows} row${rows === 1 ? '' : 's'} · sha256 of the rows below ${sha256}`;
+}
+// One line per edit of Source, Owner or Affects: who changed it, when, from what, to what.
+export function historyLine(entry) {
+  const show = (v) => (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length) ? 'none' : Array.isArray(v) ? v.join(' ') : String(v));
+  return `${entry.field} · ${entry.by} · ${entry.at.slice(0, 16).replace('T', ' ')} · ${show(entry.old)} → ${show(entry.new)}`;
+}
+
+// Chains in the team view: the issue at the root of each "blocked by" chain, and every stuck issue it holds.
+// rows carry key and blockedBy (keys); a root is a blocker that is not itself stuck on something in the list.
+export function rootBlockers(rows, minHeld = 2) {
+  const by = new Map(rows.map((r) => [r.key, r.blockedBy ?? []]));
+  const rootsOf = (key, seen = new Set()) => {
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const up = by.get(key) ?? [];
+    return up.length ? up.flatMap((k) => (by.has(k) ? rootsOf(k, seen) : [k])) : [key];
+  };
+  const held = new Map();
+  for (const r of rows) for (const root of new Set((r.blockedBy ?? []).length ? rootsOf(r.key) : [])) {
+    if (root === r.key) continue;
+    if (!held.has(root)) held.set(root, []);
+    held.get(root).push(r.key);
+  }
+  return [...held.entries()].filter(([, keys]) => keys.length >= minHeld).map(([key, keys]) => ({ key, holding: [...keys].sort((a, b) => Number(!by.get(a).includes(key)) - Number(!by.get(b).includes(key))) })).sort((a, b) => b.holding.length - a.holding.length);
+}
+
+// A follow-up gone quiet: an Incident or Bug, or a Task linked to an Incident, whose Next is older than `days`
+// and that no person (not a bot or app) has commented on in `days`. Silence is measured from people only.
+export function quietFollowup({ type, linkedIncident, next, comments, now = Date.now(), days = 14 }) {
+  const counts = /^(incident|bug)$/i.test(type ?? '') || (/^(task|sub-task|subtask)$/i.test(type ?? '') && linkedIncident);
+  if (!counts || !next) return null;
+  const quietSince = now - days * 86400000;
+  if (Date.parse(next.created) >= quietSince) return null;
+  const people = (comments ?? []).filter((c) => (c.authorType ?? 'atlassian') === 'atlassian');
+  const lastHuman = people.reduce((latest, c) => Math.max(latest, Date.parse(c.created)), 0);
+  if (lastHuman >= quietSince) return null;
+  return { quietDays: Math.floor((now - Math.max(lastHuman, Date.parse(next.created))) / 86400000) };
 }

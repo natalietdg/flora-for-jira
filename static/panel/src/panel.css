@@ -361,3 +361,18 @@ body.demo .panel { padding: 12px 0 24px; }
 .card-superseded { padding: 8px 16px; }
 .card-superseded > summary { cursor: pointer; list-style: none; }
 .row-editor-fields { display: grid; gap: 6px; }
+/* Compact lanes: one line per row, the evidence and the action on the same line. */
+.changed-row { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 6px 10px; margin: 0 0 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+.changed-row .focus-text { flex: 1 1 200px; min-width: 0; }
+.changed-row .link { margin-left: auto; }
+.drop-reason { display: inline-flex; gap: 6px; margin-left: auto; }
+.drop-reason input { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: var(--card); color: inherit; }
+.root-row { border-left-color: var(--warn); }
+.chain-row { margin-left: 16px; }
+.waiting.changed, .waiting.reviews { margin-bottom: 16px; }
+/* Phones: Your list stays right under Changed under you, above the fold; the team and review lanes follow it. */
+@media (max-width: 600px) {
+  #panel.focus-page { display: flex; flex-direction: column; }
+  #panel.focus-page > .crumbs, #panel.focus-page > .title, #panel.focus-page > .changed { order: -2; }
+  #panel.focus-page > .across { order: -1; }
+}

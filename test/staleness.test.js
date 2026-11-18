@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { anchorHits, anchorMatches, answeredAt, changedList, prOf, statesOf } from '../src/states.js';
+import { anchorHits, anchorMatches, answersOf, changedList, historyLine, prOf, quietFollowup, registerCover, registerFileName, rootBlockers, statesOf } from '../src/states.js';
 
 const c = (id, markdown, created, author = 'Mei') => ({ id, author, authorId: author, created, markdown });
 
-describe('answeredAt', () => {
-  it('is the newest Decided or Done, typed or tagged, and ignores plain comments', () => {
+describe('answersOf', () => {
+  it('lists each Decided or Done, typed or tagged, with its date and text; plain comments are not answers', () => {
     const comments = [c('a', '**Done:** shipped', '2026-11-05T00:00:00Z'), c('b', 'just chatting', '2026-11-09T00:00:00Z'), c('d', 'we go with 3', '2026-11-07T00:00:00Z')];
-    expect(answeredAt(comments, { tags: { d: { label: 'decided', by: 'Sam' } }, settles: {} })).toBe('2026-11-07T00:00:00Z');
-    expect(answeredAt([c('b', 'just chatting', '2026-11-09T00:00:00Z')], null)).toBeNull();
+    expect(answersOf(comments, { tags: { d: { label: 'decided', by: 'Sam' } }, settles: {} }).map((a) => a.at)).toEqual(['2026-11-07T00:00:00Z', '2026-11-05T00:00:00Z']);
+    expect(answersOf([c('b', 'just chatting', '2026-11-09T00:00:00Z')], null)).toEqual([]);
   });
 });
 
@@ -30,12 +30,15 @@ describe('anchors', () => {
   it('matches exact text and * globs, case as written', () => {
     expect(anchorMatches('MAX_RETRIES', 'set MAX_RETRIES=5')).toBe(true);
     expect(anchorMatches('MAX_RETRIES', 'max retries')).toBe(false);
+    expect(anchorMatches('MAX_RETRIES', 'MAX_RETRIES_WEBHOOK=2')).toBe(false);
+    expect(anchorMatches('retry', 'retrying the queue')).toBe(false);
     expect(anchorMatches('services/payouts/retry/*', 'in services/payouts/retry/client.ts')).toBe(true);
   });
   it('reads a PR or commit named in the comment as the evidence', () => {
     expect(prOf('see https://github.com/a/b/pull/231.')).toEqual({ label: 'PR #231', url: 'https://github.com/a/b/pull/231' });
     expect(prOf('PR #240 merged')).toEqual({ label: 'PR #240', url: null });
     expect(prOf('no reference')).toBeNull();
+    expect(prOf('fixed in #44')).toBeNull();
   });
   it('flags only comments after the decision, and Still holds clears up to its date', () => {
     const hits = anchorHits(decision, ['MAX_RETRIES', 'services/payouts/retry/*'], thread);
@@ -52,5 +55,44 @@ describe('changedList', () => {
     const { shown, more } = changedList(items, { x: '2026-11-18' });
     expect(shown.map((i) => i.id)).toEqual(['r', 'a1', 'a2', 'p', 'f']);
     expect(more).toBe(1);
+  });
+});
+
+describe('rootBlockers', () => {
+  it('collapses a chain into its root and lists the issues it holds, nearest first', () => {
+    const rows = [{ key: 'PAY-433', blockedBy: ['PAY-412'] }, { key: 'PAY-418', blockedBy: ['PAY-412'] }, { key: 'PAY-412', blockedBy: ['PAY-431'] }, { key: 'RISK-77', blockedBy: [] }, { key: 'LEDG-203', blockedBy: ['RISK-77'] }];
+    expect(rootBlockers(rows)).toEqual([{ key: 'PAY-431', holding: ['PAY-412', 'PAY-433', 'PAY-418'] }]);
+    expect(rootBlockers(rows, 1).map((r) => r.key)).toEqual(['PAY-431', 'RISK-77']);
+  });
+  it('survives a loop', () => {
+    expect(rootBlockers([{ key: 'A-1', blockedBy: ['B-1'] }, { key: 'B-1', blockedBy: ['A-1'] }])).toEqual([]);
+  });
+});
+
+describe('quietFollowup', () => {
+  const now = Date.parse('2026-11-18T00:00:00Z');
+  const next = { created: '2026-10-20T00:00:00Z' };
+  it('counts an Incident or Bug, or a Task linked to an incident, quiet for 14 days', () => {
+    expect(quietFollowup({ type: 'Incident', next, comments: [], now })).toEqual({ quietDays: 29 });
+    expect(quietFollowup({ type: 'Task', linkedIncident: true, next, comments: [], now })).not.toBeNull();
+    expect(quietFollowup({ type: 'Task', linkedIncident: false, next, comments: [], now })).toBeNull();
+    expect(quietFollowup({ type: 'Story', next, comments: [], now })).toBeNull();
+  });
+  it('ignores bot and app comments when measuring silence; a person breaks it', () => {
+    expect(quietFollowup({ type: 'Bug', next, comments: [c('b', 'automated reminder', '2026-11-17T00:00:00Z', 'bot')].map((x) => ({ ...x, authorType: 'app' })), now })).not.toBeNull();
+    expect(quietFollowup({ type: 'Bug', next, comments: [c('p', 'on it', '2026-11-17T00:00:00Z')], now })).toBeNull();
+  });
+});
+
+describe('register file and history', () => {
+  it('names the period in the file and states range, time, who, rows and hash on the cover line', () => {
+    expect(registerFileName({ from: '2026-07-01', to: '2026-09-30', today: '2026-11-18' })).toBe('flora-decisions_2026-07-01_to_2026-09-30.csv');
+    expect(registerFileName({ today: '2026-11-18' })).toBe('flora-decisions_start_to_2026-11-18.csv');
+    expect(registerCover({ from: '2026-07-01', to: '2026-09-30', generatedAt: '2026-11-18T08:00:00Z', by: 'Mei', rows: 1, sha256: 'abc' }))
+      .toBe('# Flora decision register · range 2026-07-01 to 2026-09-30 · generated 2026-11-18T08:00:00Z · by Mei · 1 row · sha256 of the rows below abc');
+  });
+  it('writes one line per edit with who, when, old and new', () => {
+    expect(historyLine({ field: 'Source', by: 'Mei', at: '2026-11-18T08:00:00Z', old: 'https://a', new: 'https://b' })).toBe('Source · Mei · 2026-11-18 08:00 · https://a → https://b');
+    expect(historyLine({ field: 'Affects', by: 'Mei', at: '2026-11-18T08:00:00Z', old: [], new: ['PAY-431'] })).toBe('Affects · Mei · 2026-11-18 08:00 · none → PAY-431');
   });
 });

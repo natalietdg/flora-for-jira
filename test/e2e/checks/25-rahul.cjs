@@ -14,7 +14,7 @@ module.exports = [
     await page.locator('.register-filters select').selectOption('');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('button', { hasText: 'Download CSV' }).click()]);
     const body = require('fs').readFileSync(await dl.path(), 'utf8');
-    t.expect(body.includes('Issue,Project,Decision,Who,When,Because,Not taken,Settles,Source'), 'CSV header', body.split('\r\n')[0]);
+    t.expect(body.includes('Issue,Issue type,Project,Decision,Who,When,Because,Not taken,Settles,Source,Edit history'), 'CSV header', body.split('\r\n')[1]);
   } },
   { name: 'rahul-03 a comment worded like a decision gets a chip that waits for a press', route: '?demo=unlabelled', viewport: D, run: async (page, t) => {
     t.expect(await t.count('.card-decided') === 0, 'no Decided before the press');

@@ -13,4 +13,6 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 9. On an older Decided, Edit Superseded, pick the later decision. The old card folds to "Superseded by KEY · date"; `floraDecided` counts one less in JQL.
 10. On an issue a decision touches, add an unrelated plain comment. "Needs review" stays. Mark a comment there Done: it clears.
 11. Open My focus: "Changed under you" shows at most five rows, each with evidence and a clear button; clear one, reload, it stays gone. The page loads without 429s in `forge logs`.
-12. `forge logs`: no `error` lines.
+12. My focus: the team view opens with the root blocker row and its held issues folded; "Waiting on your review" lists any issue where you are a named reviewer. Drop a follow-up: it asks why.
+13. Register: set From and To, Download CSV; the file is named with the period and its first line carries the range, generated time, you, row count and SHA-256. Reload: the range is still set.
+14. `forge logs`: no `error` lines.
