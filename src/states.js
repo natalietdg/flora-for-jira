@@ -30,7 +30,10 @@ export function statesOf(comments, overlay = { tags: {}, settles: {} }) {
   const byId = new Map(all.map((c) => [c.id, c]));
   const settled = new Set(Object.values(overlay.settles ?? {}));
   const group = (state) => all.filter((c) => c.state === state);
-  const decided = group('decided').map((c) => ({ ...c, settles: byId.get(overlay.settles?.[c.id]) ?? null }));
+  // A decision another one replaced stays readable but leaves every list: Carry this forward, the register, the index.
+  const replaced = (c) => Boolean(overlay.supersededBy?.[c.id]);
+  const decided = group('decided').filter((c) => !replaced(c)).map((c) => ({ ...c, settles: byId.get(overlay.settles?.[c.id]) ?? null }));
+  const superseded = group('decided').filter(replaced).map((c) => ({ ...c, supersededBy: overlay.supersededBy[c.id] }));
   const nextAll = group('next');
   const latest = nextAll.length ? nextAll[nextAll.length - 1] : null; // one per issue: the latest wins
   const next = latest ? { ...latest, settles: byId.get(overlay.settles?.[latest.id]) ?? null } : null; // a next step can answer a question too
@@ -38,6 +41,7 @@ export function statesOf(comments, overlay = { tags: {}, settles: {} }) {
     open: group('open').filter((c) => !settled.has(c.id)),
     blocked: group('blocked'),
     decided,
+    superseded,
     done: group('done'),
     next,
     nextAll, // every comment marked Next, for the thread list; only the latest leads
@@ -165,10 +169,53 @@ export function decisionFor(states, overlay, key) {
   const touching = states.decided.filter((d) => (overlay?.touches?.[d.id]?.keys ?? []).includes(key));
   return touching.length ? touching[touching.length - 1] : null;
 }
+// Cleared only by an answer: an explicit review against this decision, or a Decided or Done on the dependent issue
+// (typed or tagged) dated after the decision. Jira's `updated` moves on any comment, label or bot, so it never clears.
 export function needsReview(decision, dependent, review) {
-  if (!decision || !dependent?.updated) return false;
+  if (!decision || !dependent) return false;
   if (review?.sourceId === decision.id) return false;
-  return Date.parse(dependent.updated) < Date.parse(decision.created);
+  return !(dependent.answeredAt && Date.parse(dependent.answeredAt) > Date.parse(decision.created));
+}
+// When an issue last answered for itself: its newest Decided or Done, typed or tagged.
+export function answeredAt(comments, overlay) {
+  const s = statesOf(comments ?? [], overlay ?? { tags: {}, settles: {} });
+  const dates = [...s.decided, ...s.superseded, ...s.done].map((c) => c.created).filter(Boolean).sort();
+  return dates.length ? dates[dates.length - 1] : null;
+}
+
+// Anchors: the file paths, config keys, flags or endpoints a decision rests on, named by a person. A comment after the
+// decision that names an anchor is evidence it changed; a PR or commit it names is shown as that evidence. Plain
+// matching only: exact text, or a glob with * for paths. A "Still holds" up to a date clears what came before it.
+const PR_REF = /(https?:\/\/\S+\/(?:pull|pull-requests|merge_requests|commit|commits)\/[\w.-]+)|\b(?:PR|MR)\s*#?(\d+)\b|(?:^|\s)#(\d+)\b/i;
+const globRegex = (anchor) => new RegExp(anchor.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^\\s]*'));
+export const anchorMatches = (anchor, text) => (anchor.includes('*') ? globRegex(anchor).test(text ?? '') : (text ?? '').includes(anchor));
+export function prOf(text) {
+  const m = PR_REF.exec(text ?? '');
+  if (!m) return null;
+  if (m[1]) { const url = m[1].replace(/[.,)]+$/, ''); const n = /\/(?:pull|pull-requests|merge_requests)\/(\d+)/.exec(url)?.[1]; return { label: n ? `PR #${n}` : 'Commit', url }; }
+  return { label: `PR #${m[2] ?? m[3]}`, url: null };
+}
+/** @param {any} decision @param {string[]} anchors @param {any[]} comments @param {{ upTo?: string } | null} [stillHolds] */
+export function anchorHits(decision, anchors, comments, stillHolds = null) {
+  if (!decision || !anchors?.length) return [];
+  const after = Math.max(Date.parse(decision.created), stillHolds?.upTo ? Date.parse(stillHolds.upTo) : 0);
+  const hits = [];
+  for (const c of comments ?? []) {
+    if (c.id === decision.id || Date.parse(c.created) <= after) continue;
+    const touched = anchors.filter((a) => anchorMatches(a, c.markdown));
+    if (touched.length) hits.push({ commentId: c.id, anchors: touched, pr: prOf(c.markdown), by: c.author, at: c.created });
+  }
+  return hits;
+}
+
+// Changed under you: at most five things that moved under the person's work, each with its evidence, oldest first in
+// a fixed order (a decision to review, an anchor touched, a page changed, a follow-up gone quiet). The rest are counted.
+const CHANGED_ORDER = { review: 0, anchor: 1, page: 2, followup: 3 };
+export function changedList(items, cleared = {}, limit = 5) {
+  const open = items.filter((i) => !cleared[i.id]);
+  const age = (i) => (i.at ? Date.parse(i.at) : Infinity);
+  open.sort((a, b) => (CHANGED_ORDER[a.kind] ?? 9) - (CHANGED_ORDER[b.kind] ?? 9) || age(a) - age(b));
+  return { shown: open.slice(0, limit), more: Math.max(0, open.length - limit) };
 }
 
 // The decision register: rows filtered by project and an inclusive date range (YYYY-MM-DD), then as CSV for a spreadsheet.
@@ -183,8 +230,8 @@ export function decisionsCsv(rows) {
   return [CSV_COLUMNS.map(([name]) => name).join(','), ...rows.map((r) => CSV_COLUMNS.map(([, field]) => csvCell(r[field])).join(','))].join('\r\n');
 }
 // The searchable summary written to the flora-states issue property: counts and the latest Decided and Next, short.
-export function stateIndex(states) {
+export function stateIndex(states, overlay = null) {
   const latest = states.decided[states.decided.length - 1];
   const cut = (text) => oneLine(text).slice(0, 250);
-  return { decided: states.decided.length, open: states.open.length, blocked: states.blocked.length, next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(latest.text) : '' };
+  return { decided: states.decided.length, open: states.open.length, blocked: states.blocked.length, next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(latest.text) : '', touches: [...new Set(Object.values(overlay?.touches ?? {}).flatMap((t) => t.keys ?? []))].slice(0, 20) };
 }

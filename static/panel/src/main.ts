@@ -2,14 +2,14 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, blockerCleared, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, sortTeam, statesOf } from '../../../src/states.js';
+import { STATE_WORDS, anchorHits, blockerCleared, changedList, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, sortTeam, statesOf } from '../../../src/states.js';
 import { SAMPLE_CONCLUDED_TEXT, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
 const ALL_STATES: State[] = ['open', 'blocked', 'decided', 'done', 'next', 'concluded'];
 interface Comment { id: string; author: string; authorId: string | null; created: string; markdown: string }
 interface Stated extends Comment { state: State | null; text: string; taggedBy: string | null; settles?: Stated | null }
-interface Overlay { tags: Record<string, { label: State; by: string; at: string; reason?: string; notTaken?: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string; reason?: string }>; owners: Record<string, { accountId: string; name: string; by: string; at: string }>; touches: Record<string, { keys: string[]; pages?: TouchedPage[]; by: string; at: string }>; sources: Record<string, { url: string; by: string; at: string }> }
+interface Overlay { tags: Record<string, { label: State; by: string; at: string; reason?: string; notTaken?: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string; reason?: string }>; owners: Record<string, { accountId: string; name: string; by: string; at: string }>; touches: Record<string, { keys: string[]; pages?: TouchedPage[]; by: string; at: string }>; sources: Record<string, { url: string; by: string; at: string }>; anchors?: Record<string, { items: string[]; by: string; at: string }>; stillHolds?: Record<string, { upTo: string; by: string; at: string; reason?: string }>; supersededBy?: Record<string, { key: string; commentId: string | null; by: string; at: string }> }
 interface FocusItem { ref: string; issueKey: string; kind: string; text: string; who: string; lz: string }
 interface Lanes { today: FocusItem[]; tomorrow: FocusItem[]; later: FocusItem[] }
 type Lane = keyof Lanes;
@@ -20,11 +20,11 @@ type PolicyState = 'scheduled' | 'published' | 'cancelled';
 interface PolicyFlag { pageId: string; title: string; pageTitle?: string; version: number; effectiveDate: string | null; proposal?: string; proposalId?: string; state?: PolicyState; reason?: string | null; change?: { newText: string; oldText: string | null; more: number } | null; newText?: string; oldText?: string | null; more?: number; at: string; by?: string; mergedBy?: string; confirmedBy?: string; confirmedAt?: string; changedBy?: string; changedAt?: string }
 interface Status { name: string; category: 'new' | 'indeterminate' | 'done' | null }
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; status?: Status | null; focus?: Focus; policyFlags?: PolicyFlag[]; candidates?: FocusItem[] }
-interface States { nextAll?: Stated[]; open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; concluded: Stated[]; unmarked: number; total: number }
+interface States { superseded?: (Stated & { supersededBy: { key: string; commentId: string | null; by: string; at: string } })[]; nextAll?: Stated[]; open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; concluded: Stated[]; unmarked: number; total: number }
 // Waiting on you: one row per thing that waits for this person, each behind a comment someone wrote or a link someone set.
 interface WaitingRow { key: string; summary: string; kind: 'owner' | 'blocker' | 'link' | 'slack'; line: string; by: string | null; since: string | null }
 interface ConcludedRow { key: string; summary: string; status: string; line: string; by: string; at: string }
-interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null }
+interface Related { key: string; summary: string; status: string; category: 'new' | 'indeterminate' | 'done' | null; owner: string | null; ownerId: string | null; updated: string | null; link: string | null; answeredAt?: string | null }
 
 // The bridge only works inside Jira's iframe, so it loads lazily; a preview or the seeded demo never touches it.
 type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; router: { open: (url: string) => Promise<void> }; view: { getContext: () => Promise<unknown>; close: (payload?: unknown) => Promise<void>; theme: { enable: () => Promise<void> } }; Modal: new (opts: { resource: string; size?: string; context?: Record<string, unknown>; onClose?: (payload?: unknown) => void }) => { open: () => Promise<void> } };
@@ -103,7 +103,7 @@ const DEMO: Discussion = {
     today: [{ ref: 'PAY-412|dep:PAY-431', issueKey: 'PAY-412', kind: 'Needs review', text: 'PAY-431 · Webhook retries', who: 'Arjun', lz: 'warn' }, { ref: 'PAY-405|next:c3', issueKey: 'PAY-405', kind: 'Next', text: 'Send the partner the new rate-limit numbers.', who: 'Mei', lz: 'next' }],
     tomorrow: [{ ref: 'PAY-412|next:c8', issueKey: 'PAY-412', kind: 'Next', text: 'Roll the flag to 10% in production, after PAY-431 lands.', who: 'Mei', lz: 'next' }],
     later: [] } },
-  overlay: { tags: { c6: { label: 'open', by: 'Arjun', at: '2026-11-10T09:00:00.000Z' } }, settles: { c4: 'c3' }, reviews: {}, owners: { c4: { accountId: 'mei', name: 'Mei', by: 'Arjun', at: '2026-11-04T10:10:00.000Z' } }, touches: { c4: { keys: ['PAY-431', 'PAY-440'], by: 'Arjun', at: '2026-11-04T10:12:00.000Z' } }, sources: { c4: { url: 'https://paymentsteam.slack.com/archives/C01PAY/p1762250700000100', by: 'Arjun', at: '2026-11-04T10:06:00.000Z' } } },
+  overlay: { tags: { c6: { label: 'open', by: 'Arjun', at: '2026-11-10T09:00:00.000Z' } }, settles: { c4: 'c3' }, reviews: {}, owners: { c4: { accountId: 'mei', name: 'Mei', by: 'Arjun', at: '2026-11-04T10:10:00.000Z' } }, touches: { c4: { keys: ['PAY-431', 'PAY-440'], by: 'Arjun', at: '2026-11-04T10:12:00.000Z' } }, anchors: { c4: { items: ['MAX_RETRIES'], by: 'Arjun', at: '2026-11-04T10:13:00.000Z' } }, stillHolds: {}, supersededBy: {}, sources: { c4: { url: 'https://paymentsteam.slack.com/archives/C01PAY/p1762250700000100', by: 'Arjun', at: '2026-11-04T10:06:00.000Z' } } },
   comments: [
     { id: 'c1', author: 'Mei', authorId: 'mei', created: '2026-11-04T09:00:00.000Z', markdown: 'Proposing we cap at 5 retries with backoff, thoughts?' },
     { id: 'c2', author: 'Arjun', authorId: 'arjun', created: '2026-11-04T09:20:00.000Z', markdown: '5 feels high given the partner rate limit, what about 3?' },
@@ -113,12 +113,13 @@ const DEMO: Discussion = {
     { id: 'c6', author: 'Sam', authorId: 'sam', created: '2026-11-10T11:00:00.000Z', markdown: 'When do we roll to production?' },
     { id: 'c7', author: 'Mei', authorId: 'mei', created: '2026-11-10T11:30:00.000Z', markdown: '**Done:** PR #209 merged, flag payout-retry enabled in staging.' },
     { id: 'c8', author: 'Mei', authorId: 'mei', created: '2026-11-11T09:00:00.000Z', markdown: '**Next:** roll the flag to 10% in production, after PAY-431 lands.' },
+    { id: 'c10', author: 'Arjun', authorId: 'arjun', created: '2026-11-15T22:40:00.000Z', markdown: 'Hotfix https://github.com/acme/payouts/pull/231 merged during the incident, sets MAX_RETRIES=5 for now.' },
   ],
   // The lead-time case: a page change approved on the 13th that publishes on 1 Dec, waiting for this issue's answer.
   policyFlags: samplePolicyFlags() as PolicyFlag[],
 };
 const DEMO_RELATED: Related[] = [
-  { key: 'PAY-431', summary: 'Webhook retries', status: 'In review', category: 'indeterminate', owner: 'Arjun', ownerId: 'arjun', updated: '2026-11-03T15:00:00.000Z', link: 'is blocked by' },
+  { key: 'PAY-431', summary: 'Webhook retries', status: 'In review', category: 'indeterminate', owner: 'Arjun', ownerId: 'arjun', updated: '2026-11-03T15:00:00.000Z', link: 'is blocked by', answeredAt: null },
   { key: 'PAY-398', summary: 'Idempotency keys for payouts', status: 'Done', category: 'done', owner: 'Sam', ownerId: 'sam', updated: '2026-11-06T09:00:00.000Z', link: null },
   { key: 'PAY-440', summary: 'Runbook: payout retries', status: 'To do', category: 'new', owner: null, ownerId: null, updated: '2026-11-02T09:00:00.000Z', link: 'relates to' },
 ];
@@ -139,7 +140,7 @@ async function load(): Promise<void> {
     // ?demo=unlabelled: the same thread before anyone marked anything, the way most real threads arrive.
     // ?demo=done: the issue is Done with no conclusion yet, so the Concluded form shows. ?demo=concluded: the card.
     const which = params.get('demo');
-    across = sampleAcross(); team = demoTeam(savedDemoTeam());
+    across = sampleAcross(); team = demoTeam(savedDemoTeam()); changed = { items: sampleChanged(), cleared: {} };
     if (which === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     const done: Status = { name: 'Done', category: 'done' };
     const concludedComment: Comment = { id: 'c9', author: 'Mei', authorId: 'mei', created: '2026-11-14T10:00:00.000Z', markdown: '**Concluded:** payout retries on in production at 10%.\n\nResult: 0 double payouts in the first 1,000 retries.\n\nImpact: PAY-433 and PAY-418 can start.' };
@@ -174,10 +175,11 @@ const loadWaiting = async (): Promise<WaitingRow[]> => { const r = (await invoke
 async function loadFocusPage(): Promise<void> {
   focusOnly = true;
   void loadTeam(null);
-  const [mine, rows, week] = await Promise.all([invoke('myFocus') as Promise<{ me: Discussion['me']; focus: Focus; candidates: FocusItem[]; across?: AcrossRow[]; acrossError?: string }>, loadWaiting(), invoke('concludedWeek') as Promise<{ rows?: ConcludedRow[] }>]);
+  const [mine, week] = await Promise.all([invoke('myFocus') as Promise<{ me: Discussion['me']; focus: Focus; candidates: FocusItem[]; across?: AcrossRow[]; acrossError?: string; waiting?: WaitingRow[]; waitingError?: string; changed?: { items: ChangedItem[]; cleared: Record<string, string> } }>, invoke('concludedWeek') as Promise<{ rows?: ConcludedRow[] }>]);
   const { me, focus, candidates } = mine;
   across = mine.across ?? []; acrossError = mine.acrossError ?? '';
-  waiting = rows; concludedWeek = week.rows ?? [];
+  waiting = mine.waiting ?? []; waitingError = mine.waitingError ?? ''; concludedWeek = week.rows ?? [];
+  changed = mine.changed ?? { items: [], cleared: {} };
   discussion = { comments: [], overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, me, summary: 'My focus', project: '', focus, candidates };
   render();
 }
@@ -663,6 +665,52 @@ function waitingLane(rows: WaitingRow[] | null, inDayModal = false): HTMLElement
   });
   return box;
 }
+// Changed under you: up to five things that moved under your work, each with its evidence and one action that clears it.
+interface ChangedItem { id: string; kind: 'review' | 'anchor' | 'page' | 'followup'; key: string; text: string; evidence: string; url: string | null; at: string | null; clear: Record<string, unknown> & { action: string } }
+let changed: { items: ChangedItem[]; cleared: Record<string, string> } | null = null;
+const CHANGED_WORD: Record<ChangedItem['kind'], string> = { review: 'Needs review', anchor: 'Anchor changed', page: 'Page changed', followup: 'Follow-up quiet' };
+const CLEAR_WORD: Record<string, string> = { review: 'Mark unaffected', stillHolds: 'Still holds', policyComplies: 'Still complies', dismiss: 'Drop it' };
+const sampleChanged = (): ChangedItem[] => [
+  { id: 'review:RISK-77:c2:PAY-405', kind: 'review', key: 'PAY-405', text: 'RISK-77 decided: hold refunds 7 days', evidence: 'Lena · 2026-11-08', url: null, at: '2026-11-08T10:00:00.000Z', clear: { action: 'review' } },
+  { id: 'anchor:PAY-412:c4:c10', kind: 'anchor', key: 'PAY-412', text: 'One shared retry budget: max 3 retries', evidence: 'PR #231 changed MAX_RETRIES', url: 'https://github.com/acme/payouts/pull/231', at: '2026-11-15T22:40:00.000Z', clear: { action: 'stillHolds' } },
+  { id: 'page:PAY-412:4210:4', kind: 'page', key: 'PAY-412', text: '“Runbook: payout retries” is now version 4', evidence: 'Dana · effective 2026-12-01', url: null, at: '2026-11-13T10:00:00.000Z', clear: { action: 'policyComplies' } },
+  { id: 'followup:PAY-377:c3', kind: 'followup', key: 'PAY-377', text: 'Add an alert when retries run out', evidence: 'Incident · no update for 21 days', url: null, at: '2026-10-28T09:00:00.000Z', clear: { action: 'dismiss' } },
+];
+async function clearChanged(item: ChangedItem): Promise<void> {
+  if (!changed) return;
+  changed.cleared[item.id] = new Date().toISOString(); // gone from the lane at once; the answer is written behind it
+  render();
+  if (demo()) return;
+  const c = item.clear;
+  const result = (c.action === 'review' ? await invoke('review', { issueKey: c.issueKey, dependentKey: c.dependentKey, sourceId: c.sourceId, reason: 'Checked from My focus' })
+    : c.action === 'stillHolds' ? await invoke('stillHolds', { issueKey: c.issueKey, decidedId: c.decidedId, upTo: c.upTo })
+    : c.action === 'policyComplies' ? await invoke('policyComplies', { issueKey: c.issueKey, pageId: c.pageId, version: c.version })
+    : await invoke('clearChanged', { id: item.id })) as { error?: string };
+  if (result?.error) { delete changed.cleared[item.id]; flash(result.error, true); render(); }
+}
+function changedSection(): HTMLElement | null {
+  if (!changed) return null;
+  const { shown, more } = changedList(changed.items, changed.cleared) as { shown: ChangedItem[]; more: number };
+  if (!shown.length) return null;
+  const box = el('section', 'waiting changed');
+  const head = el('div', 'section-head');
+  head.append(el('h2', undefined, 'Changed under you'), el('span', 'small', `${shown.length + more}${more ? ` · showing ${shown.length}` : ''}`));
+  box.append(head);
+  for (const item of shown) {
+    const row = el('div', 'waiting-row changed-row');
+    const top = el('p', 'focus-top');
+    top.append(lozenge(CHANGED_WORD[item.kind], 'warn'), issueAnchor(item.key, 'key', item.key));
+    const line = el('span', 'focus-text'); line.append(withKeys(item.text)); top.append(line);
+    const evidence = el('p', 'small muted');
+    if (item.url) { const a = el('a', 'row-link', item.evidence); a.href = item.url; a.target = '_blank'; a.rel = 'noopener'; evidence.append(a); } else evidence.append(item.evidence);
+    const clear = el('button', 'link', CLEAR_WORD[item.clear.action] ?? 'Clear'); clear.type = 'button';
+    clear.addEventListener('click', () => void clearChanged(item));
+    evidence.append(' · ', clear);
+    row.append(top, evidence);
+    box.append(row);
+  }
+  return box;
+}
 // Your list: what you wrote or own and what waits on you, one ranking, each issue once. Errors say so; empty says so.
 interface ListItem { label: string; text: string; who: string; since: string | null; group: number }
 interface ListRow extends ListItem { key: string; summary: string; more: number; others: ListItem[]; red: boolean }
@@ -859,13 +907,73 @@ function whyForm(item: Stated): HTMLElement {
   return form;
 }
 
+// Anchors: what a decision rests on (a path, config key, flag, endpoint). A later comment naming one is the evidence.
+const decisionHits = (item: Stated) => anchorHits(item, discussion?.overlay.anchors?.[item.id]?.items ?? [], discussion?.comments ?? [], discussion?.overlay.stillHolds?.[item.id]) as { commentId: string; anchors: string[]; pr: { label: string; url: string | null } | null; by: string; at: string }[];
+function anchorEvidence(item: Stated, hits: ReturnType<typeof decisionHits>): HTMLElement {
+  const box = el('div', 'anchor-hit');
+  const last = hits[hits.length - 1]!;
+  const line = el('p', 'small');
+  line.append(lozenge('Needs review', 'warn'), ' ');
+  if (last.pr?.url) { const a = el('a', 'row-link', last.pr.label); a.href = last.pr.url; a.target = '_blank'; a.rel = 'noopener'; line.append(a); } else line.append(last.pr?.label ?? `${last.by}'s comment`);
+  line.append(` changed ${last.anchors.join(', ')} · ${when(last.at)}${hits.length > 1 ? ` · +${hits.length - 1} more` : ''}`);
+  const holds = el('button', 'link', 'Still holds'); holds.type = 'button';
+  holds.addEventListener('click', () => void stillHolds(item.id, last.at));
+  box.append(line, holds);
+  return box;
+}
+async function stillHolds(decidedId: string, upTo: string): Promise<void> {
+  if (!discussion) return;
+  if (demo()) { (discussion.overlay.stillHolds ??= {})[decidedId] = { upTo, by: discussion.me.displayName, at: new Date().toISOString() }; render(); return; }
+  applyOverlay((await invoke('stillHolds', { issueKey, decidedId, upTo })) as { overlay?: Overlay; error?: string });
+}
+function anchorsRow(item: Stated): RowSpec {
+  const items = discussion?.overlay.anchors?.[item.id]?.items ?? [];
+  let value: HTMLElement | null = null;
+  if (items.length) { value = el('span', 'row-chips'); for (const a of items) value.append(el('code', 'chip', a)); }
+  return { tag: 'Anchors', value, empty: 'none', editor: (close) => {
+    const input = el('input'); input.placeholder = 'MAX_RETRIES, services/payouts/retry/*'; input.value = items.join(', '); input.setAttribute('aria-label', 'Anchors, comma separated');
+    return editor(input, () => saveAnchors(item.id, input.value.split(',').map((a) => a.trim()).filter(Boolean)), close);
+  } };
+}
+async function saveAnchors(decidedId: string, items: string[]): Promise<void> {
+  if (!discussion) return;
+  if (demo()) { const anchors = (discussion.overlay.anchors ??= {}); if (items.length) anchors[decidedId] = { items, by: discussion.me.displayName, at: new Date().toISOString() }; else delete anchors[decidedId]; render(); return; }
+  applyOverlay((await invoke('anchors', { issueKey, decidedId, items })) as { overlay?: Overlay; error?: string });
+}
+// Superseded by: another Decided, here or on another issue, replaces this one. The old one folds and leaves the lists.
+function supersedeRow(item: Stated, states: States): RowSpec {
+  return { tag: 'Superseded', value: null, empty: 'no', editor: (close) => {
+    const wrap = el('div', 'row-editor-fields');
+    const here = el('select', 'pick'); here.setAttribute('aria-label', 'A later decision on this issue');
+    here.append(new Option('A later decision here…', ''), ...states.decided.filter((d) => d.id !== item.id && Date.parse(d.created) > Date.parse(item.created)).map((d) => new Option(firstLine(withoutReason(d.text)).slice(0, 60), d.id)));
+    const other = el('input'); other.placeholder = 'or an issue key, like PAY-520'; other.setAttribute('aria-label', 'Issue key of the replacing decision');
+    wrap.append(here, other);
+    return editor(wrap, () => supersede(item.id, here.value ? issueKey : other.value.trim().toUpperCase(), here.value || null), close);
+  } };
+}
+async function supersede(decidedId: string, byKey: string, byCommentId: string | null): Promise<void> {
+  if (!discussion) return;
+  if (byKey && !/^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(byKey)) { flash('Use an issue key, like PAY-520', true); return; }
+  if (demo()) { const map = (discussion.overlay.supersededBy ??= {}); if (byKey) map[decidedId] = { key: byKey, commentId: byCommentId, by: discussion.me.displayName, at: new Date().toISOString() }; else delete map[decidedId]; render(); return; }
+  applyOverlay((await invoke('supersede', { issueKey, decidedId, byKey, byCommentId })) as { overlay?: Overlay; error?: string });
+}
+function supersededCard(item: NonNullable<States['superseded']>[number]): HTMLElement {
+  const card = el('details', 'card card-superseded');
+  const summary = el('summary', 'small');
+  summary.append(lozenge('Superseded', 'neutral'), ` by `, el('b', 'key', item.supersededBy.key), ` · ${when(item.supersededBy.at)} · ${firstLine(withoutReason(item.text)).slice(0, 80)}`);
+  const restore = el('button', 'link', 'Undo'); restore.type = 'button'; restore.addEventListener('click', () => void supersede(item.id, '', null));
+  card.append(summary, el('p', 'original-text', item.text), restore);
+  return card;
+}
 // Carry this forward: the decision as its title, then its rows (why, not taken, owner, answers, affects, source),
 // and the original wording folded under them.
 function decidedCard(item: Stated & { settles: Stated | null }, states: States): HTMLElement {
   const card = el('article', 'card card-decided');
   card.append(controlHead(item));
   card.append(el('h3', 'card-title', firstLine(withoutReason(item.text)).replace(/\.$/, '')));
-  card.append(foldedRows([...clauseRows(item), ownerRow(item), answersRow(item, states), affectsRow(item), sourceRow(item)]));
+  const hits = decisionHits(item);
+  if (hits.length) card.append(anchorEvidence(item, hits));
+  card.append(foldedRows([...clauseRows(item), ownerRow(item), answersRow(item, states), affectsRow(item), anchorsRow(item), sourceRow(item), supersedeRow(item, states)]));
   const original = el('details', 'original');
   original.append(el('summary', undefined, 'Original decision'), el('p', 'original-text', item.text));
   card.append(original);
@@ -1534,7 +1642,7 @@ function paint(): void {
   if (inModal) { panel.replaceChildren(dayModalContent(states)); return; }
   if (focusOnly) {
     const week = concludedTray(concludedWeek);
-    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), listSection(), focusBox(states), teamSection(), registerSection(), ...(week ? [week] : []), channelsMine());
+    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), ...(() => { const c = changedSection(); return c ? [c] : []; })(), listSection(), focusBox(states), teamSection(), registerSection(), ...(week ? [week] : []), channelsMine());
     if (dayOpen && demo()) panel.append(dayOverlay(states));
     return;
   }
@@ -1566,6 +1674,7 @@ function paint(): void {
     const flags = discussion.policyFlags ?? [];
     const main = el('div', 'main');
     if (states.decided.length) main.append(section('Carry this forward'), ...states.decided.map((item) => decidedCard(item, states)));
+    if (states.superseded?.length) main.append(...states.superseded.map(supersededCard));
     const stillBlocked = states.blocked.filter((b) => !blockerDone(b));
     const cleared = states.blocked.filter(blockerDone);
     const unresolved = [...states.open, ...stillBlocked];

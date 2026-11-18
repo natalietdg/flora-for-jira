@@ -44,6 +44,6 @@ describe('decision register', () => {
 describe('stateIndex', () => {
   it('counts states and keeps the latest Decided and Next short', () => {
     const s = statesOf([c('a', '**Decided:** one budget'), c('b', '**Open:** which queue?'), c('d', '**Next:** ship it\nmore')]);
-    expect(stateIndex(s)).toEqual({ decided: 1, open: 1, blocked: 0, next: 'ship it', latestDecided: 'one budget' });
+    expect(stateIndex(s, { touches: { a: { keys: ['PAY-431', 'PAY-440'] } } })).toEqual({ decided: 1, open: 1, blocked: 0, next: 'ship it', latestDecided: 'one budget', touches: ['PAY-431', 'PAY-440'] });
   });
 });

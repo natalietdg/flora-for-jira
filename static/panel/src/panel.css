@@ -352,3 +352,9 @@ body.demo .panel { padding: 12px 0 24px; }
 .register-row .small b { color: var(--muted); font-weight: 600; }
 .decision-chip { display: inline-block; margin-top: 4px; }
 .write-label { display: inline-flex; gap: 6px; align-items: center; }
+.changed-row .focus-top .key { text-decoration: none; }
+.anchor-hit { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 4px 0 8px; padding: 6px 10px; border-radius: 3px; background: var(--warn-bg); }
+.anchor-hit .small { color: var(--fg); }
+.card-superseded { padding: 8px 16px; }
+.card-superseded > summary { cursor: pointer; list-style: none; }
+.row-editor-fields { display: grid; gap: 6px; }

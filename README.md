@@ -18,10 +18,13 @@ Open an issue and the Flora panel shows the context for the next action. The ori
 - **Next.** The latest Next comment, who owns it, the question it answers, and "Waiting on PAY-431: In review · Arjun" when Jira says this issue is blocked.
 - **Carry this forward.** Each Decided: owner and recorder kept apart, Because, Settles, Ruled out, the issues and pages it touches, where it was made (a Slack or meeting link), the original wording.
 - **Still unresolved.** Open questions with any later step that came after them, and blockers with the issue they name.
-- **Affected work.** Issues linked in Jira or named in stated comments, with status and owner. An issue a decision touches and that was last updated before that decision shows "Needs review", the decision quoted, and two actions: Unaffected (with a reason) or Ask the decision owner, the recorder and the issue owner in one editable comment.
+- **Affected work.** Issues linked in Jira or named in stated comments, with status and owner. An issue a decision touches shows "Needs review" until it answers: an explicit Unaffected against that decision, or its own Decided or Done dated after the decision. Jira's "updated" moves on any comment, label or bot, so it never clears the flag. The card quotes the decision and offers and two actions: Unaffected (with a reason) or Ask the decision owner, the recorder and the issue owner in one editable comment.
 - **Page changed.** When Policy review merges a page that names this issue, the card shows the page, its new version and who merged it. Still complies records a comment on the issue in your name and a footer comment on the page.
 - **Original thread.** Chronological, nothing hidden. Drag a comment onto a state to mark it (your own) or tag it (anyone else's). Mark as Decided asks why.
 - **Mark as leaves your words alone.** Marking your own comment stores the state beside it, in the issue property, the same way a tag does; the comment is not edited. Tick "Also write the label into my comment" at the foot of the panel to put `**Decided:**` into the text instead, so it survives an uninstall. Labels you type yourself keep working.
+- **Anchors.** A Decided can name what it rests on: a file path (`services/payouts/retry/*`), a config key (`MAX_RETRIES`), a flag or an endpoint. A later comment on the issue that names an anchor turns the card to "Needs review · PR #231 changed MAX_RETRIES", with the PR or commit link from that comment as evidence; "Still holds" clears it up to that date. Matching is exact text or a `*` glob, nothing else. Forge has no supported read of the Jira development panel (the `dev-status` API is private, and `devinfo` reads only data an app wrote itself), so the evidence is a comment that names the anchor: paste the PR or commit link, or let a GitHub or Bitbucket automation comment on merge.
+- **Superseded by.** A Decided can point to the decision that replaced it, on the same issue or another key. The old card folds to "Superseded by PAY-520 · date" and leaves Carry this forward, the register, the JQL index and Rovo's answers.
+- **Changed under you.** At the top of My focus, at most five rows, each with its evidence and one button that clears it: a decision elsewhere that touches your issue (Mark unaffected), an anchor a later comment changed (Still holds), a page change you have not answered (Still complies), and an Incident or Bug whose Next has had no update for 14 days (Drop it). The rest are counted, not listed.
 - **Decision register.** On My focus, every Decided in your projects with who, when, Because, Not taken, the question it settles and its source. Filter by project and date, then Download CSV.
 - **Unmarked thread.** When nothing is marked yet, the latest comment from each person, with Mark as and Tag as visible.
 
@@ -36,7 +39,7 @@ Two suggestions are read from wording, and both are labelled and wait for a pres
 ```
 nvm use 22
 npm install && npm --prefix static/panel install
-npm test                                   # 32 tests: states, waiting on you, conclusions, channels, sample thread
+npm test                                   # vitest: states, staleness, register, channels, sample thread
 npm run build                              # builds the panel into static/panel/dist
 forge register "Flora" --accept-terms   # once, rewrites app.id in manifest.yml
 forge lint && forge deploy && forge install      # Jira, your dev site
@@ -58,10 +61,14 @@ From `manifest.yml`:
 | `read:page:confluence`, `write:page:confluence` | the `petal-decisions` property on a touched page |
 | `write:comment:confluence` | the footer comment on a touched page, and on Still complies |
 
+## Load
+
+My focus is one resolver call. Searches follow Jira's page cursor (up to 100 issues each, 200 for the register) instead of stopping at 50, each issue's comments are read once per call, five issues at a time, and an issue whose `flora-states` index says nothing is marked is not read at all.
+
 ## Where things are stored
 
 - **On the issue.** Tags (yours and readers'), settles, owners, touches, reviews and sources are one issue property (`petal-overlay`), so they stay with the issue after uninstall. Jira caps a property at 32 KB; a save past it is refused with "Not saved · KEY picks are full (32 KB)". Labels go into your comment text only when you tick the box or type them.
-- **Searchable.** A second, small property, `flora-states`, holds the counts and the latest Decided and Next, refreshed when the panel reads the issue or a state changes. The manifest indexes it (`jira:entityProperty`), so JQL finds it: `floraDecided > 0`, `floraOpen > 0 AND project = PAY`, `floraDecision ~ "production"`, `floraBlocked > 0 ORDER BY updated`. Policy review writes `policy-review-flags` on merge; Petal reads it for the Page changed card.
+- **Searchable.** A second, small property, `flora-states`, holds the counts and the latest Decided and Next, refreshed when the panel reads the issue or a state changes. The manifest indexes it (`jira:entityProperty`), so JQL finds it: `floraDecided > 0`, `floraOpen > 0 AND project = PAY`, `floraDecision ~ "production"`, `floraBlocked > 0 ORDER BY updated`, and `floraTouches = "PAY-431"` for decisions that name PAY-431 as affected. Policy review writes `policy-review-flags` on merge; Petal reads it for the Page changed card.
 - **On the page.** A touched Confluence page gets a footer comment and a `petal-decisions` property that the Policy review board reads. Nothing on the page is changed.
 - **In Forge storage.** Your focus lanes, the channel webhooks and signing secret (as a Forge secret), Slack pairings and 15-minute pairing codes.
 

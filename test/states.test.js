@@ -71,17 +71,20 @@ describe('adf', () => {
 
 describe('stale dependents', () => {
   const decision = { id: 'd1', created: '2026-11-04T10:00:00.000Z' };
-  it('needs review when the decision is newer than the dependent\'s last update', () => {
-    expect(needsReview(decision, { updated: '2026-11-03T00:00:00.000Z' }, undefined)).toBe(true);
-    expect(needsReview(decision, { updated: '2026-11-06T00:00:00.000Z' }, undefined)).toBe(false);
+  it('is not cleared by an unrelated update: Jira\'s updated moves on any comment', () => {
+    expect(needsReview(decision, { updated: '2026-11-06T00:00:00.000Z', answeredAt: null }, undefined)).toBe(true);
   });
-  it('is cleared by a confirmation for that decision, not an older one', () => {
-    expect(needsReview(decision, { updated: '2026-11-03T00:00:00.000Z' }, { sourceId: 'd1' })).toBe(false);
-    expect(needsReview(decision, { updated: '2026-11-03T00:00:00.000Z' }, { sourceId: 'd0' })).toBe(true);
+  it('is cleared when the dependent answers for itself after the decision, not before', () => {
+    expect(needsReview(decision, { answeredAt: '2026-11-05T00:00:00.000Z' }, undefined)).toBe(false);
+    expect(needsReview(decision, { answeredAt: '2026-11-03T00:00:00.000Z' }, undefined)).toBe(true);
   });
-  it('never flags without a decision or an update time', () => {
-    expect(needsReview(null, { updated: '2026-11-03T00:00:00.000Z' }, undefined)).toBe(false);
-    expect(needsReview(decision, { updated: null }, undefined)).toBe(false);
+  it('is cleared by an explicit review for that decision, not an older one', () => {
+    expect(needsReview(decision, { answeredAt: null }, { sourceId: 'd1' })).toBe(false);
+    expect(needsReview(decision, { answeredAt: null }, { sourceId: 'd0' })).toBe(true);
+  });
+  it('never flags without a decision or a dependent', () => {
+    expect(needsReview(null, { answeredAt: null }, undefined)).toBe(false);
+    expect(needsReview(decision, null, undefined)).toBe(false);
     expect(latestDecision({ decided: [] })).toBeNull();
   });
 });

@@ -8,5 +8,9 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 4. Place one item in Today by drag or the day picker; reload; it is still there.
 5. Open a Done issue without a conclusion. The Concluded form shows; record one; the card replaces the hero and the comment is on the issue in your name.
 6. Open an issue the Policy review page names. The Page changed card shows the latest flag with its state and a spoken date; "Still complies" writes the comment.
-7. Mark one of your own comments as Decided from the thread. The card appears; the label is in your comment text.
-8. `forge logs`: no `error` lines.
+7. Mark one of your own comments as Decided from the thread. The card appears; the comment text is unchanged unless "Also write the label into my comment" is ticked.
+8. On a Decided card, Edit Anchors, add `MAX_RETRIES`. Comment "PR https://github.com/acme/payouts/pull/231 sets MAX_RETRIES=5" on the issue, reopen the panel: the card shows "Needs review · PR #231 changed MAX_RETRIES"; Still holds clears it.
+9. On an older Decided, Edit Superseded, pick the later decision. The old card folds to "Superseded by KEY · date"; `floraDecided` counts one less in JQL.
+10. On an issue a decision touches, add an unrelated plain comment. "Needs review" stays. Mark a comment there Done: it clears.
+11. Open My focus: "Changed under you" shows at most five rows, each with evidence and a clear button; clear one, reload, it stays gone. The page loads without 429s in `forge logs`.
+12. `forge logs`: no `error` lines.
