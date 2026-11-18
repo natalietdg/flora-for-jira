@@ -76,7 +76,7 @@ const DEMO: Discussion = {
   status: { name: 'In progress', category: 'indeterminate' },
   // Set yesterday, so the demo opens on the start-of-day prompt; one item comes from another issue.
   focus: { date: '2026-11-12', expanded: true, lanes: {
-    today: [{ ref: 'PAY-412|dep:PAY-431', issueKey: 'PAY-412', kind: 'Needs review', text: 'PAY-431 · Webhook retries', who: 'Arjun', lz: 'warn' }, { ref: 'PAY-420|next:c3', issueKey: 'PAY-420', kind: 'Next', text: 'Send the partner the new rate-limit numbers.', who: 'Mei', lz: 'next' }],
+    today: [{ ref: 'PAY-412|dep:PAY-431', issueKey: 'PAY-412', kind: 'Needs review', text: 'PAY-431 · Webhook retries', who: 'Arjun', lz: 'warn' }, { ref: 'PAY-405|next:c3', issueKey: 'PAY-405', kind: 'Next', text: 'Send the partner the new rate-limit numbers.', who: 'Mei', lz: 'next' }],
     tomorrow: [{ ref: 'PAY-412|next:c8', issueKey: 'PAY-412', kind: 'Next', text: 'Roll the flag to 10% in production, after PAY-431 lands.', who: 'Mei', lz: 'next' }],
     later: [] } },
   overlay: { tags: { c6: { label: 'open', by: 'Arjun', at: '2026-11-10T09:00:00.000Z' } }, settles: { c4: 'c3' }, reviews: {}, owners: { c4: { accountId: 'mei', name: 'Mei', by: 'Arjun', at: '2026-11-04T10:10:00.000Z' } }, touches: { c4: { keys: ['PAY-431', 'PAY-440'], by: 'Arjun', at: '2026-11-04T10:12:00.000Z' } }, sources: { c4: { url: 'https://paymentsteam.slack.com/archives/C01PAY/p1762250700000100', by: 'Arjun', at: '2026-11-04T10:06:00.000Z' } } },
@@ -123,7 +123,7 @@ async function load(): Promise<void> {
       : which === 'done' ? { ...DEMO, status: done, comments: [...DEMO.comments] }
       : which === 'concluded' ? { ...DEMO, status: done, comments: [...DEMO.comments, concludedComment] }
       : DEMO;
-    render(); return;
+    render(); restoreView(); return;
   }
   const context = (await view.getContext()) as { siteUrl?: string; extension?: { type?: string; issue?: { key?: string }; project?: { key?: string } } };
   siteUrl = context.siteUrl ?? '';
@@ -131,10 +131,10 @@ async function load(): Promise<void> {
   issueKey = context.extension?.issue?.key ?? '';
   projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
   const modal = (context as { extension?: { modal?: { focusModal?: boolean; issueKey?: string; projectKey?: string } } }).extension?.modal;
-  if (modal?.focusModal) { inModal = true; issueKey = modal.issueKey ?? ''; projectKey = modal.projectKey ?? ''; if (issueKey) { [, waiting] = await Promise.all([reload(), loadWaiting()]); render(); } else await loadFocusPage(); return; }
+  if (modal?.focusModal) { inModal = true; modalMode = 'lanes'; issueKey = modal.issueKey ?? ''; projectKey = modal.projectKey ?? ''; if (issueKey) { [, waiting] = await Promise.all([reload(), loadWaiting()]); render(); } else await loadFocusPage(); return; }
   if (!issueKey) { await loadFocusPage(); return; }
   await reload();
-  if (shouldAsk(focusOf())) void openDayModal();
+  restoreView();
 }
 
 // Related issues load after the first paint; the panel never waits on them.
@@ -173,6 +173,12 @@ function stateSelect(current: State | null, onPick: (state: State | '') => void,
 
 // In the demo there is no Forge behind the panel, so overlay changes apply locally and comments are described, not posted.
 let isDemo = false;
+// Where the person was: scroll and the unfolded questions, per issue, kept for this tab.
+const viewKey = (): string => `flora:view:${issueKey}`;
+function saveView(): void { try { sessionStorage.setItem(viewKey(), JSON.stringify({ y: window.scrollY, q: heroQOpen })); } catch { /* storage blocked */ } }
+function restoreView(): void { try { const v = JSON.parse(sessionStorage.getItem(viewKey()) ?? 'null') as { y: number; q: boolean } | null; if (v) { heroQOpen = v.q; render(); window.scrollTo(0, v.y); } } catch { /* nothing saved */ } }
+let scrollTimer = 0;
+window.addEventListener('scroll', () => { clearTimeout(scrollTimer); scrollTimer = window.setTimeout(saveView, 200); });
 const demo = (): boolean => isDemo;
 
 async function policyComplies(f: PolicyFlag): Promise<void> {
@@ -391,6 +397,8 @@ function withKeys(text: string): HTMLElement {
 }
 
 // The hero: the next move in large type, who owns it, and on the right what its own sentence says must happen first.
+let heroQOpen = false; // the open questions unfolded under the next step
+const ago = (iso: string): string => { const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return d < 1 ? 'today' : `${d} day${d === 1 ? '' : 's'} ago`; };
 function hero(next: Stated & { settles: Stated | null }, states: States): HTMLElement {
   const card = el('section', 'hero');
   const left = el('div', 'hero-main');
@@ -402,11 +410,12 @@ function hero(next: Stated & { settles: Stated | null }, states: States): HTMLEl
   meta.append(avatar(next.author), document.createTextNode(`${next.author} · ${when(next.created)}`));
   left.append(meta);
   // How many open questions still wait, as a jump to them; the Answers row below carries the pick.
+  // The open questions unfold in place under the next step; nothing scrolls.
   if (!next.settles && states.open.length) {
-    const a = el('a', 'hero-q small', `${states.open.length} open question${states.open.length === 1 ? '' : 's'}`);
-    a.href = '#unresolved';
-    a.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('unresolved')?.scrollIntoView({ behavior: 'smooth' }); });
+    const a = el('button', 'link hero-q small', `${states.open.length} open question${states.open.length === 1 ? '' : 's'} ${heroQOpen ? '⌄' : '›'}`); a.type = 'button';
+    a.addEventListener('click', () => { heroQOpen = !heroQOpen; saveView(); render(); });
     left.append(a);
+    if (heroQOpen) { const list = el('div', 'hero-qs'); for (const q of states.open) list.append(el('p', 'small', `${firstLine(q.text)} · ${q.author}`)); left.append(list); }
   }
   left.append(foldedRows([ownerRow(next), answersRow(next, states)]));
   card.append(left);
@@ -416,8 +425,10 @@ function hero(next: Stated & { settles: Stated | null }, states: States): HTMLEl
     right.append(label('Waiting on'));
     for (const b of blockers) {
       const line = el('p', 'before-key');
-      line.append(el('b', 'key', b.key), document.createTextNode(`: ${b.status} · ${b.owner ?? 'unassigned'}`));
+      line.append(issueLink(b.key), document.createTextNode(`: ${b.status} · ${b.owner ?? 'unassigned'}`));
       right.append(line);
+      // Whether it moved, read in place: Jira's last update on the blocker.
+      if (b.updated) right.append(el('p', 'small muted', `Updated ${ago(b.updated)}`));
     }
     card.append(right);
   }
@@ -524,7 +535,10 @@ function concludedCard(item: Stated, states: States): HTMLElement {
 }
 
 // Waiting on you: the rows ranked oldest first, each a link to its issue. Empty says so; nothing is suggested.
-const KIND_WORD: Record<WaitingRow['kind'], string> = { owner: 'Owner', blocker: 'Blocker is yours', link: 'Jira link', slack: 'Slack decision' };
+const KIND_WORD: Record<WaitingRow['kind'], string> = { owner: 'Yours to do', blocker: 'Your issue blocks this', link: 'Your issue blocks this', slack: 'Link to question' };
+// The fixed order: someone is blocked on your issue, then what is yours to do, then decisions to link; oldest first in each.
+const KIND_RANK: Record<WaitingRow['kind'], number> = { blocker: 0, link: 0, owner: 1, slack: 2 };
+const rankWaiting = (rows: WaitingRow[]): WaitingRow[] => [...rows].sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || (a.since ?? '').localeCompare(b.since ?? ''));
 const waitingFor = (since: string | null): string => {
   if (!since) return 'waiting · no date';
   const days = Math.floor((Date.now() - Date.parse(since)) / 86400000);
@@ -534,11 +548,11 @@ const waitingFor = (since: string | null): string => {
 async function openIssue(key: string): Promise<void> { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(`/browse/${key}`); }
 function issueAnchor(key: string, className: string, text?: string): HTMLAnchorElement {
   const a = el('a', className, text); a.href = `${siteUrl}/browse/${key}`; a.target = '_blank'; a.rel = 'noopener';
-  if (!demo()) a.addEventListener('click', (e) => { e.preventDefault(); void openIssue(key); });
+  a.addEventListener('click', (e) => { e.preventDefault(); if (!demo()) void openIssue(key); });
   return a;
 }
 function issueLink(key: string): HTMLAnchorElement { return issueAnchor(key, 'key', key); }
-function waitingLane(rows: WaitingRow[] | null): HTMLElement {
+function waitingLane(rows: WaitingRow[] | null, inDayModal = false): HTMLElement {
   const box = el('section', 'waiting');
   const head = el('div', 'section-head');
   head.append(el('h2', undefined, 'Waiting on you'), el('span', 'small', rows === null ? 'checking your issues…' : rows.length ? `${rows.length} item${rows.length === 1 ? '' : 's'} · oldest first` : ''));
@@ -546,14 +560,16 @@ function waitingLane(rows: WaitingRow[] | null): HTMLElement {
   if (rows === null) return box;
   if (waitingError) { box.append(el('p', 'small error', `${waitingError} · reload to retry`)); return box; }
   if (!rows.length) { box.append(el('p', 'small muted', 'Nothing is waiting on you')); return box; }
-  for (const r of rows) {
-    const a = issueAnchor(r.key, 'waiting-row');
+  rankWaiting(rows).forEach((r, k) => {
+    const a = issueAnchor(r.key, `waiting-row${k === 0 ? ' first' : ''}`);
+    // A row for the issue already open closes the day box instead of opening the issue again.
+    if (inDayModal && r.key === issueKey) a.addEventListener('click', (e) => { e.preventDefault(); e.stopImmediatePropagation(); void closeDayModal(); }, { capture: true });
     const top = el('p', 'focus-top');
-    top.append(lozenge(KIND_WORD[r.kind], r.kind === 'blocker' || r.kind === 'link' ? 'blocked' : r.kind === 'slack' ? 'decided' : 'next'), el('b', 'key', r.key), el('span', 'small', r.summary));
-    const line = el('p', 'focus-text'); line.append(withKeys(r.line));
-    a.append(top, line, el('p', 'small', `${r.by ?? 'Jira link'} · ${waitingFor(r.since)}`));
+    top.append(lozenge(KIND_WORD[r.kind], k === 0 && (r.kind === 'blocker' || r.kind === 'link') ? 'blocked' : 'neutral'), el('b', 'key', r.key));
+    const line = el('span', 'focus-text'); line.append(withKeys(r.line)); top.append(line);
+    a.append(top, el('p', 'small muted', `${r.summary} · ${r.by ?? 'Jira link'} · ${waitingFor(r.since)}`));
     box.append(a);
-  }
+  });
   return box;
 }
 // Concluded this week: the person's Done issues that got a Concluded comment in the last seven days.
@@ -667,7 +683,7 @@ function blockedCard(item: Stated, states: States): HTMLElement {
   card.append(el('h3', 'card-title', stripped || firstLine(item.text)));
   const keys = keysIn(item.text);
   const who = el('div', 'who');
-  if (keys.length) who.append(el('span', 'chip', keys[0]));
+  if (keys.length) { const r = related.get(keys[0]); who.append(el('span', 'chip', r ? `${keys[0]} · ${r.status}` : keys[0])); }
   card.append(who, actions(item));
   return card;
 }
@@ -802,12 +818,28 @@ function howTo(): HTMLElement {
 
 // Nothing marked yet: most real threads arrive like this. The latest word from each person, with the issues it names,
 // is still worth reading, and Mark as or Tag as sits on each card so the first state is one click away.
+let guessSkip = 0; // how many latest comments the person has passed over with "Pick another"
+// Not inferred: the latest comment, shown as a possible next step, unconfirmed until the person confirms it.
+function possibleNext(): HTMLElement | null {
+  const comments = [...(discussion?.comments ?? [])].reverse();
+  const c = comments[guessSkip % Math.max(1, comments.length)];
+  if (!c) return null;
+  const card = el('section', 'hero hero-guess');
+  const left = el('div', 'hero-main');
+  left.append(el('p', 'label', 'Possible next step · unconfirmed'), el('h2', 'hero-title', firstLine(c.markdown.replace(/\*\*/g, ''))));
+  const meta = el('p', 'hero-meta'); meta.append(avatar(c.author), document.createTextNode(`${c.author} · ${when(c.created)}`)); left.append(meta);
+  const row = el('div', 'compose-actions');
+  const yes = el('button', 'button', 'Confirm next step'); yes.type = 'button'; yes.addEventListener('click', () => void markByDrop(c.id, 'next'));
+  const other = el('button', 'link', 'Pick another'); other.type = 'button'; other.addEventListener('click', () => { guessSkip += 1; render(); });
+  row.append(yes, other); left.append(row);
+  card.append(left);
+  return card;
+}
 function unlabelled(states: States): HTMLElement[] {
   const latest = new Map<string, Comment>();
   for (const c of discussion?.comments ?? []) latest.set(c.author, c);
   const people = [...latest.values()].sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
   const parts: HTMLElement[] = [section('Latest from each person', people.length)];
-  if (states.total) parts.push(howTo());
   for (const c of people) {
     const item: Stated = { ...c, state: null, text: c.markdown.replace(/\*\*/g, ''), taggedBy: null };
     const card = el('article', 'card card-plain');
@@ -819,6 +851,7 @@ function unlabelled(states: States): HTMLElement[] {
     card.append(actions(item));
     parts.push(card);
   }
+  if (states.total) parts.push(howTo());
   return parts;
 }
 
@@ -944,6 +977,7 @@ function focusBox(states: States): HTMLElement {
 // bridge, loading this same resource with focusModal in its context; in the demo it is an overlay over the panel.
 let modalMode: 'prompt' | 'lanes' = 'prompt';
 let inModal = false;
+let dayOpen = false; // the demo's overlay, open only after "Review focus"
 const modalPayload = (): Record<string, unknown> => ({ focusModal: true, issueKey, projectKey });
 async function openDayModal(): Promise<void> {
   const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge);
@@ -951,8 +985,20 @@ async function openDayModal(): Promise<void> {
 }
 async function closeDayModal(): Promise<void> {
   if (inModal && !demo()) { await (bridge as Bridge).view.close(); return; }
-  modalMode = 'prompt';
+  modalMode = 'prompt'; dayOpen = false;
   render();
+}
+// The one line the ticket carries about the day: how much is placed, and the way to review it. It never opens itself.
+function dayRow(): HTMLElement {
+  const f = focusOf();
+  if (f.date !== todayStr()) void saveFocus({ ...rolled(f), expanded: false });
+  const n = f.date === todayStr() ? f.lanes.today.length : f.lanes.today.length + f.lanes.tomorrow.length;
+  const row = el('div', 'day-row');
+  row.append(el('span', 'small muted', n ? `Today · ${n} placed` : 'Today · nothing placed'));
+  const review = el('button', 'link', 'Review focus'); review.type = 'button';
+  review.addEventListener('click', () => { modalMode = 'lanes'; if (demo()) { dayOpen = true; render(); } else void openDayModal(); });
+  row.append(review);
+  return row;
 }
 function dayModalContent(states: States): HTMLElement {
   const f = focusOf();
@@ -962,9 +1008,9 @@ function dayModalContent(states: States): HTMLElement {
     const carried = f.lanes.tomorrow.length;
     const count = f.lanes.today.length + carried;
     wrap.append(el('p', 'label', `Start of day · ${me}`));
-    wrap.append(el('h2', 'modal-title', count ? `${count} for today` : 'Nothing placed yet'));
-    if (carried) wrap.append(el('p', 'modal-text', `${carried} carried from Tomorrow`));
-    wrap.append(waitingLane(waiting)); // what waits on you comes before what you placed
+    wrap.append(el('h2', 'modal-title', count ? `Today · ${count} placed` : 'Nothing placed yet'));
+    if (carried) wrap.append(el('p', 'modal-text', `${carried} moved from Tomorrow`));
+    wrap.append(waitingLane(waiting, true)); // what waits on you comes before what you placed
     const preview = el('div', 'today-row');
     for (const item of [...f.lanes.today, ...f.lanes.tomorrow]) { const chip = el('span', 'today-chip'); chip.append(lozenge(item.kind, item.lz), el('b', 'key', item.issueKey), document.createTextNode(` ${item.text}`)); preview.append(chip); }
     if (count) wrap.append(preview);
@@ -1005,6 +1051,8 @@ function dayOverlay(states: States): HTMLElement {
   const backdrop = el('div', 'modal-backdrop');
   const box = el('div', 'modal');
   box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+  backdrop.addEventListener('keydown', (e) => { if (e.key === 'Escape') void closeDayModal(); });
+  setTimeout(() => (box.querySelector('button') as HTMLButtonElement | null)?.focus(), 0);
   box.append(dayModalContent(states));
   backdrop.append(box);
   return backdrop;
@@ -1042,7 +1090,7 @@ function header(states: States): HTMLElement[] {
   const crumbs = el('p', 'crumbs', `${discussion?.project || projectKey} / Issue discussion`);
   const title = el('h1', 'title');
   title.append(el('span', undefined, discussion?.summary ?? issueKey));
-  if (unresolved) title.append(el('span', 'badge', `${unresolved} unresolved`));
+  if (unresolved) { const b = el('button', 'badge badge-quiet', `${unresolved} unresolved`); b.type = 'button'; b.addEventListener('click', () => { heroQOpen = true; saveView(); render(); }); title.append(b); }
   const context = el('button', `tab${inOrder ? '' : ' on'}`, 'Working context');
   const thread = el('button', `tab tab-right${inOrder ? ' on' : ''}`);
   thread.append(document.createTextNode('Original thread '), el('span', 'count', String(states.total)));
@@ -1217,11 +1265,10 @@ function render(): void {
   const parts: HTMLElement[] = [...header(states)];
 
   if (inModal) { panel.replaceChildren(dayModalContent(states)); return; }
-  const newDay = shouldAsk(focusOf()) || modalMode === 'lanes';
   if (focusOnly) {
     const week = concludedTray(concludedWeek);
     panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), waitingLane(waiting), focusBox(states), ...(week ? [week] : []), el('p', 'small muted', 'Ask Rovo: “What is my focus today?”'), channelsMine());
-    if (newDay && demo()) panel.append(dayOverlay(states));
+    if (dayOpen && demo()) panel.append(dayOverlay(states));
     return;
   }
   if (inOrder) {
@@ -1241,15 +1288,17 @@ function render(): void {
     parts.push(seed);
   } else {
     // The issue's own Next leads; the focus row sits under it unless the person has the lanes open.
-    const focusFirst = focusOf().expanded || focusOnly;
-    if (focusFirst) parts.push(focusBox(states));
-    // A Concluded comment takes the hero; a Done issue without one asks for it first, above the Next.
+    // The hero is first and never moves; the day is one quiet line under it.
     const concluded = states.concluded[states.concluded.length - 1];
     if (concluded) parts.push(concludedCard(concluded, states));
     else if (discussion.status?.category === 'done') parts.push(concludeForm());
     if (states.next && !concluded) parts.push(hero(states.next, states));
-    if (discussion.policyFlags?.length) parts.push(policyCard(discussion.policyFlags));
-    if (!focusFirst) parts.push(focusBox(states));
+    else if (!concluded && !states.decided.length && !states.open.length && !states.blocked.length) { const g = possibleNext(); if (g) parts.push(g); }
+    parts.push(dayRow());
+    // The page change waits lower down until the week it is due.
+    const flags = discussion.policyFlags ?? [];
+    const dueSoon = flags.some((f) => f.effectiveDate && Date.parse(f.effectiveDate) - Date.now() < 7 * 86400000);
+    if (flags.length && dueSoon) parts.push(policyCard(flags));
     const grid = el('div', 'grid');
     const main = el('div', 'main');
     if (states.decided.length) main.append(section('Carry this forward'), ...states.decided.map((item) => decidedCard(item, states)));
@@ -1261,6 +1310,7 @@ function render(): void {
     if (states.done.length || states.next) side.append(deliveryCard(states));
     grid.append(main, side);
     parts.push(grid);
+    if (flags.length && !dueSoon) parts.push(policyCard(flags));
   }
 
   const foot = el('div', 'foot');
@@ -1270,8 +1320,10 @@ function render(): void {
   all.addEventListener('click', () => { inOrder = !inOrder; render(); });
   foot.append(all);
   parts.push(foot);
-  if (newDay && demo()) parts.push(dayOverlay(states));
+  if (dayOpen && demo()) parts.push(dayOverlay(states));
+  const y = window.scrollY;
   panel.replaceChildren(...parts);
+  window.scrollTo(0, y);
 }
 
 load().catch((error: Error) => panel.replaceChildren(el('p', 'error', 'Couldn’t load · reload to retry'), el('p', 'small', error.message)));

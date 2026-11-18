@@ -73,9 +73,9 @@ export function samplePolicyFlags() {
 // Waiting on you, one row of each kind, as the resolver would return them for Mei; dated so the oldest ranks first.
 export function sampleWaiting() {
   return [
-    { key: 'PAY-412', summary: 'Retry failed payouts automatically', kind: 'blocker', line: 'Blocked: on PAY-431, we need the idempotency keys first.', by: 'Sam', since: '2026-11-05T08:00:00.000Z' },
+    { key: 'PAY-433', summary: 'Payout retry dashboard', kind: 'blocker', line: 'Blocked: on PAY-412, the retry flag must be on in production first.', by: 'Arjun', since: '2026-11-05T08:00:00.000Z' },
     { key: 'PAY-405', summary: 'Partner rate-limit numbers', kind: 'owner', line: 'Next: send the partner the new rate-limit numbers, Mei owns it.', by: 'Dana', since: '2026-11-06T09:00:00.000Z' },
-    { key: 'PAY-418', summary: 'Payout report for finance', kind: 'link', line: 'Blocked by PAY-431, which is yours', by: 'Arjun', since: '2026-11-10T14:00:00.000Z' },
+    { key: 'PAY-418', summary: 'Payout report for finance', kind: 'link', line: 'Blocked by PAY-412, which is yours', by: 'Arjun', since: '2026-11-10T14:00:00.000Z' },
     { key: 'PAY-420', summary: 'Sandbox partner timeouts', kind: 'slack', line: 'Decided: sandbox goes through the same client. Not taken: a separate sandbox client.', by: 'Mei', since: '2026-11-12T16:30:00.000Z' },
   ];
 }

@@ -34,3 +34,15 @@ describe('the sample issue', () => {
     expect(parts.impact).toMatch(/^PAY-412 can retry safely/);
   });
 });
+
+// The demo is a judge's first look: its rows must agree with the demo thread, where Mei owns PAY-412 and Arjun owns PAY-431.
+describe('demo data agrees with itself', () => {
+  it('every row that says an issue of yours blocks someone names PAY-412, the issue Mei owns', async () => {
+    const { sampleWaiting } = await import('../src/sample.js');
+    for (const r of sampleWaiting().filter((x) => x.kind === 'blocker' || x.kind === 'link')) expect(r.line).toContain('PAY-412');
+  });
+  it('no row calls PAY-431 Mei\'s', async () => {
+    const { sampleWaiting } = await import('../src/sample.js');
+    for (const r of sampleWaiting()) expect(/PAY-431, which is yours/.test(r.line)).toBe(false);
+  });
+});

@@ -35,7 +35,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .small { color: var(--faint); font-size: 12px; line-height: 16px; margin: 0; }
 .error { color: var(--blocked); }
 .label { margin: 0 0 4px; font: 600 11px/16px var(--ui); letter-spacing: 0.02em; text-transform: uppercase; color: var(--faint); }
-.key { font-weight: 600; color: var(--fg); }
+.key { font-weight: 600; color: var(--fg); white-space: nowrap; }
 
 /* Lozenges, as Jira draws status and labels. */
 .lozenge { display: inline-block; padding: 2px 4px; border-radius: 3px; font: 700 11px/12px var(--ui); letter-spacing: 0.02em; text-transform: uppercase; vertical-align: middle; }
@@ -248,7 +248,7 @@ body.demo .panel { padding: 12px 0 24px; }
 
 /* Waiting on you: one row per thing, the whole row a link to its issue; oldest at the top. */
 .waiting { margin: 0 0 24px; }
-.waiting-row { display: grid; gap: 4px; margin: 0 0 8px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); border-left: 3px solid var(--blocked); background: var(--card); color: inherit; text-decoration: none; box-shadow: 0 1px 1px rgba(9, 30, 66, 0.06); }
+.waiting-row { display: grid; gap: 4px; margin: 0 0 8px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); border-left: 3px solid var(--line); background: var(--card); color: inherit; text-decoration: none; box-shadow: 0 1px 1px rgba(9, 30, 66, 0.06); }
 .waiting-row:hover { background: var(--inset); }
 .waiting-row .small { margin: 0; }
 .modal .waiting { margin: 0; }
@@ -305,3 +305,13 @@ body.demo .panel { padding: 12px 0 24px; }
 .review-preview p + p { margin-top: 6px; }
 .steps-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .steps-right { display: flex; align-items: center; gap: 12px; }
+/* Overload pass: one red row, a quiet badge, the day as one line, a guess that looks unconfirmed, edits on hover. */
+.waiting-row.first { border-left-color: var(--blocked); }
+.waiting-row .focus-top { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; margin: 0; }
+.badge-quiet { background: var(--inset); color: var(--muted); border: 0; cursor: pointer; }
+.day-row { display: flex; gap: 10px; align-items: baseline; margin: 0 0 16px; }
+.hero-qs { margin: 6px 0 0; padding-left: 10px; border-left: 2px solid var(--line); }
+.hero-qs p { margin: 2px 0; }
+.hero-guess { border-style: dashed; background: transparent; }
+.row-edit { opacity: 0; }
+.row:hover .row-edit, .row:focus-within .row-edit { opacity: 1; }
