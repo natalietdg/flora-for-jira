@@ -28,6 +28,18 @@ export function adfToMarkdown(doc) {
   return (doc.content ?? []).map(block).filter((line) => line !== '').join('\n\n').replace(/\*\*\*\*/g, '');
 }
 
+// Mark as… blank: the comment without its opening bold label, the rest of the body unchanged.
+export function unlabelParagraph(doc) {
+  const content = Array.isArray(doc?.content) ? doc.content : [];
+  const [head, ...rest] = content;
+  const opensWithLabel = head?.type === 'paragraph' && head.content?.[0]?.type === 'text' && strong(head.content[0]) && /:$/.test(head.content[0].text ?? '');
+  if (!opensWithLabel) return { version: 1, type: 'doc', content };
+  const tail = head.content.slice(1);
+  if (tail[0]?.type === 'text') tail[0] = { ...tail[0], text: (tail[0].text ?? '').replace(/^\s+/, '') };
+  if (tail[0]?.type === 'text' && !tail[0].text) tail.shift();
+  return { version: 1, type: 'doc', content: [{ ...head, content: tail }, ...rest] };
+}
+
 // The label as the comment's first paragraph: "**Decided:** " in bold, then the original body unchanged.
 export function labelParagraph(label, doc) {
   const first = { type: 'paragraph', content: [{ type: 'text', text: `${label}:`, marks: [{ type: 'strong' }] }, { type: 'text', text: ' ' }] };

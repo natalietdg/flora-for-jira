@@ -142,7 +142,7 @@ async function load(): Promise<void> {
     across = sampleAcross(); team = demoTeam(savedDemoTeam());
     if (which === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     const done: Status = { name: 'Done', category: 'done' };
-    const concludedComment: Comment = { id: 'c9', author: 'Sam', authorId: 'sam', created: sampleConcluded().at, markdown: SAMPLE_CONCLUDED_TEXT };
+    const concludedComment: Comment = { id: 'c9', author: 'Mei', authorId: 'mei', created: '2026-11-14T10:00:00.000Z', markdown: '**Concluded:** payout retries on in production at 10%.\n\nResult: 0 double payouts in the first 1,000 retries.\n\nImpact: PAY-433 and PAY-418 can start.' };
     discussion = which === 'unlabelled'
       ? { ...DEMO, overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, comments: DEMO.comments.map((c) => ({ ...c, markdown: c.markdown.replace(/^\*\*[^*]+\*\*\s*/, '') })) }
       : which === 'done' ? { ...DEMO, status: done, comments: [...DEMO.comments] }
@@ -219,20 +219,30 @@ async function policyComplies(f: PolicyFlag): Promise<void> {
   render();
 }
 
-async function policyChanges(f: PolicyFlag, text: string): Promise<void> {
-  if (!discussion || !text) return;
-  if (demo()) { f.changedBy = discussion.me.displayName; f.changedAt = new Date().toISOString(); render(); return; }
+async function policyChanges(f: PolicyFlag, text: string, note: HTMLElement): Promise<void> {
+  if (!discussion) return;
+  if (!text) { note.textContent = 'Say what changes, in one line'; return; }
+  if (demo()) {
+    f.changedBy = discussion.me.displayName; f.changedAt = new Date().toISOString();
+    discussion.comments.push({ id: `c${discussion.comments.length + 1}`, author: discussion.me.displayName, authorId: discussion.me.accountId, created: f.changedAt, markdown: `**Decided:** ${text.replace(/\.$/, '')}. Because: “${f.pageTitle ?? f.title}” changed to version ${f.version}.` });
+    render(); return;
+  }
   const r = (await invoke('policyChanges', { issueKey, pageId: f.pageId, version: f.version, text })) as { flags?: PolicyFlag[]; error?: string };
+  if (r.error) { note.textContent = r.error; return; }
   if (r.flags) discussion.policyFlags = r.flags;
   await reload();
 }
 
+// An overlay write answers with the new overlay, or with an error the person sees.
+function applyOverlay(result: { overlay?: Overlay; error?: string }): void {
+  if (result.error) flash(result.error, true);
+  else if (result.overlay && discussion) discussion.overlay = result.overlay;
+  render();
+}
 async function confirmUnaffected(dependentKey: string, sourceId: string, reason: string): Promise<void> {
   if (!discussion) return;
   if (demo()) { discussion.overlay.reviews[dependentKey] = { by: discussion.me.displayName, at: new Date().toISOString(), sourceId, reason }; render(); return; }
-  const result = (await invoke('review', { issueKey, dependentKey, sourceId, reason })) as { overlay: Overlay };
-  discussion.overlay = result.overlay;
-  render();
+  applyOverlay((await invoke('review', { issueKey, dependentKey, sourceId, reason })) as { overlay?: Overlay; error?: string });
 }
 
 async function askOwner(dependentKey: string, sourceId: string, ownerId: string | null, note: HTMLElement, who: string, message: string): Promise<void> {
@@ -244,24 +254,19 @@ async function askOwner(dependentKey: string, sourceId: string, ownerId: string 
 async function touch(decidedId: string, keys: string[], touchedPages: TouchedPage[] = []): Promise<void> {
   if (!discussion) return;
   if (demo()) { if (keys.length || touchedPages.length) discussion.overlay.touches[decidedId] = { keys, pages: touchedPages, by: discussion.me.displayName, at: new Date().toISOString() }; else delete discussion.overlay.touches[decidedId]; render(); return; }
-  const result = (await invoke('touch', { issueKey, decidedId, keys, pages: touchedPages })) as { overlay: Overlay };
-  discussion.overlay = result.overlay;
-  render();
+  applyOverlay((await invoke('touch', { issueKey, decidedId, keys, pages: touchedPages })) as { overlay?: Overlay; error?: string });
 }
 
 async function setSource(commentId: string, url: string): Promise<void> {
   if (!discussion) return;
+  if (url && !/^https?:\/\/\S+$/i.test(url)) { flash('Paste a link (https://…)', true); return; }
   if (demo()) { if (url) discussion.overlay.sources[commentId] = { url, by: discussion.me.displayName, at: new Date().toISOString() }; else delete discussion.overlay.sources[commentId]; render(); return; }
-  const result = (await invoke('source', { issueKey, commentId, url })) as { overlay?: Overlay; error?: string };
-  if (result.overlay) discussion.overlay = result.overlay;
-  render();
+  applyOverlay((await invoke('source', { issueKey, commentId, url })) as { overlay?: Overlay; error?: string });
 }
 
 async function settle(answerId: string, openId: string | null): Promise<void> {
   if (demo() && discussion) { if (openId) discussion.overlay.settles[answerId] = openId; else delete discussion.overlay.settles[answerId]; render(); return; }
-  const result = (await invoke('settle', { issueKey, decidedId: answerId, openId })) as { overlay: Overlay };
-  if (discussion) discussion.overlay = result.overlay;
-  render();
+  applyOverlay((await invoke('settle', { issueKey, decidedId: answerId, openId })) as { overlay?: Overlay; error?: string });
 }
 
 // The state control: Mark as… on your own comment, Tag as… on anyone else's. Picking Decided opens the why form
@@ -270,7 +275,13 @@ function stateControl(item: Stated, placeForm: (form: HTMLElement) => void, onEr
   const mine = item.authorId === discussion?.me.accountId;
   if (mine) {
     return stateSelect(item.state, async (state) => {
-      if (!state) return;
+      if (!state) {
+        if (!item.state) return;
+        if (demo()) { const c = discussion?.comments.find((x) => x.id === item.id); if (c) c.markdown = c.markdown.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, ''); render(); return; }
+        const result = (await invoke('markOwn', { issueKey, commentId: item.id, label: null })) as { error?: string };
+        if (result?.error) { onError(result.error); return; }
+        await reload(); return;
+      }
       if (state === 'decided') { placeForm(whyForm(item)); return; }
       if (demo()) { await markByDrop(item.id, state); return; }
       const result = (await invoke('markOwn', { issueKey, commentId: item.id, label: STATE_WORDS[state] })) as { error?: string };
@@ -280,9 +291,7 @@ function stateControl(item: Stated, placeForm: (form: HTMLElement) => void, onEr
   }
   return stateSelect(item.taggedBy ? item.state : null, async (state) => {
     if (demo() && discussion) { if (state) await markByDrop(item.id, state); else { delete discussion.overlay.tags[item.id]; render(); } return; }
-    const result = (await invoke('tag', { issueKey, commentId: item.id, label: state || null })) as { overlay: Overlay };
-    if (discussion) discussion.overlay = result.overlay;
-    render();
+    applyOverlay((await invoke('tag', { issueKey, commentId: item.id, label: state || null })) as { overlay?: Overlay; error?: string });
   }, 'Tag as…');
 }
 // The strip at the foot of a card without rows: the state control alone.
@@ -471,7 +480,16 @@ const CONCLUDE_STEPS = ['What', 'Result', 'Impact', 'Review'] as const;
 const CONCLUDE_FIELDS = ['what', 'result', 'impact'] as const;
 let concludeStep = 0;
 let concludeDraft: Record<typeof CONCLUDE_FIELDS[number], string> = { what: '', result: '', impact: '' };
-const resetConclude = (): void => { concludeStep = 0; concludeDraft = { what: '', result: '', impact: '' }; };
+// The draft is kept for this tab, per issue, so a reload mid-way returns to the same step.
+const draftKey = (): string => `flora:conclude:${issueKey}`;
+let draftLoaded = '';
+const saveDraft = (): void => { try { sessionStorage.setItem(draftKey(), JSON.stringify({ step: concludeStep, draft: concludeDraft })); } catch { /* storage blocked */ } };
+const loadDraft = (): void => {
+  if (draftLoaded === issueKey) return;
+  draftLoaded = issueKey;
+  try { const v = JSON.parse(sessionStorage.getItem(draftKey()) ?? 'null') as { step: number; draft: typeof concludeDraft } | null; if (v) { concludeStep = v.step; concludeDraft = v.draft; } } catch { /* nothing saved */ }
+};
+const resetConclude = (): void => { concludeStep = 0; concludeDraft = { what: '', result: '', impact: '' }; try { sessionStorage.removeItem(draftKey()); } catch { /* storage blocked */ } };
 const sentence = (value: string): string => `${value.trim().replace(/\.$/, '')}.`;
 async function conclude(what: string, result: string, impact: string, note: HTMLElement): Promise<void> {
   if (!discussion || !what.trim()) { note.textContent = 'Say what was done, in one line.'; return; }
@@ -488,6 +506,7 @@ async function conclude(what: string, result: string, impact: string, note: HTML
 }
 // One step open at a time: What, Result, Impact, then Review shows the comment as it will post. Only What is required.
 function concludeForm(): HTMLElement {
+  loadDraft();
   const card = el('section', 'hero hero-concluded');
   const main = el('div', 'hero-main');
   main.append(label('Concluded', 'label hero-label'), el('h2', 'hero-title', 'What closed this issue?'));
@@ -497,14 +516,17 @@ function concludeForm(): HTMLElement {
   const rows = el('div', 'rows');
   const note = el('p', 'small error');
   let input: HTMLInputElement | null = null;
-  const commit = (): void => { if (input) concludeDraft[CONCLUDE_FIELDS[concludeStep]!] = input.value; };
-  const go = (step: number): void => { commit(); concludeStep = step; render(); };
+  const cancel = el('button', 'link', 'Cancel'); cancel.type = 'button';
+  const hasDraft = (): boolean => concludeStep > 0 || CONCLUDE_FIELDS.some((f) => concludeDraft[f].trim());
+  const commit = (): void => { if (input) concludeDraft[CONCLUDE_FIELDS[concludeStep]!] = input.value; saveDraft(); };
+  const go = (step: number): void => { commit(); concludeStep = step; saveDraft(); pendingFocus = step < CONCLUDE_FIELDS.length ? '.hero-concluded .row-open input' : '.hero-concluded .button.primary'; render(); };
   CONCLUDE_FIELDS.forEach((field, i) => {
     const row = el('div', `row${i === concludeStep ? ' row-open' : ''}`);
     row.append(el('span', 'row-tag', CONCLUDE_STEPS[i]));
     if (i === concludeStep) {
       input = el('input'); input.type = 'text'; input.value = concludeDraft[field]; input.placeholder = i === 0 ? 'What was done' : 'Optional';
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') next(); });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); next(); } }); // the Enter must not also press the button focused next
+      input.addEventListener('input', () => { commit(); cancel.hidden = !hasDraft(); });
       row.append(input);
     } else {
       row.append(concludeDraft[field] ? el('span', undefined, concludeDraft[field]) : el('span', 'row-none', i < concludeStep ? 'skipped' : ''));
@@ -528,7 +550,8 @@ function concludeForm(): HTMLElement {
     go(concludeStep + 1);
   };
   const buttons = el('div', 'steps-actions');
-  const cancel = el('button', 'link', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => { resetConclude(); render(); });
+  cancel.addEventListener('click', () => { resetConclude(); pendingFocus = '.hero-concluded .row-open input'; render(); });
+  cancel.hidden = !hasDraft();
   const right = el('div', 'steps-right');
   if (concludeStep > 0) { const back = el('button', 'button', 'Back'); back.type = 'button'; back.addEventListener('click', () => go(concludeStep - 1)); right.append(back); }
   if (review) {
@@ -584,9 +607,13 @@ function issueAnchor(key: string, className: string, text?: string): HTMLAnchorE
 // The demo has one issue to open; any other key says where it would open, so no click is dead.
 function demoOpen(key: string): void {
   if (key === 'PAY-412') { const params = new URLSearchParams(location.search); params.set('demo', '1'); location.search = params.toString(); return; }
+  flash(`Demo · ${key} opens in Jira`);
+}
+// One short line at the foot of the window: where a demo link would go, or why a save did not happen.
+function flash(text: string, error = false): void {
   document.querySelector('.demo-note')?.remove();
-  const note = el('p', 'demo-note', `Demo · ${key} opens in Jira`); note.setAttribute('role', 'status');
-  document.body.append(note); setTimeout(() => note.remove(), 2500);
+  const note = el('p', `demo-note${error ? ' error-note' : ''}`, text); note.setAttribute('role', error ? 'alert' : 'status');
+  document.body.append(note); setTimeout(() => note.remove(), error ? 5000 : 2500);
 }
 function issueLink(key: string): HTMLAnchorElement { return issueAnchor(key, 'key', key); }
 function waitingLane(rows: WaitingRow[] | null, inDayModal = false): HTMLElement {
@@ -653,12 +680,16 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '?') { listHint = !listHint; render(); return; }
   if (!rows.length) return;
   if (e.key === 'j' || e.key === 'k') {
+    e.preventDefault();
+    rows[listCursor]?.classList.remove('cursor');
     listCursor = Math.max(0, Math.min(rows.length - 1, listCursor + (e.key === 'j' ? 1 : -1)));
-    render();
-    panel.querySelectorAll<HTMLAnchorElement>('.across .waiting-row')[listCursor]?.focus();
+    const row = rows[listCursor]!;
+    row.classList.add('cursor'); row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'nearest' });
   } else if (e.key === 'Enter' && listCursor >= 0 && document.activeElement !== rows[listCursor]) rows[listCursor]?.click();
 });
 // The team view: stuck next steps in up to four projects, oldest stuck first across all of them. Your projects are remembered.
+let teamDraft: string | null = null; // typed in the projects box, not yet shown
+let teamNote = '';
 function teamSection(): HTMLElement {
   const box = el('section', 'waiting team');
   const head = el('div', 'section-head');
@@ -666,17 +697,21 @@ function teamSection(): HTMLElement {
   box.append(head);
   const form = el('div', 'compose-actions team-form');
   const label = el('label', 'team-projects'); label.append(el('span', 'label', 'Projects'));
-  const input = el('input'); input.placeholder = 'PAY RISK'; input.autocomplete = 'off'; input.value = team?.projects.join(' ') ?? '';
+  const input = el('input'); input.placeholder = 'PAY RISK'; input.autocomplete = 'off'; input.value = teamDraft ?? team?.projects.join(' ') ?? '';
+  input.addEventListener('input', () => { teamDraft = input.value; });
   label.append(input);
   const go = el('button', 'button', 'Show'); go.type = 'button';
   const show = (): void => {
-    const keys = input.value.toUpperCase().split(/[\s,]+/).filter(Boolean).slice(0, 4);
+    const typed = input.value.toUpperCase().split(/[\s,]+/).filter(Boolean);
+    const keys = typed.slice(0, 4);
+    teamDraft = null; teamNote = typed.length > 4 ? `Showing the first 4 · ${typed.slice(4).join(' ')} left out` : '';
     if (demo()) { team = demoTeam(keys); try { sessionStorage.setItem(DEMO_TEAM_KEY, JSON.stringify(keys)); } catch { /* storage blocked */ } render(); return; }
     team = null; render(); void loadTeam(keys);
   };
   go.addEventListener('click', show);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') show(); });
   form.append(label, go); box.append(form);
+  if (teamNote) box.append(el('p', 'small muted', teamNote));
   if (team === null) return box;
   if (team.error) { box.append(el('p', 'small error', team.error)); return box; }
   if (!team.rows.length) { box.append(el('p', 'small muted', 'Nothing stuck in these projects')); return box; }
@@ -724,9 +759,7 @@ function ownerPick(item: Stated): HTMLSelectElement {
 async function saveOwner(item: Stated, ownerId: string, name: string): Promise<void> {
   if (!discussion) return;
   if (demo()) { if (ownerId) discussion.overlay.owners[item.id] = { accountId: ownerId, name, by: discussion.me.displayName, at: new Date().toISOString() }; else delete discussion.overlay.owners[item.id]; render(); return; }
-  const result = (await invoke('own', { issueKey, commentId: item.id, ownerId: ownerId || null, ownerName: name })) as { overlay: Overlay };
-  discussion.overlay = result.overlay;
-  render();
+  applyOverlay((await invoke('own', { issueKey, commentId: item.id, ownerId: ownerId || null, ownerName: name })) as { overlay?: Overlay; error?: string });
 }
 
 // Marking your own comment Decided asks why it won and what was ruled out, in the same gesture; both are optional
@@ -927,7 +960,7 @@ function howTo(): HTMLElement {
   strip.append(el('p', 'label', 'How to start'));
   const ex = el('p', 'howto-example');
   ex.append(el('b', undefined, 'Decided:'), document.createTextNode(' hold refunds 7 days. '), el('b', undefined, 'Because:'), document.createTextNode(' chargebacks land inside the hold. '), el('b', undefined, 'Not taken:'), document.createTextNode(' a 3-day hold.'));
-  strip.append(el('p', 'small', 'Start a comment with Decided:, Next:, Open:, Blocked: or Done:'), ex, el('p', 'small', 'Or pick Mark as / Tag as below'));
+  strip.append(el('p', 'small', 'Start a comment with Decided:, Next:, Open:, Blocked: or Done:'), ex, el('p', 'small', 'Or pick Mark as / Tag as on a card'));
   const got = el('button', 'link', 'Got it'); got.type = 'button';
   got.addEventListener('click', () => { try { localStorage.setItem(HOWTO_KEY, '1'); } catch { /* private mode */ } render(); });
   strip.append(got);
@@ -971,7 +1004,7 @@ function unlabelled(states: States): HTMLElement[] {
     card.append(actions(item));
     parts.push(card);
   }
-  if (states.total) parts.push(howTo());
+  if (states.total && states.unmarked === states.total) parts.push(howTo());
   return parts;
 }
 
@@ -983,7 +1016,7 @@ function focusItems(states: States): FocusItem[] {
   const ref = (id: string): string => `${issueKey}|${id}`;
   if (states.next) items.push({ ref: ref(`next:${states.next.id}`), issueKey, kind: 'Next', text: firstLine(states.next.text), who: states.next.author, lz: 'next' });
   for (const o of states.open) items.push({ ref: ref(`open:${o.id}`), issueKey, kind: 'Open question', text: firstLine(o.text), who: o.author, lz: 'open' });
-  for (const b of states.blocked) items.push({ ref: ref(`blocked:${b.id}`), issueKey, kind: 'Blocked', text: firstLine(b.text), who: b.author, lz: 'blocked' });
+  for (const b of states.blocked.filter((x) => !blockerDone(x))) items.push({ ref: ref(`blocked:${b.id}`), issueKey, kind: 'Blocked', text: firstLine(b.text.replace(/^on\s+[A-Z][A-Z0-9]+-\d+,?\s*/i, '')), who: b.author, lz: 'blocked' });
   for (const issue of related.values()) {
     const decision = discussion ? (decisionFor(states, discussion.overlay, issue.key) as Stated | null) : null;
     if (decision && needsReview(decision, issue, discussion?.overlay.reviews?.[issue.key])) items.push({ ref: ref(`dep:${issue.key}`), issueKey, kind: 'Needs review', text: `${issue.key} · ${issue.summary}`, who: issue.owner ?? 'unassigned', lz: 'warn' });
@@ -1057,13 +1090,14 @@ function mineTray(f: Focus): HTMLElement | null {
   const rest = (discussion?.candidates ?? []).filter((i) => !placed.has(i.ref));
   return focusOnly && rest.length ? tray('From your issues, not placed', rest) : null;
 }
+let planOpenedAt = 0; // a double-click on Plan today lands its second click on Done, in the same spot
 function focusBox(states: States): HTMLElement {
   const f = focusOf();
   const box = el('section', 'focus');
   const head = el('div', 'section-head');
   const me = discussion?.me.displayName ?? 'you';
   if (f.date !== todayStr() && !shouldAsk(f)) { void saveFocus({ ...rolled(f), expanded: f.expanded }); }
-  if (f.date !== todayStr()) { head.append(el('h2', undefined, 'Today'), el('span', 'small', 'not set today')); const plan = el('button', 'link', 'Plan today'); plan.type = 'button'; plan.addEventListener('click', () => void saveFocus({ ...rolled(f), expanded: true })); head.append(plan); box.append(head); return box; }
+  if (f.date !== todayStr()) { head.append(el('h2', undefined, 'Today'), el('span', 'small', 'not set today')); const plan = el('button', 'link', 'Plan today'); plan.type = 'button'; plan.addEventListener('click', () => { planOpenedAt = Date.now(); void saveFocus({ ...rolled(f), expanded: true }); }); head.append(plan); box.append(head); return box; }
   // 2. Continue mode: just Today, compact, one click to edit.
   if (!f.expanded) {
     head.append(el('h2', undefined, 'Today'), el('span', 'small', `${f.lanes.today.length} item${f.lanes.today.length === 1 ? '' : 's'} · ${me}`));
@@ -1080,7 +1114,7 @@ function focusBox(states: States): HTMLElement {
   // 3. Review mode: three lanes and the tray of this issue's candidates.
   head.append(el('h2', undefined, 'Your focus'), el('span', 'small', `${me} only`));
   const done = el('button', 'link', 'Done'); done.type = 'button';
-  done.addEventListener('click', () => void saveFocus({ ...f, expanded: false }));
+  done.addEventListener('click', () => { if (Date.now() - planOpenedAt > 500) void saveFocus({ ...f, expanded: false }); });
   if (f.askDaily === false) { const on = el('button', 'link', 'Ask each morning'); on.type = 'button'; on.addEventListener('click', () => void saveFocus({ ...f, askDaily: true })); head.append(on); }
   head.append(done);
   const lanes = el('div', 'lanes');
@@ -1106,6 +1140,7 @@ async function openDayModal(): Promise<void> {
 async function closeDayModal(): Promise<void> {
   if (inModal && !demo()) { await (bridge as Bridge).view.close(); return; }
   modalMode = 'prompt'; dayOpen = false;
+  pendingFocus = '.day-review';
   render();
 }
 // The one line the ticket carries about the day: how much is placed, and the way to review it. It never opens itself.
@@ -1115,7 +1150,7 @@ function dayRow(): HTMLElement {
   const n = f.date === todayStr() ? f.lanes.today.length : f.lanes.today.length + f.lanes.tomorrow.length;
   const row = el('div', 'day-row');
   row.append(el('span', 'small muted', n ? `Today · ${n} placed` : 'Today · nothing placed'));
-  const review = el('button', 'link', 'Review focus'); review.type = 'button';
+  const review = el('button', 'link day-review', 'Review focus'); review.type = 'button';
   review.addEventListener('click', () => { modalMode = 'lanes'; if (demo()) { dayOpen = true; render(); } else void openDayModal(); });
   row.append(review);
   return row;
@@ -1171,8 +1206,17 @@ function dayOverlay(states: States): HTMLElement {
   const backdrop = el('div', 'modal-backdrop');
   const box = el('div', 'modal');
   box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
-  backdrop.addEventListener('keydown', (e) => { if (e.key === 'Escape') void closeDayModal(); });
-  setTimeout(() => (box.querySelector('button') as HTMLButtonElement | null)?.focus(), 0);
+  box.tabIndex = -1;
+  backdrop.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { void closeDayModal(); return; }
+    if (e.key !== 'Tab') return;
+    const stops = [...box.querySelectorAll<HTMLElement>('button, select, input, a[href], textarea')].filter((x) => !x.hidden && x.offsetParent !== null);
+    if (!stops.length) return;
+    const first = stops[0]!, last = stops[stops.length - 1]!;
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === box)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (document.activeElement === last || !box.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+  });
+  setTimeout(() => { if (!box.contains(document.activeElement)) { box.focus({ preventScroll: true }); backdrop.scrollTop = 0; } }, 0);
   box.append(dayModalContent(states));
   backdrop.append(box);
   return backdrop;
@@ -1190,9 +1234,7 @@ async function markByDrop(commentId: string, state: State): Promise<void> {
     render(); return;
   }
   if (mine) { await invoke('markOwn', { issueKey, commentId, label: STATE_WORDS[state] }); await reload(); return; }
-  const result = (await invoke('tag', { issueKey, commentId, label: state })) as { overlay: Overlay };
-  discussion.overlay = result.overlay;
-  render();
+  applyOverlay((await invoke('tag', { issueKey, commentId, label: state })) as { overlay?: Overlay; error?: string });
 }
 function dropBar(): HTMLElement {
   const bar = el('div', 'dropbar');
@@ -1321,9 +1363,9 @@ function channelsMine(): HTMLElement {
     await refresh();
     if (r.replayed) status.textContent = `${r.replayed} ${status.textContent}`;
   });
-  const unlink = linkButton('Unlink me', async () => { if (demo()) return; await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
+  const unlink = linkButton('Unlink me', async () => { if (demo()) { status.textContent = 'Not linked'; return; } await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
   const row = el('div', 'row'); row.append(link, unlink);
-  block.append(status, found, code, row, el('p', 'small muted', '/decided KAN-9 what was decided'));
+  block.append(status, found, code, row, el('p', 'small muted', `/decided ${issueKey || `${team?.projects[0] ?? 'KEY'}-1`} what was decided`));
   void refresh();
   return block;
 }
@@ -1366,10 +1408,11 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
       const form = el('div', 'compose'); form.style.display = 'none'; // the class sets display, so hidden alone would lose
       const text = textarea('', 'What changes on this issue, in one line', 2);
       const save = el('button', 'button primary', 'Record as Decided'); save.type = 'button';
-      save.addEventListener('click', () => void policyChanges(f, text.value.trim()));
+      const policyNote = el('p', 'small error');
+      save.addEventListener('click', () => void policyChanges(f, text.value.trim(), policyNote));
       const cancel = el('button', 'link', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => { form.style.display = 'none'; });
       const actionsRow = el('div', 'compose-actions'); actionsRow.append(save, cancel);
-      form.append(text, actionsRow);
+      form.append(text, policyNote, actionsRow);
       const complies = linkButton('Still complies', () => void policyComplies(f)); complies.title = 'Records it on the issue and the page';
       const changes = linkButton('Something changes', () => { form.style.display = ''; text.focus(); }); changes.title = 'Writes a Decided comment in your name';
       row.append(complies, changes);
@@ -1381,7 +1424,21 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
   return card;
 }
 
+// Every action repaints the panel; the control that had focus gets it back, or the field a step asked for.
+let pendingFocus: string | null = null;
+const focusSig = (x: Element): string => `${x.tagName}|${x.className}|${(x as HTMLInputElement).placeholder ?? ''}`;
 function render(): void {
+  const active = document.activeElement;
+  const mark = active && active !== document.body && panel.contains(active) ? { sig: focusSig(active), text: active.textContent ?? '', n: [...panel.querySelectorAll('*')].filter((x) => focusSig(x) === focusSig(active)).indexOf(active) } : null;
+  paint();
+  const wanted = pendingFocus ? panel.querySelector<HTMLElement>(pendingFocus) : null;
+  pendingFocus = null;
+  if (wanted) { wanted.focus({ preventScroll: true }); return; }
+  if (!mark || (document.activeElement && document.activeElement !== document.body)) return;
+  const same = [...panel.querySelectorAll<HTMLElement>('*')].filter((x) => focusSig(x) === mark.sig);
+  (same.find((x) => (x.textContent ?? '') === mark.text && mark.text) ?? same[mark.n] ?? same[same.length - 1])?.focus({ preventScroll: true });
+}
+function paint(): void {
   if (!discussion) return;
   const states = statesOf(discussion.comments, discussion.overlay) as States;
   const parts: HTMLElement[] = [...header(states)];

@@ -97,7 +97,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 
 /* Mark as and Tag as show when a card or row is hovered or focused, so the page reads clean on arrival. */
 .card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; opacity: 0.6; } /* always there; full on hover */
-.card:hover .card-actions, .card:focus-within .card-actions, .hero:hover .card-actions, .hero:focus-within .card-actions, .tl:hover .card-actions, .tl:focus-within .card-actions, .ordered-row:hover .card-actions, .ordered-row:focus-within .card-actions { opacity: 1; }
+.card:hover .card-actions, .card:has(:focus-visible) .card-actions, .hero:hover .card-actions, .hero:has(:focus-visible) .card-actions, .tl:hover .card-actions, .tl:has(:focus-visible) .card-actions, .ordered-row:hover .card-actions, .ordered-row:has(:focus-visible) .card-actions { opacity: 1; }
 .pick { font: 500 13px/18px var(--ui); color: var(--fg); background: var(--button); border: 0; border-radius: 3px; padding: 5px 8px; min-height: 30px; max-width: 260px; }
 .pick:hover { background: var(--button-hover); }
 
@@ -272,14 +272,14 @@ body.demo .panel { padding: 12px 0 24px; }
 /* Folded rows at a card's foot: tag · value · Edit on hover. One row open at a time; empty rows show when the card is
    hovered or focused. The card head holds the state select where the lozenge stood. */
 .rows { display: grid; margin-top: 10px; }
-.rows:has(.row:not(.row-empty)), .card:hover .rows, .card:focus-within .rows, .hero:hover .rows, .hero:focus-within .rows { border-top: 1px solid var(--line); } /* no bare rule when every row is folded away */
+.rows:has(.row:not(.row-empty)), .card:hover .rows, .card:has(:focus-visible) .rows, .hero:hover .rows, .hero:has(:focus-visible) .rows { border-top: 1px solid var(--line); } /* no bare rule when every row is folded away */
 .row { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 18px; }
 .row-tag { flex: 0 0 76px; font: 600 11px/18px var(--ui); letter-spacing: 0.02em; text-transform: uppercase; color: var(--faint); }
 .row-none { color: var(--faint); }
 .row-edit { margin-left: auto; opacity: 0.75; }   /* always visible; hover-only was not found */
 .row:hover .row-edit, .row:focus-within .row-edit { opacity: 1; }
 .row-empty { display: none; }
-.card:hover .row-empty, .card:focus-within .row-empty, .hero:hover .row-empty, .hero:focus-within .row-empty { display: flex; }
+.card:hover .row-empty, .card:has(:focus-visible) .row-empty, .hero:hover .row-empty, .hero:has(:focus-visible) .row-empty { display: flex; }
 .row-open { align-items: flex-start; }
 .row-open .row-tag { padding-top: 6px; }
 .row-editor { flex: 1 1 200px; display: grid; gap: 6px; }
@@ -326,3 +326,11 @@ body.demo .panel { padding: 12px 0 24px; }
 .waiting-row .focus-top .link { padding: 0; }
 .waiting-row .folded { padding-left: 10px; border-left: 2px solid var(--line); }
 .demo-note { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 3px; background: var(--fg); color: var(--bg); font-size: 13px; max-width: calc(100vw - 32px); }
+.error-note { background: var(--blocked); color: #fff; }
+.row-link { overflow-wrap: anywhere; min-width: 0; }
+/* Phones: every control is at least 32px tall to tap. */
+@media (max-width: 600px), (max-height: 500px), (pointer: coarse) {
+  .link, .badge, .row-edit, a.key, .hero-q, .row-link { display: inline-flex; align-items: center; min-height: 32px; }
+  .row-edit { padding: 0 8px; }
+  .pick, .card-head .pick, .hero-label-row .pick { min-height: 32px; }
+}

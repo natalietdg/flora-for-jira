@@ -4,12 +4,17 @@ import ResolverModule from '@forge/resolver';
 // The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage } from '@forge/api';
-import { adfToMarkdown, labelParagraph } from './adf.js';
+import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
 import { blockerCleared, myList, sortTeam, statesOf, waitingOn } from './states.js';
 import { commentBody, sampleComments, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
+// A full overlay comes back to the panel as an error line instead of a failed call.
+const defineResolver = resolver.define.bind(resolver);
+resolver.define = (name, fn) => defineResolver(name, async (req) => {
+  try { return await fn(req); } catch (e) { if (e instanceof OverlayFull) return { error: e.message }; throw e; }
+});
 
 // One line per event for the Slack channel: the issue, the state word, the first line of the comment, who. Posted after the write.
 const firstLine = (markdown) => markdown.replace(/\*\*/g, '').split('\n')[0].trim().slice(0, 200);
@@ -32,7 +37,11 @@ resolver.define('pairSlack', async ({ payload }) => {
 });
 
 const PROPERTY = 'petal-overlay'; // issue property key: tags, settles, owners, touches, reviews, sources
+// Jira caps an entity property at 32,768 bytes; a write past it is refused with a message, not a bare 400.
+const PROPERTY_CAP = 32768;
+class OverlayFull extends Error {}
 async function writeOverlay(issueKey, overlay, client = api.asUser()) {
+  if (new TextEncoder().encode(JSON.stringify(overlay)).length > PROPERTY_CAP) throw new OverlayFull(`Not saved · ${issueKey} picks are full (32 KB)`);
   const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/properties/${PROPERTY}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -245,13 +254,25 @@ async function acrossMyIssues() {
       const blockers = blockersOf(issue);
       const item = (id, kind, c, rank, waitingOn = null) => ({ ref: `${issue.key}|${id}`, issueKey: issue.key, summary: issue.fields?.summary ?? '', kind, text: firstLine(c.text), who: c.author, since: c.created, rank, waitingOn });
       return [
-        ...s.blocked.map((b) => item(`blocked:${b.id}`, 'Blocked', b, 0)),
+        ...s.blocked.map((b) => ({ ...item(`blocked:${b.id}`, 'Blocked', b, 0), names: namedKeys(b.text, issue.key) })),
         ...(s.next ? [blockers.length ? item(`next:${s.next.id}`, 'Waiting', s.next, 0, blockers[0].key) : item(`next:${s.next.id}`, 'Next', s.next, 1)] : []),
         ...s.open.map((o) => item(`open:${o.id}`, 'Open question', o, 2)),
       ];
     } catch { return []; }
   }));
-  return { rows: perIssue.flat().sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since)) };
+  const items = perIssue.flat();
+  const done = await doneAmong(items.flatMap((i) => i.names ?? []));
+  const live = items.filter((i) => !i.names?.length || !i.names.every((k) => done.has(k))).map(({ names, ...i }) => i);
+  return { rows: live.sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since)) };
+}
+// The issue keys a Blocked comment names, other than its own issue; and which of a set of keys are Done, one read each.
+const namedKeys = (text, self) => [...new Set(text?.match(/\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g) ?? [])].filter((k) => k !== self);
+async function doneAmong(keys) {
+  const found = await Promise.all([...new Set(keys)].map(async (key) => {
+    const r = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=status`);
+    return r.ok && (await r.json()).fields?.status?.statusCategory?.key === 'done' ? key : null;
+  }));
+  return new Set(found.filter(Boolean));
 }
 // Team view: open issues in up to four projects whose next step is stuck: a Blocked comment, or an unfinished
 // "is blocked by" link. One row per issue, oldest stuck first; only what people wrote and linked. A Blocked comment whose
@@ -288,11 +309,7 @@ resolver.define('teamBlocked', async ({ payload }) => {
         since: (blockers.length ? linkedAt : null) ?? (stuck ?? s.next)?.created ?? null, stuckText: blockers.length ? null : stuck.text };
     } catch { return null; }
   }))).filter(Boolean);
-  const named = [...new Set(found.flatMap((r) => (r.stuckText?.match(/\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g) ?? []).filter((k) => k !== r.key)))];
-  const done = new Set((await Promise.all(named.map(async (key) => {
-    const r = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=status`);
-    return r.ok && (await r.json()).fields?.status?.statusCategory?.key === 'done' ? key : null;
-  }))).filter(Boolean));
+  const done = await doneAmong(found.flatMap((r) => namedKeys(r.stuckText, r.key)));
   const rows = found.filter((r) => !r.stuckText || !blockerCleared(r.stuckText, (k) => done.has(k), r.key)).map(({ stuckText, ...row }) => row);
   return { projects, rows: sortTeam(rows) };
 });
@@ -323,6 +340,11 @@ resolver.define('markOwn', async ({ payload }) => {
   const existing = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment/${commentId}`);
   const comment = await existing.json();
   if (comment.author?.accountId !== me.accountId) return { error: 'Not your comment · use Tag as' };
+  // A blank label removes the mark, leaving the comment as it was written.
+  if (!label) {
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment/${commentId}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: unlabelParagraph(comment.body) }) });
+    return res.ok ? { ok: true } : { error: `Jira ${res.status} updating the comment` };
+  }
   const body = labelParagraph(label, comment.body);
   // A Decided can carry its why and what was ruled out, as a second paragraph in the same conventions the panel reads.
   const clause = (name, value) => (value?.trim() ? `${name}: ${value.trim().replace(/\.$/, '')}.` : '');

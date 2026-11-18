@@ -1,6 +1,6 @@
 # Flora
 
-A Jira thread read as Decided, Next, Waiting on. Every state placed by a person, nothing inferred, and Slack decisions land on the ticket.
+A Jira thread read as Decided, Next, Waiting on. Every state placed by a person, and Slack decisions land on the ticket.
 
 Forge app for Jira Cloud. Working draft for Codegeist 2026, Software Teams track. The entry text is in `SUBMISSION.md`, the video plan in `DEMO-SCRIPT.md`, and `BUILD-PLAN.md` holds the decisions this was built from, the prior art checked on the Marketplace, what people complain about, and what is left out on purpose.
 
@@ -24,7 +24,9 @@ Open an issue and the Flora panel shows the context for the next action. The ori
 - **Original thread.** Chronological, nothing hidden. Drag a comment onto a state to mark it (your own) or tag it (anyone else's). Mark as Decided asks why.
 - **Unmarked thread.** When nothing is marked yet, the latest comment from each person, with Mark as and Tag as visible.
 
-Nothing is guessed. A state is the bold label the author wrote (`**Decided:** …`), or a tag a reader put on someone else's comment. A decision is linked to its question by a pick. A dependency is a Jira issue link. A decision marks an affected issue "needs review" only when someone picked that issue as touched. Rovo answers from the same records and never invents a state.
+No state is set without a person. A state is the bold label the author wrote (`**Decided:** …`), or a tag a reader put on someone else's comment. A decision is linked to its question by a pick. A dependency is a Jira issue link. A decision marks an affected issue "needs review" only when someone picked that issue as touched. Rovo answers from the same records and never invents a state.
+
+One exception is shown as a guess: on a thread with no Next, the panel offers the latest comment that reads like an action (not a question, a status report, a blocker or a decision, judged by its wording) as "Possible next step · unconfirmed". It is a suggestion only; nothing is marked until someone presses Confirm next step.
 
 ## Install
 
@@ -99,6 +101,6 @@ Agent "Flora context" with three actions: `get-issue-states`, `record-decision` 
 
 A state is a bold label at the start of your own comment (`**Decided:** …`), or a tag a reader places on someone else's; the tag shows who placed it. Marking your own comment Decided asks why it won and what was ruled out; both go into the comment as `Because:` and `Not taken:`, so they survive without the app.
 
-An issue a decision affects, last updated before that decision, shows "not yet confirmed" until its owner marks it unaffected or updates it. The app never infers a state, owner or dependency from wording or timing.
+An issue a decision affects, last updated before that decision, shows "not yet confirmed" until its owner marks it unaffected or updates it. The app never sets a state, owner or dependency from wording or timing; the one wording-based suggestion is the unconfirmed possible next step above.
 
 One Slack app serves Flora and Policy review; the signing secret is pasted on both admin pages.

@@ -162,3 +162,15 @@ describe('every marked Next is known to the thread list', () => {
     expect(s.nextAll.map((x) => x.id)).toEqual(['n1', 'n2']);
   });
 });
+
+describe('unlabelParagraph', async () => {
+  const { unlabelParagraph } = await import('../src/adf.js');
+  it('removes the opening bold label and keeps the rest of the comment', () => {
+    const doc = labelParagraph('Next', { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'roll the flag' }] }, { type: 'paragraph', content: [{ type: 'text', text: 'second' }] }] });
+    expect(adfToMarkdown(unlabelParagraph(doc))).toBe('roll the flag\n\nsecond');
+  });
+  it('leaves an unlabelled comment alone', () => {
+    const doc = { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'plain' }] }] };
+    expect(unlabelParagraph(doc)).toEqual(doc);
+  });
+});
