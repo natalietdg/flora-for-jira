@@ -118,13 +118,3 @@ export function needsReview(decision, dependent, review) {
   if (review?.sourceId === decision.id) return false;
   return Date.parse(dependent.updated) < Date.parse(decision.created);
 }
-
-// The model's answer, kept only where it names a real comment: at most three, junk and fences ignored.
-export function parseCandidates(text, comments) {
-  const ids = new Set(comments.map((c) => c.id));
-  let list = [];
-  try { list = JSON.parse(String(text).replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { return []; }
-  if (!Array.isArray(list)) return [];
-  return list.filter((x) => x && ids.has(String(x.commentId)) && typeof x.step === 'string' && x.step.trim())
-    .slice(0, 3).map((x) => ({ commentId: String(x.commentId), step: x.step.trim().slice(0, 160) }));
-}

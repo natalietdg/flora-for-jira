@@ -4,9 +4,8 @@ import ResolverModule from '@forge/resolver';
 // The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage } from '@forge/api';
-import { chat } from '@forge/llm';
 import { adfToMarkdown, labelParagraph } from './adf.js';
-import { parseCandidates, statesOf, waitingOn } from './states.js';
+import { statesOf, waitingOn } from './states.js';
 import { commentBody, sampleComments, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
@@ -280,35 +279,6 @@ resolver.define('teamBlocked', async ({ payload }) => {
     } catch { return null; }
   }));
   return { projects, rows: rows.filter(Boolean) };
-});
-
-// Candidate next steps: Atlassian-hosted Claude reads the thread and names up to three actions, each tied to the comment
-// it comes from. They are suggestions only: the panel shows them unconfirmed, and confirming marks that comment Next in
-// the person's own words. Cached per issue until a new comment lands, so a reload costs nothing.
-const SUGGEST_MODEL = 'claude-sonnet-5';
-const suggestKey = (issueKey) => `suggest:${issueKey}`;
-resolver.define('suggestNext', async ({ payload }) => {
-  const { issueKey } = payload;
-  const comments = await readComments(issueKey);
-  if (!comments.length) return { candidates: [] };
-  const last = comments[comments.length - 1].id;
-  const cached = await storage.get(suggestKey(issueKey));
-  if (cached?.last === last) return { candidates: cached.candidates };
-  const thread = comments.slice(-40).map((c) => `[${c.id}] ${c.author} · ${c.created.slice(0, 10)}: ${c.markdown.replace(/\s+/g, ' ').slice(0, 600)}`).join('\n');
-  try {
-    const res = await chat({ model: SUGGEST_MODEL, max_completion_tokens: 400, messages: [
-      { role: 'system', content: 'You read a Jira issue thread and list possible next steps. Only actions someone could take now, never status reports, questions or things already done. Each step must come from one comment and use its words where you can. Answer with JSON only: an array of at most 3 objects {"commentId": "<id in brackets>", "step": "<the action, under 15 words>"}. If there is no action, answer [].' },
-      { role: 'user', content: thread },
-    ] });
-    const content = res.choices?.[0]?.message?.content;
-    const text = Array.isArray(content) ? content.map((part) => part.text ?? '').join('') : String(content ?? '');
-    const candidates = parseCandidates(text, comments);
-    await storage.set(suggestKey(issueKey), { last, candidates, at: new Date().toISOString() });
-    return { candidates };
-  } catch (e) {
-    console.warn(`suggestNext ${issueKey}: ${e.context?.responseText ?? e.message}`);
-    return { candidates: [], error: 'No suggestions right now' };
-  }
 });
 
 // The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.

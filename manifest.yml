@@ -1,9 +1,4 @@
 modules:
-  # Atlassian-hosted Claude, for candidate next steps only; nothing it says is marked until a person confirms it.
-  llm:
-    - key: flora-llm
-      model:
-        - claude
   jira:issuePanel:
     - key: petal-discussion-panel
       resource: panel
