@@ -1,0 +1,51 @@
+// Cross-flow checks: every route at every viewport, light and dark.
+const ROUTES = ['?demo', '?demo=focus', '?demo=unlabelled', '?demo=done', '?demo=concluded'];
+const VIEWPORTS = [[1280, 800], [390, 844], [844, 390]];
+const checks = [];
+for (const route of ROUTES) for (const viewport of VIEWPORTS) {
+  checks.push({
+    name: `cross-01 no sideways scroll, no modal on open, one red row per list ${route}`, route, viewport,
+    run: async (page, t, ctx) => {
+      await page.waitForTimeout(300);
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      t.expect(width === ctx.width, `scrollWidth equals viewport ${ctx.width}`, width);
+      t.expect(await t.count('.modal-backdrop') === 0, 'no modal on open', await t.count('.modal-backdrop'));
+      const reds = await page.evaluate(() => [...document.querySelectorAll('section')].map((s) => s.querySelectorAll(':scope > .waiting-row.first').length));
+      t.expect(reds.every((n) => n <= 1), 'at most one red row in each list', reds);
+    },
+  });
+  if (viewport[0] < 600 || viewport[1] < 500) checks.push({
+    name: `cross-02 tap targets at least 32px ${route}`, route, viewport,
+    run: async (page, t) => {
+      const small = await page.evaluate(() => [...document.querySelectorAll('#panel button, #panel a, #panel select, #panel input, #panel summary')]
+        .filter((x) => { const r = x.getBoundingClientRect(); return r.width && r.height && getComputedStyle(x).visibility !== 'hidden' && r.height < 32; })
+        .map((x) => (x.textContent ?? '').trim().slice(0, 24) || x.tagName));
+      t.expect(small.length === 0, 'controls under 32px', small);
+    },
+  });
+}
+for (const route of ['?demo', '?demo=unlabelled']) for (const viewport of [[1280, 800], [390, 844]]) checks.push({
+  name: `cross-03 hero is first under the tabs and does not move after load ${route}`, route, viewport,
+  run: async (page, t) => {
+    const top = () => page.evaluate(() => Math.round(document.querySelector('.hero').getBoundingClientRect().top + scrollY));
+    const first = await top();
+    await page.waitForTimeout(1200);
+    const later = await top();
+    t.expect(first === later, 'hero top unchanged 1.2s after load', [first, later]);
+    t.expect(first <= 160, 'hero within the first 160px', first);
+    const before = await page.evaluate(() => { const h = document.querySelector('.hero'); let n = h.previousElementSibling; const names = []; while (n) { names.push(n.className); n = n.previousElementSibling; } return names; });
+    t.expect(before.every((c) => /crumbs|title|tabbar/.test(c)), 'only the crumbs, title and tabs above the hero', before);
+  },
+});
+for (const viewport of [[1280, 800], [390, 844]]) checks.push({
+  name: 'cross-04 My focus sections keep their order and Your list stays above the fold', route: '?demo=focus', viewport,
+  run: async (page, t, ctx) => {
+    const order = await page.evaluate(() => [...document.querySelectorAll('#panel > section, #panel > details')].map((s) => s.querySelector('h2, summary')?.textContent?.split(' · ')[0] ?? s.className));
+    const wanted = ['Changed under you', 'Your list', 'Today', 'Team', 'Decision register'];
+    const seen = order.filter((o) => wanted.some((w) => o.startsWith(w))).map((o) => wanted.find((w) => o.startsWith(w)));
+    t.expect(JSON.stringify(seen) === JSON.stringify(wanted), 'section order', order);
+    const listTop = await page.evaluate(() => Math.round(document.querySelector('section.across h2').getBoundingClientRect().top));
+    t.expect(listTop < ctx.height, 'Your list heading above the fold', listTop);
+  },
+});
+module.exports = checks;

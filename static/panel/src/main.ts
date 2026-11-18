@@ -113,7 +113,7 @@ const DEMO: Discussion = {
     { id: 'c6', author: 'Sam', authorId: 'sam', created: '2026-11-10T11:00:00.000Z', markdown: 'When do we roll to production?' },
     { id: 'c7', author: 'Mei', authorId: 'mei', created: '2026-11-10T11:30:00.000Z', markdown: '**Done:** PR #209 merged, flag payout-retry enabled in staging.' },
     { id: 'c8', author: 'Mei', authorId: 'mei', created: '2026-11-11T09:00:00.000Z', markdown: '**Next:** roll the flag to 10% in production, after PAY-431 lands.' },
-    { id: 'c10', author: 'Arjun', authorId: 'arjun', created: '2026-11-15T22:40:00.000Z', markdown: 'Hotfix https://github.com/acme/payouts/pull/231 merged during the incident, sets MAX_RETRIES=5 for now.' },
+    { id: 'c10', author: 'Priya', authorId: 'priya', created: '2026-11-15T22:40:00.000Z', markdown: 'Hotfix https://github.com/acme/payouts/pull/231 merged during the incident, sets MAX_RETRIES=5 for now.' },
   ],
   // The lead-time case: a page change approved on the 13th that publishes on 1 Dec, waiting for this issue's answer.
   policyFlags: samplePolicyFlags() as PolicyFlag[],

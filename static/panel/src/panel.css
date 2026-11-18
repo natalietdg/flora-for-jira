@@ -338,6 +338,9 @@ body.demo .panel { padding: 12px 0 24px; }
 @media (max-width: 600px), (max-height: 500px), (pointer: coarse) {
   .link, .badge, .row-edit, a.key, .hero-q, .row-link { display: inline-flex; align-items: center; min-height: 32px; }
   .row-edit { padding: 0 8px; }
+  #panel summary { padding: 7px 0; }
+  .write-label input { width: 20px; height: 32px; margin: 0; }
+  #panel input:not([type=checkbox]) { min-height: 32px; }
   .pick, .card-head .pick, .hero-label-row .pick { min-height: 32px; }
 }
 /* Keyboard: one visible ring on whatever has focus; cards are reachable and show their actions when focused. */

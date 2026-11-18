@@ -1,0 +1,28 @@
+// techlead/weijie.md and the staleness batch (5.7.0).
+const D = [1280, 800];
+module.exports = [
+  { name: 'weijie-01 an affected issue stays not yet confirmed until it answers', route: '?demo', viewport: D, run: async (page, t) => {
+    await page.locator('details.more > summary').click();
+    await t.expectText('details.more', 'Arjun · not yet confirmed');
+  } },
+  { name: 'weijie-02 an anchor touched by a later PR shows the PR as evidence; Still holds clears it', route: '?demo', viewport: D, run: async (page, t) => {
+    await t.expectText('.anchor-hit', ['NEEDS REVIEW', 'PR #231 changed MAX_RETRIES']);
+    t.expect(await page.locator('.anchor-hit a').getAttribute('href') === 'https://github.com/acme/payouts/pull/231', 'PR link');
+    await page.locator('.anchor-hit button', { hasText: 'Still holds' }).click();
+    t.expect(await t.count('.anchor-hit') === 0, 'evidence cleared', await t.count('.anchor-hit'));
+  } },
+  { name: 'weijie-03 a superseded decision folds and leaves Carry this forward', route: '?demo', viewport: D, run: async (page, t) => {
+    await page.locator('.card-decided').first().hover();
+    await page.locator('.card-decided .row', { hasText: 'Superseded' }).locator('.row-edit').click();
+    await page.locator('.row-editor input').fill('pay-520'); await page.locator('.row-editor button', { hasText: 'Save' }).click();
+    await t.expectText('.card-superseded > summary', 'SUPERSEDED by PAY-520');
+    await t.expectNoText('#panel > .main', 'Carry this forward');
+  } },
+  { name: 'weijie-04 Changed under you: at most five rows, each with evidence and one clear', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    const rows = await t.count('.changed-row');
+    t.expect(rows > 0 && rows <= 5, 'rows', rows);
+    await t.expectText('section.changed', ['PR #231 changed MAX_RETRIES', 'Still holds', 'Mark unaffected']);
+    await page.locator('.changed-row', { hasText: 'PAY-377' }).locator('button').click();
+    t.expect(await t.count('.changed-row') === rows - 1, 'one row cleared', await t.count('.changed-row'));
+  } },
+];

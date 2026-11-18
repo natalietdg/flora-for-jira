@@ -40,6 +40,7 @@ Two suggestions are read from wording, and both are labelled and wait for a pres
 nvm use 22
 npm install && npm --prefix static/panel install
 npm test                                   # vitest: states, staleness, register, channels, sample thread
+npm run check                              # typecheck, vitest, build, then the headless suite (test/e2e, one check per reviewed finding); run before every commit
 npm run build                              # builds the panel into static/panel/dist
 forge register "Flora" --accept-terms   # once, rewrites app.id in manifest.yml
 forge lint && forge deploy && forge install      # Jira, your dev site

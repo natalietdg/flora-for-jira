@@ -11,7 +11,9 @@
     "test": "vitest run",
     "lint:manifest": "forge lint",
     "deploy": "npm run build && forge deploy",
-    "tunnel": "forge tunnel"
+    "tunnel": "forge tunnel",
+    "test:e2e": "node test/e2e/run.cjs",
+    "check": "npm --prefix static/panel run typecheck && vitest run && npm run build:panel && npm run test:e2e"
   },
   "dependencies": {
     "@forge/api": "^5.0.0",
