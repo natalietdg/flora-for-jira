@@ -36,7 +36,7 @@ module.exports = [
   { name: 'r3-08 paid: team rows oldest first across projects', route: '?demo=focus', viewport: D, run: async (page, t) => {
     await page.locator('section.team .root-row button', { hasText: 'Show 3' }).click();
     const keys = await page.locator('section.team .waiting-row:not(.root-row) .focus-top > b.key').allInnerTexts();
-    t.expect(JSON.stringify(keys) === JSON.stringify(['PAY-433', 'RISK-77', 'LEDG-203', 'PAY-418', 'PAY-412']), 'team order', keys);
+    t.expect(JSON.stringify(keys) === JSON.stringify(['PAY-412', 'PAY-433', 'PAY-418', 'RISK-77', 'LEDG-203']), 'team order', keys);
   } },
   { name: 'r3-09 lead: the team filter comes back as shown', route: '?demo=focus', viewport: D, run: async (page, t, ctx) => {
     await page.locator('section.team input').fill('PAY'); await page.locator('section.team button', { hasText: /^Show$/ }).click();
@@ -55,8 +55,8 @@ module.exports = [
   { name: 'r3-11 lead: the unresolved badge counts only live items and shows them all', route: '?demo', viewport: D, run: async (page, t) => {
     await t.expectText('.badge', '1 UNRESOLVED');
     await page.locator('.badge').click(); await page.waitForTimeout(200);
-    const top = await page.evaluate(() => Math.round(document.getElementById('unresolved').getBoundingClientRect().top));
-    t.expect(top >= 0 && top < 300, '#unresolved in view', top);
+    await t.expectText('.unresolved-peek', 'When do we roll to production?');
+    t.expect(await t.count('.unresolved-peek p') === 1, 'peek lists the one live item (round 9: in place, no scroll)', await t.count('.unresolved-peek p'));
     await t.expectText('#unresolved', 'Still unresolved | 1');
   } },
   { name: 'r3-12 lead: a blocker whose issue is Done is filed apart', route: '?demo', viewport: D, run: async (page, t) => {

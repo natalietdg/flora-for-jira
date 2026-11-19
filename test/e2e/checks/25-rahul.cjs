@@ -14,7 +14,7 @@ module.exports = [
     await page.locator('.register-filters select').selectOption('');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('button', { hasText: 'Download CSV' }).click()]);
     const body = require('fs').readFileSync(await dl.path(), 'utf8');
-    t.expect(body.includes('Issue,Issue type,Project,Decision,Who,When,Because,Not taken,Settles,Source,Edit history'), 'CSV header', body.split('\r\n')[1]);
+    t.expect(body.includes('Issue,Issue type,Project,Decision,Who,Recorded by,When,Because,Not taken,Settles,Source,Edit history'), 'CSV header', body.split('\r\n')[1]);
   } },
   { name: 'rahul-03 a comment worded like a decision gets a chip that waits for a press', route: '?demo=unlabelled', viewport: D, run: async (page, t) => {
     t.expect(await t.count('.card-decided') === 0, 'no Decided before the press');
@@ -22,7 +22,7 @@ module.exports = [
     t.expect(await t.count('.card-decided') === 1, 'Decided after the press', await t.count('.card-decided'));
   } },
   { name: 'rahul-04 the issue panel leads with the essentials; the rest is folded', route: '?demo', viewport: D, run: async (page, t) => {
-    const blocks = await page.evaluate(() => [...document.querySelectorAll('#panel > *')].map((x) => x.className || x.tagName));
+    const blocks = await page.evaluate(() => [...document.querySelectorAll('#panel > *')].map((x) => (x.className || x.tagName).replace(' kbd-row', '')));
     t.expect(JSON.stringify(blocks) === JSON.stringify(['crumbs', 'title', 'tabbar', 'hero', 'main', 'more', 'foot']), 'top-level blocks', blocks);
     t.expect(!(await page.locator('details.more').evaluate((d) => d.open)), 'More on this issue folded');
   } },

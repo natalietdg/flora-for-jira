@@ -18,8 +18,8 @@ module.exports = [
     name: 'R3 the blocker says when it last changed',
     route: '?demo', viewport: DESK,
     run: async (page, t) => {
-      const text = await t.expectText('.hero-before', 'PAY-431: In review · Arjun');
-      t.expect(/Updated \d+ days? ago/.test(text), 'hero shows "Updated N days ago"', text);
+      const text = await t.expectText('.hero-before', 'PAY-431: In review · you, as reviewer');
+      t.expect(/In review \d+ days?/.test(text), 'hero shows time in status (round 9: from the changelog, not updated)', text);
     },
   },
   {

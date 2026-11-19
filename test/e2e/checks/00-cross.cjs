@@ -37,9 +37,9 @@ for (const route of ['?demo', '?demo=unlabelled']) for (const viewport of [[1280
     t.expect(before.every((c) => /crumbs|title|tabbar/.test(c)), 'only the crumbs, title and tabs above the hero', before);
   },
 });
-// Desktop: Changed under you, your reviews, Team and Your list all start above the fold, in that order.
-// Phone: Your list stays right under Changed under you, so it never drops below the fold.
-for (const [viewport, wanted] of [[[1280, 800], ['Changed under you', 'Waiting on your review', 'Team', 'Your list']], [[390, 844], ['Changed under you', 'Your list']]]) checks.push({
+// Desktop: Changed under you, your reviews and Your list start above the fold, in that order; Team follows for someone
+// with no saved team projects (round 9, Jun's regression). Phone: Your list stays right under Changed under you.
+for (const [viewport, wanted] of [[[1280, 800], ['Changed under you', 'Waiting on your review', 'Your list']], [[390, 844], ['Changed under you', 'Your list']]]) checks.push({
   name: 'cross-04 My focus sections keep their order and stay above the fold', route: '?demo=focus', viewport,
   run: async (page, t, ctx) => {
     const tops = await page.evaluate(() => [...document.querySelectorAll('#panel > section, #panel > details')].map((s) => [s.querySelector('h2, summary')?.textContent?.split(' · ')[0] ?? s.className, Math.round(s.getBoundingClientRect().top)]).sort((a, b) => a[1] - b[1]));

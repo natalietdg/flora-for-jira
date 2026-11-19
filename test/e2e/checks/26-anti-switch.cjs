@@ -3,14 +3,16 @@ const fs = require('fs');
 const D = [1280, 800];
 module.exports = [
   { name: 'daniel-01 the root blocker leads the team view and folds its chain', route: '?demo=focus', viewport: D, run: async (page, t) => {
-    await t.expectText('section.team .root-row', ['PAY-431', 'Arjun · in review', 'days · holding PAY-412, PAY-433, PAY-418']);
+    await t.expectText('section.team .root-row', ['PAY-431', 'you, as reviewer · in review', 'days · holding PAY-412, PAY-433, PAY-418']);
     const first = await page.locator('section.team a.waiting-row').first().getAttribute('class');
     t.expect(first.includes('root-row'), 'first team row is the root', first);
     t.expect(await t.count('section.team .chain-row') === 0, 'chain folded');
     await page.locator('section.team .root-row button', { hasText: 'Show 3' }).click();
     t.expect(await t.count('section.team .chain-row') === 3, 'chain unfolded', await t.count('section.team .chain-row'));
   } },
-  { name: 'daniel-02 Team starts above the fold on a laptop', route: '?demo=focus', viewport: D, run: async (page, t) => {
+  { name: 'daniel-02 Team starts above the fold on a laptop once team projects are saved', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await page.locator('section.team input').fill('PAY RISK LEDG'); await page.locator('section.team button', { hasText: /^Show$/ }).click();
+    await page.reload(); await page.waitForSelector('section.team h2');
     const top = await page.evaluate(() => Math.round(document.querySelector('section.team h2').getBoundingClientRect().top));
     t.expect(top < 800, 'Team heading top', top);
   } },
@@ -51,7 +53,7 @@ module.exports = [
     const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('button', { hasText: 'Download CSV' }).click()]);
     t.expect(dl.suggestedFilename() === 'flora-decisions_2026-11-01_to_2026-11-30.csv', 'file name', dl.suggestedFilename());
     const [cover, header, ...rows] = fs.readFileSync(await dl.path(), 'utf8').split('\r\n');
-    t.expect(/^# Flora decision register · range 2026-11-01 to 2026-11-30 · generated \S+ · by Mei · 3 rows · sha256 of the rows below [0-9a-f]{64}$/.test(cover), 'cover line', cover);
+    t.expect(/^# Flora decision register · range 2026-11-01 to 2026-11-30 · generated \S+ · by Mei · 3 rows · chain verified · 4 records · sha256 of the rows below [0-9a-f]{64}$/.test(cover), 'cover line', cover);
     t.expect(header.startsWith('Issue,Issue type,') && rows.length === 3, 'header and rows', [header, rows.length]);
     const crypto = require('crypto');
     const hash = crypto.createHash('sha256').update([header, ...rows].join('\r\n')).digest('hex');

@@ -61,7 +61,7 @@ module.exports = [
     name: 'jun-10 PAY-431 in WAITING ON is a link to the blocker',
     route: '?demo', viewport: DESK,
     run: async (page, t) => {
-      await t.expectText('.hero-before', ['WAITING ON', 'PAY-431: In review · Arjun']);
+      await t.expectText('.hero-before', ['WAITING ON', 'PAY-431: In review · you, as reviewer']);
       const href = await page.locator('.hero-before a', { hasText: 'PAY-431' }).getAttribute('href');
       t.expect(href === '/browse/PAY-431', 'PAY-431 href', href);
     },

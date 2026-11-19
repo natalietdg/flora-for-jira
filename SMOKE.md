@@ -15,4 +15,11 @@ Three minutes. Each line is pass or fail with a screenshot. Then `forge logs -e 
 11. Open My focus: "Changed under you" shows at most five rows, each with evidence and a clear button; clear one, reload, it stays gone. The page loads without 429s in `forge logs`.
 12. My focus: the team view opens with the root blocker row and its held issues folded; "Waiting on your review" lists any issue where you are a named reviewer. Drop a follow-up: it asks why.
 13. Register: set From and To, Download CSV; the file is named with the period and its first line carries the range, generated time, you, row count and SHA-256. Reload: the range is still set.
-14. `forge logs`: no `error` lines.
+14. Index on write (round 9): on an issue nobody has opened since the deploy, add a comment `**Decided:** smoke test`. Without opening it, JQL `floraDecision ~ "smoke"` finds it within a minute; `forge logs` shows `onIssueEvent` with no error.
+15. Index after Slack: `/decided KEY-1 smoke from slack <paste a Slack message link>` on an unopened issue. JQL `floraDecided > 0` finds it; the panel's Source opens the message, not the channel.
+16. Fresh sample: on an empty issue press Create sample issue. My focus shows "Anchor changed · PR #231 changed MAX_RETRIES" and "Needs review" for the sample without opening it first.
+17. Project-wide anchor: with `MAX_RETRIES` anchored on a Decided, comment `hotfix sets max_retries=5` on another issue in the same project. My focus shows Anchor changed naming that issue. Settles whether Jira's `comment ~ "MAX_RETRIES"` text search matches the underscore token.
+18. Holder: on an issue In review with a Reviewers field naming you, the blocked issue's "Waiting on" and the team root row both say "you, as reviewer" and "In review N days" (from the changelog, unchanged by a new comment). Your own In-review ticket with someone else as reviewer is NOT in "Waiting on your review".
+19. Ledger: edit Source twice, then clear it. The card shows "cleared … by you" and "History · 3 edits". Register shows "Edit history chain verified". PUT the `petal-overlay` property by REST as a non-app user with a changed history: the panel shows "differs from Flora's record".
+20. Jira Free + Slack (Aisha): repeat 3, 11, 14 and 15 on a Free site; nothing asks for a Premium field.
+21. `forge logs`: no `error` lines.
