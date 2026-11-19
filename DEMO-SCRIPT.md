@@ -2,58 +2,58 @@
 
 Verify the 2026 limit on the Devpost rules page before cutting.
 
-Record on the dev site, on the sample issue the app creates, with one Decided already marked so the first screen is full. One take per section; cut between them. Screen only, voice over. Admin setup (webhooks, signing secret, the trigger URL) is done before recording and stays off camera. The Slack beat is pre-recorded in Slack and cut in.
+Record on the dev site, on the sample the app creates, so My focus already shows Changed under you. One take per section; cut between them. Screen only, voice over. Admin setup (webhooks, signing secret, the trigger URL) is done before recording and stays off camera. The Slack beat is pre-recorded in Slack and cut in.
 
-## 0:00 The problem (10 s)
+## 0:00 The thesis, on one row (25 s)
 
-Open the sample issue, scroll the forty comments fast.
-"Somewhere in here is the decision, a question nobody answered, a blocker, and the next step. Back from a week off, you read all of it."
+Open My focus. Changed under you is the first block. Hold on the Anchor changed row: "max 3 retries… · PR #231 changed MAX_RETRIES · Still holds".
+"AI accelerated everything except attention span and context management, and that gap is cognitive overload. Flora tells you what changed under your work since you last looked."
+"This decision rests on MAX_RETRIES. A hotfix PR set it to 5. Here is the evidence, and one button."
 
-## 0:10 The ticket, read as states (30 s)
+## 0:25 Four rules, no model (35 s)
 
-Click Discussion as states. The Decided card is already there. Point at each block in order.
-"The same comments, read as context for the next action. Next, and what it waits on, from a Jira link. The decision, with the question it settled and why it won. What is still open. The affected work, with owners."
-"Nothing here is guessed. A state is a label a person wrote. A dependency is a Jira link."
+Point at each row in turn: Needs review, Anchor changed, Page changed, Follow-up quiet.
+"A decision on another issue named mine. A PR changed what a decision rests on. A policy page changed. An incident follow-up has had no word from a person for 14 days."
+"Every row comes from a rule you can read. Stale Work tools flag what got old. Flora flags what changed, and shows you what."
+Press Still holds. The row leaves. Press `j`, `k`, Enter: every row is reachable from the keyboard.
 
-## 0:40 Slack to ticket (40 s, pre-recorded)
+## 1:00 Across the project, without opening anything (40 s)
 
-In Slack, type `/decided KAN-9 max 3 retries, webhooks share the budget. Because: the partner allows 10 requests a second per key. Not taken: 5 retries.` Enter. Slack shows the one-line reply in the channel.
-Cut to Jira, the comment list: the Decided comment with Because and Not taken, last line "Recorded from Slack by …". Open the panel: the Decided card with "Made in slack.com".
-"The decision made in Slack is on the ticket, in your words, in your name, with the link back."
-Optional, 10 s if time allows: an unlinked user's command answers with a code; typing it under My focus → Channels and pressing Link records the held decision. "Nobody is matched by name."
+On another issue in the same project, post a plain comment: "PR #236 sets MAX_RETRIES=4 for the webhook path." Back on My focus, reload: Anchor changed is back, "PAY-431 · PR #236 changed MAX_RETRIES".
+"Still holds cleared what I had seen. This is new, and it came from a different ticket."
+Run `floraDecided > 0` in Jira search: issues nobody opened are listed.
+"The index is written when the comment lands, from a Jira event trigger, not when someone opens the panel."
 
-## 1:20 Marking (30 s)
+## 1:40 The decision behind the row (35 s)
 
-Open the Original thread tab. Drag an unmarked comment onto Decided. The why form appears; type one line in Because, one in Not taken. Save.
-"Marking is one drag. Decided asks why, and the why goes into the comment itself, so it survives without the app."
-Back on Working context: the new Decided card, with Because and Ruled out.
+Click through to the issue. The panel: Next, "Waiting on PAY-431: In review · you, as reviewer · In review 14 days", then the Decided card with Because, Ruled out and its anchor.
+"The holder is the person who must act. While it is in review, that is the reviewer. The age is time in status, not the last bot update."
+"A decision names the question it closes, the work it touches and what it rests on. Only then can anything be flagged."
 
-## 1:50 Settles and touches, one page (40 s)
+## 2:15 Slack to ticket (35 s, pre-recorded)
 
-On the Decided card, pick the question it answers. The open question leaves Still unresolved; the card shows Settles.
-Tick PAY-431 under Touches. In Affected work, PAY-431 shows Needs review with the decision quoted.
-Tick the linked Confluence page under Touches. Open the page in another tab: a footer comment names the decision and who picked it.
-"A decision names the question it closes and the work it touches. Only then is anything flagged. If that work is a policy page, the page is told once, and Policy review lists it there."
+In Slack, type `/decided KAN-9 max 3 retries, webhooks share the budget. Because: the partner allows 10 requests a second per key. Not taken: 5 retries.` followed by the Slack message link. Enter.
+Cut to Jira: the Decided comment with Because and Not taken. The panel's card links back to the Slack message.
+"The decision made in Slack is on the ticket, in your words, with the link back. The search index has it already."
 
-## 2:30 Needs review (30 s)
+## 2:50 Team and review (30 s)
 
-Click Ask Mei and Arjun. The comment is prefilled; edit a word; Post. Open PAY-431 in another tab: the comment is there with three mentions and the decision quoted.
-Back: click Unaffected on PAY-440, type a reason, save. The flag becomes a green line with the reason.
+Scroll My focus. Waiting on your review: PAY-431, named in Reviewers. Team: "PAY · 3 blocked · median stuck 9 days · top root PAY-431". Unfold the root: its held issues sit under it.
+"A manager reads one line per project. The root of the chain, with the person holding it."
 
-## 3:00 Rovo (40 s)
+## 3:20 The record holds (30 s)
 
-Open Rovo chat. Ask "What was decided on this issue?"; it answers from the marked states, by whom, and the option not taken.
-Paste a Slack message: "decided on PAY-412: max 3 retries, webhooks share the budget. Not taken: 5 retries." with a Slack permalink. Rovo shows the comment it will post; confirm. The Decided card appears with the source link.
+Change the Owner on a decision card; the history count goes up. Unfold Decision register: "Edit history chain verified · N records". Download CSV; the cover line carries the same check.
+"Every edit is kept in app storage Jira users cannot write, hash-chained per issue. If anything changes outside Flora, the register says where."
+
+## 3:50 Rovo (35 s)
+
+Open Rovo chat with the Flora context agent. Ask "What was decided on this issue?"; it answers from the marked states, by whom, and the option not taken.
 "Rovo answers from the records. If nothing is marked, it says so."
 
-## 3:40 Focus (30 s)
+## 4:25 Close (25 s)
 
-Reload on a new day (or clear the focus date in the demo). The start-of-day modal: "3 items in your focus for today". Click Review; drag one item from Tomorrow to Today; Done. The compact Today row sits at the top. Open Jira's navigation, My focus: the same list across issues.
-"Your focus is yours. Placed by hand, asked about once a day, and you can turn the question off."
-
-## 4:10 Close (25 s)
-
-Back to Working context, full screen.
-"Nothing is inferred. What goes out is one line per event to the Slack or Teams channel you chose, and what comes in is a signed Slack command. The context for the next action is there when you arrive, and the thread is still one tab away."
+Back to My focus, Changed under you, full screen.
+"Five rows at most, each with evidence and one action, and none of it guessed. What goes out is one line per event to the Slack or Teams channel you chose, and what comes in is a signed Slack command."
 
 End card: demo site <demo site URL> · Atlassian Community thread <Community thread URL>.

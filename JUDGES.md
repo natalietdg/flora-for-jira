@@ -1,36 +1,42 @@
 # Judging Flora in ten minutes
 
-Every step names what you should see. `<MAIN>`, `<DEP>` and `<UNMARKED>` are the keys step 2 creates, in your own project.
+AI accelerated everything except attention span and context management, and that gap is cognitive overload. Flora's answer is Changed under you: what moved under your work since you last looked, with evidence and one action per row, found by rules you can read. The path opens there, then shows the decision cards behind it.
 
-## The issue panel
+Every step names what you should see. `<MAIN>`, `<DEP>` and `<UNMARKED>` are the keys step 1 creates, in your own project. You are their reporter, so they land in your My focus.
 
-1. Open any issue in a project you can create issues in, with no comments. Open the **Flora** panel.
-   You see "No comments yet" and **Create sample issue**.
-2. Press **Create sample issue**.
-   You see "Created `<MAIN>` (marked) and `<UNMARKED>` (unmarked)". It also creates `<DEP>`, "Webhook retries", and links it so `<MAIN>` "is blocked by" `<DEP>`.
-3. Open `<MAIN>`, "Retry failed payouts automatically", and its Flora panel.
+## Changed under you
+
+1. Open any issue with no comments in a project you can create issues in, open the **Flora** panel and press **Create sample issue**.
+   You see "Created `<MAIN>` (marked) and `<UNMARKED>` (unmarked)". It also creates `<DEP>`, "Webhook retries", linked so `<MAIN>` "is blocked by" `<DEP>`.
+2. In Jira's Apps menu, open **My focus**. The first section is **Changed under you**.
+   - An **Anchor changed** row on `<MAIN>`: "max 3 retries, exponential backoff starting at 2s…", evidence "PR #231 changed MAX_RETRIES", button **Still holds**. The decision rests on `MAX_RETRIES`; a later hotfix comment set it to 5.
+   - A **Needs review** row on `<DEP>`: "`<MAIN>` decided: max 3 retries…", with who decided and when, button **Mark unaffected**.
+   - Press `?` for the key sheet, then `j` and `k` to move through the rows and Enter to open one.
+3. Press **Still holds**, then **Mark unaffected**. Each row leaves at once, and the answer is recorded on the issue.
+4. Open `<DEP>` and add a plain comment in Jira's own comment box: `PR #236 sets MAX_RETRIES=4 for the webhook path.` Back on My focus, reload.
+   The Anchor changed row on `<MAIN>` is back, now with evidence "`<DEP>` · PR #236 changed MAX_RETRIES". Comments on other issues in the same project are searched, and Still holds only cleared evidence up to its date. Jira's search can take a minute to index a new comment.
+5. Search in Jira (Filters → Advanced): `floraTouches = "<DEP>"` finds `<MAIN>`, and `floraDecided > 0` lists it, though nobody opened its panel. Then add the comment `**Decided:** webhooks keep the shared budget.` on `<DEP>` and run `floraDecided > 0` again: `<DEP>` is listed. The index is refreshed by a Jira event trigger when the comment lands.
+
+## The decision cards behind it
+
+6. Open `<MAIN>`, "Retry failed payouts automatically", and its Flora panel.
    - The top card (Next) reads "Roll the flag to 10% in production once `<DEP>` is merged, Mei owns it."
-   - On its right, "WAITING ON" shows `<DEP>` with its status and owner, and "Updated N days ago".
-   - **Carry this forward** shows two Decided cards: "max 3 retries, exponential backoff starting at 2s, and webhook retries share the same budget" (NOT TAKEN "5, and a separate webhook budget") and "start production at 10%" (NOT TAKEN "1%").
-   - **Still unresolved 3**: two open questions ("does the retry report need the partner reference or just our id?", "should prod start at 10% or 1%?") and one Blocked ("we need the idempotency keys before any retry is safe").
-   - **More on this issue** is folded. Open it for the day row, affected work (`<DEP>` with "Needs review") and delivery (3 Done updates).
-4. Press the **Original thread** tab: all 40 comments in order, 10 of them marked. Pick **Mark as… → Next** on any comment of yours to mark it, then the blank **Mark as…** to remove the mark.
-5. Open `<UNMARKED>`, "Sandbox partner timeouts". No comment is marked.
-   - The top card reads "POSSIBLE NEXT STEP · UNCONFIRMED" and "Add the 10 second timeout to the client config and rerun the sandbox suite."
-   - Nothing is marked until you press **Confirm next step**. Press it: the card becomes the Next card.
+   - On its right, "WAITING ON" shows `<DEP>` with its status, the person who must act, and how long it has sat in that status.
+   - **Carry this forward** shows two Decided cards: "max 3 retries, exponential backoff starting at 2s, and webhook retries share the same budget" (NOT TAKEN "5, and a separate webhook budget", anchor `MAX_RETRIES`) and "start production at 10%" (NOT TAKEN "1%").
+   - **Still unresolved 3**: two open questions and one Blocked ("we need the idempotency keys before any retry is safe").
+   - Change the Owner on the first decision card. The card's edit history count goes up; unfold it to see who, when, old and new.
+7. Press the **Original thread** tab: all 40 comments in order. Pick **Mark as… → Next** on any comment, then the blank **Mark as…** to remove it. The comment text in Jira is unchanged.
+8. Open `<UNMARKED>`, "Sandbox partner timeouts". No comment is marked.
+   - The top card reads "POSSIBLE NEXT STEP · UNCONFIRMED", "Add the 10 second timeout to the client config and rerun the sandbox suite." Press **Confirm next step**: it becomes the Next card.
+   - In **Original thread**, the comment "We agreed in standup to keep one client…" carries **Looks like a decision · Mark**. Press it: it becomes a Decided card.
 
-## Without editing anyone's words
+## The rest of My focus
 
-6. On `<UNMARKED>`, open **Original thread**. The comment "We agreed in standup to keep one client…" carries **Looks like a decision · Mark**. Press it: it becomes a Decided card. The comment text in Jira is unchanged.
-7. Search in Jira (Filters → Advanced): `floraDecided > 0` lists `<MAIN>` and `<UNMARKED>` once each panel has been opened. `floraDecision ~ "production"` finds `<MAIN>` (its latest decision, "start production at 10%").
-
-## My focus
-
-8. In Jira's Apps menu, open **My focus**.
-   - **Your list** puts stuck work first, with one red row at most. `<MAIN>` appears once, with "+N more", and the + button unfolds its other items.
-   - Press `?` for "j k move · Enter open", then `j`, `k` and Enter.
-   - **Team · stuck next steps**: type your project key in **Projects**, press **Show** and reload. The key is still there.
-   - **Decision register**: unfold it to see every Decided in your projects with Because and Not taken. Filter by project or date, then **Download CSV**.
+9. Back on **My focus**, below Changed under you:
+   - **Waiting on your review** lists issues that name you in a Reviewer or Approver field. It is empty on a site without such a field and work in review.
+   - **Your list** puts stuck work first. `<MAIN>` appears once, with "+N more".
+   - **Team · stuck next steps**: type your project key in **Projects**, press **Show** and reload. The key is kept and Team now sits above Your list. You see the per-project line (blocked count, median days stuck, top root) and `<DEP>` as the root holding `<MAIN>`.
+10. Unfold **Decision register**. It shows every Decided with Because and Not taken, and "Edit history chain verified · N records". Press **Download CSV**: the first line carries the range, who generated it and "chain verified · N records", and the file has a "Recorded by" column.
 
 ## Rovo (needs Rovo on the site)
 
