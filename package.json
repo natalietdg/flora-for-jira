@@ -16,7 +16,8 @@
     "check": "npm --prefix static/panel run typecheck && vitest run && npm run build:panel && npm run test:e2e"
   },
   "dependencies": {
-    "@forge/api": "^5.0.0",
+    "@forge/api": "^8.5.0",
+    "@forge/kvs": "^2.1.2",
     "@forge/resolver": "^1.6.0"
   },
   "devDependencies": {

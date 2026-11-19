@@ -5,9 +5,9 @@ const plain = {};
 const secrets = { channels: { signingSecret: 'test-signing-secret', siteUrl: 'https://x.atlassian.net' } };
 vi.mock('@forge/api', () => ({
   default: { fetch: vi.fn(async () => ({ ok: true })) },
-  storage: { getSecret: async (k) => secrets[k], setSecret: async (k, v) => { secrets[k] = v; }, get: async (k) => plain[k] ?? null, set: async (k, v) => { plain[k] = v; }, delete: async (k) => { delete plain[k]; } },
   webTrigger: { getUrl: async () => 'https://trigger.example/x' },
 }));
+vi.mock('@forge/kvs', () => { const kvs = { getSecret: async (k) => secrets[k], setSecret: async (k, v) => { secrets[k] = v; }, get: async (k) => plain[k], set: async (k, v) => { plain[k] = v; }, delete: async (k) => { delete plain[k]; } }; return { default: kvs, kvs }; });
 const { parseForm, toMarkdown, verifySlack, siteLink } = await import('../src/channels.js');
 
 const signed = (body, secret = 'test-signing-secret', ts = Math.floor(Date.now() / 1000)) => ({

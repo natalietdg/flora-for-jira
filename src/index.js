@@ -3,7 +3,8 @@
 import ResolverModule from '@forge/resolver';
 // The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
-import api, { route, storage } from '@forge/api';
+import api, { route } from '@forge/api';
+import kvs from '@forge/kvs';
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
 import { anchorHits, answersOf, blockerCleared, historyLine, holderOf, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, reviewRow, rootBlockers, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, waitingOn } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHORS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
@@ -153,7 +154,7 @@ async function readOverlay(issueKey, client = api.asUser()) {
 // Items carry the issue key and text so the box renders anywhere: an issue panel, the My focus page, Rovo.
 const focusKey = (accountId) => `focus:${accountId}`;
 const emptyFocus = () => ({ date: null, expanded: false, lanes: { today: [], tomorrow: [], later: [] } }); // collapsed until the person opens it: the issue's own context comes first
-const readFocus = async (accountId) => ({ ...emptyFocus(), ...((await storage.get(focusKey(accountId))) ?? {}) });
+const readFocus = async (accountId) => ({ ...emptyFocus(), ...((await kvs.get(focusKey(accountId))) ?? {}) });
 
 async function currentUser() {
   const res = await api.asUser().requestJira(route`/rest/api/3/myself`);
@@ -364,7 +365,7 @@ const valid = (keys) => (keys ?? []).filter((k) => /^[A-Z][A-Z0-9]{1,9}$/.test(k
 // The projects a view covers: the ones passed, else the person's saved picks, else their recent issues' projects.
 async function projectsFor(me, passed) {
   let projects = valid(passed);
-  if (!projects.length) projects = valid(await storage.get(teamKey(me.accountId)));
+  if (!projects.length) projects = valid(await kvs.get(teamKey(me.accountId)));
   if (projects.length) return projects;
   const mine = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${'(assignee = currentUser() OR reporter = currentUser()) AND updated >= -60d ORDER BY updated DESC'}&maxResults=50&fields=project`);
   const { issues = [] } = mine.ok ? await mine.json() : {};
@@ -374,9 +375,9 @@ const STUCK_JQL = 'statusCategory != Done AND (issueLinkType = "is blocked by" O
 resolver.define('teamBlocked', async ({ payload }) => {
   const me = await currentUser();
   const picked = valid(payload?.projects);
-  if (payload?.save) { if (picked.length) await storage.set(teamKey(me.accountId), picked); else await storage.delete(teamKey(me.accountId)); }
+  if (payload?.save) { if (picked.length) await kvs.set(teamKey(me.accountId), picked); else await kvs.delete(teamKey(me.accountId)); }
   const projects = await projectsFor(me, payload?.save ? picked : null);
-  const saved = valid(await storage.get(teamKey(me.accountId))).length > 0; // saved team projects put Team above Your list
+  const saved = valid(await kvs.get(teamKey(me.accountId))).length > 0; // saved team projects put Team above Your list
   if (!projects.length) return { projects, rows: [], saved };
   const jql = `project in (${projects.join(',')}) AND ${STUCK_JQL}`;
   const { issues, error, more } = await searchAll(jql, 'summary,assignee,issuelinks,project', { expand: 'changelog' });
@@ -459,7 +460,10 @@ async function prReviews(me, cloudId, loaded) {
   const issues = await Promise.all(loaded.slice(0, 20).map(({ issue }) => run(async () => {
     try {
       const res = await user.requestTeamworkGraph(LINKED_PRS, { id: `ari:cloud:jira:${cloudId}:issue/${issue.id}` });
-      const edges = res.ok ? (await res.json()).data?.jiraWorkItemLinkedExternalPullRequests?.edges ?? [] : [];
+      const body = await res.json().catch(() => ({}));
+      // Not enrolled, no consent or no admin step yet: logged for forge logs, never shown; the lane just has no PR rows.
+      if (!res.ok || body.errors?.length) console.warn(`Teamwork Graph ${res.status} on ${issue.key}: ${JSON.stringify(body.errors ?? body).slice(0, 300)}`);
+      const edges = body.data?.jiraWorkItemLinkedExternalPullRequests?.edges ?? [];
       return { key: issue.key, summary: issue.fields?.summary ?? '', prs: edges.map((e) => e.node).filter(Boolean) };
     } catch { return { key: issue.key, summary: '', prs: [] }; }
   })));
@@ -506,7 +510,7 @@ async function changedUnderYou(me, loaded, read) {
     }));
   }
   items.push(...(await projectAnchorItems(loaded, read)));
-  const cleared = (await storage.get(clearedKey(me.accountId))) ?? {};
+  const cleared = (await kvs.get(clearedKey(me.accountId))) ?? {};
   return { items, cleared };
 }
 // Anchors watched across each project: one JQL per project finds issues whose comments may name an anchor, then the
@@ -537,9 +541,9 @@ resolver.define('clearChanged', async ({ payload }) => {
   const me = await currentUser();
   const reason = String(payload.reason ?? '').trim();
   if (!reason) return { error: 'Say why, in one line' };
-  const cleared = (await storage.get(clearedKey(me.accountId))) ?? {};
+  const cleared = (await kvs.get(clearedKey(me.accountId))) ?? {};
   cleared[payload.id] = { at: new Date().toISOString(), reason: reason.slice(0, 200) };
-  await storage.set(clearedKey(me.accountId), cleared);
+  await kvs.set(clearedKey(me.accountId), cleared);
   return { cleared };
 });
 // Still holds: the owner looked at what touched an anchor and the decision stands; evidence up to this date clears.
@@ -583,7 +587,7 @@ resolver.define('supersede', async ({ payload }) => {
 resolver.define('focus', async ({ payload }) => {
   const me = await currentUser();
   const focus = { ...emptyFocus(), ...payload.focus };
-  await storage.set(focusKey(me.accountId), focus);
+  await kvs.set(focusKey(me.accountId), focus);
   return { focus };
 });
 

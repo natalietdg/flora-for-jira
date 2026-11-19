@@ -1,7 +1,8 @@
 // Channels: one Slack and one Teams webhook per site, pasted once, kept as a Forge secret. Posts go out after the
 // write and never fail the action. Slack can also call back in (a slash command, a button) through the web trigger;
 // each person pairs their own Slack member ID here, so who-is-who is never inferred from a name or an email.
-import api, { route, storage, webTrigger } from '@forge/api';
+import api, { route, webTrigger } from '@forge/api';
+import kvs from '@forge/kvs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const CHANNELS = 'channels'; // secret: { slackUrl, teamsUrl, signingSecret, siteUrl, homeUrl }
@@ -18,7 +19,7 @@ const CODE_TTL_MS = 15 * 60 * 1000;
 const ADMIN_SURFACES = new Set(['jira:adminPage', 'confluence:globalSettings']);
 export const isAdminSurface = (context) => ADMIN_SURFACES.has(context?.extension?.type);
 
-const read = async () => (await storage.getSecret(CHANNELS)) ?? {};
+const read = async () => (await kvs.getSecret(CHANNELS)) ?? {};
 
 // The pairing is also kept on the person's Jira user property, so the sister app can offer it back with one click
 // instead of asking for the member ID a second time. Forge storage is per app; the user property is per person.
@@ -41,7 +42,7 @@ export async function channelSettings(accountId, appName = '') {
   const c = await read();
   let inbound = null;
   try { inbound = await webTrigger.getUrl('slack-events'); } catch { inbound = null; }
-  const slackUserId = accountId ? (await storage.get(reverseKey(accountId))) ?? null : null;
+  const slackUserId = accountId ? (await kvs.get(reverseKey(accountId))) ?? null : null;
   const shared = accountId && !slackUserId ? await readSharedPair(accountId) : null;
   const suggested = shared?.slackUserId && shared.from && shared.from !== appName ? { slackUserId: shared.slackUserId, from: shared.from } : null;
   return { slack: Boolean(c.slackUrl), teams: Boolean(c.teamsUrl), signing: Boolean(c.signingSecret), inbound, slackUserId, suggested };
@@ -54,7 +55,7 @@ export async function setChannels({ slackUrl, teamsUrl, signingSecret, siteUrl, 
   if (slackUrl !== undefined) { if (slackUrl && !SLACK_HOOK.test(slackUrl.trim())) return { error: 'Not a Slack incoming-webhook URL (https://hooks.slack.com/services/…).' }; next.slackUrl = slackUrl.trim() || null; }
   if (teamsUrl !== undefined) { if (teamsUrl && !TEAMS_HOOK.test(teamsUrl.trim())) return { error: 'Not a Teams webhook URL (…webhook.office.com or …logic.azure.com).' }; next.teamsUrl = teamsUrl.trim() || null; }
   if (signingSecret !== undefined) next.signingSecret = signingSecret.trim() || null;
-  await storage.setSecret(CHANNELS, next);
+  await kvs.setSecret(CHANNELS, next);
   const delivered = {};
   if (slackUrl && next.slackUrl) delivered.slack = await post(next.slackUrl, { text: `${appName} will post updates here.` });
   if (teamsUrl && next.teamsUrl) delivered.teams = await post(next.teamsUrl, teamsCard(`${appName} will post updates here.`));
@@ -67,31 +68,31 @@ export async function setChannels({ slackUrl, teamsUrl, signingSecret, siteUrl, 
 export async function issuePairCode(slackUserId, pending = null) {
   let code = '';
   for (let i = 0; i < 6; i += 1) code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-  await storage.set(codeKey(code), { slackUserId, expires: Date.now() + CODE_TTL_MS, pending });
+  await kvs.set(codeKey(code), { slackUserId, expires: Date.now() + CODE_TTL_MS, pending });
   return code;
 }
 
 // One person, one Slack identity, set by that person: a pairing code from Slack, or their member ID. Empty unlinks.
 // Returns the action Slack was holding for this code, if any, so the caller can run it now as the paired person.
 export async function pairSlack({ accountId, name, slackUserId, appName = '' }) {
-  const previous = await storage.get(reverseKey(accountId));
-  if (previous) await storage.delete(pairKey(previous));
+  const previous = await kvs.get(reverseKey(accountId));
+  if (previous) await kvs.delete(pairKey(previous));
   let id = (slackUserId ?? '').trim().toUpperCase();
-  if (!id) { await storage.delete(reverseKey(accountId)); return { slackUserId: null }; }
+  if (!id) { await kvs.delete(reverseKey(accountId)); return { slackUserId: null }; }
   let pending = null;
   if (id.length === 6 && !SLACK_ID.test(id)) {
-    const issued = await storage.get(codeKey(id));
+    const issued = await kvs.get(codeKey(id));
     if (!issued || issued.expires < Date.now()) return { error: 'Code unknown or expired · run /decided again' };
-    await storage.delete(codeKey(id));
+    await kvs.delete(codeKey(id));
     id = issued.slackUserId;
     pending = issued.pending ?? null;
   } else if (!SLACK_ID.test(id)) return { error: '6-character code or member ID' };
-  await storage.set(pairKey(id), { accountId, name });
-  await storage.set(reverseKey(accountId), id);
+  await kvs.set(pairKey(id), { accountId, name });
+  await kvs.set(reverseKey(accountId), id);
   if (appName) await writeSharedPair(accountId, { slackUserId: id, from: appName });
   return pending ? { slackUserId: id, pending } : { slackUserId: id };
 }
-export const pairedAccount = (slackUserId) => storage.get(pairKey(slackUserId));
+export const pairedAccount = (slackUserId) => kvs.get(pairKey(slackUserId));
 
 // Post one line everywhere that is set. Slack gets <url|label> links and optional blocks; Teams gets markdown.
 export async function notify(text, { blocks, skipSlack = false } = {}) {
@@ -124,7 +125,7 @@ export async function siteUrl() { return (await read()).siteUrl ?? ''; }
 export async function rememberHome(url) {
   if (!url) return;
   const c = await read();
-  if (c.homeUrl !== url) await storage.setSecret(CHANNELS, { ...c, homeUrl: url });
+  if (c.homeUrl !== url) await kvs.setSecret(CHANNELS, { ...c, homeUrl: url });
 }
 export async function homeUrl() { return (await read()).homeUrl ?? ''; }
 
