@@ -181,3 +181,6 @@ permissions:
     - read:page:confluence
     - write:page:confluence
     - write:comment:confluence
+    # Teamwork Graph: PRs linked to an issue and their reviewers (needs @forge/api with requestTeamworkGraph)
+    - read:graph:issue:jira
+    - read:graph:pull-request:external
