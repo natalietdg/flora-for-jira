@@ -195,7 +195,7 @@ const globRegex = (anchor) => new RegExp(anchor.split('*').map((part) => part.re
 const TOKEN_EDGE = '[A-Za-z0-9_]';
 export const anchorMatches = (anchor, text) => {
   const body = anchor.includes('*') ? globRegex(anchor).source : anchor.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<!${TOKEN_EDGE})${body}(?!${TOKEN_EDGE})`).test(text ?? '');
+  return new RegExp(`(?<!${TOKEN_EDGE})${body}(?!${TOKEN_EDGE})`, 'i').test(text ?? ''); // config keys are often lower-case in YAML
 };
 export function prOf(text) {
   const m = PR_REF.exec(text ?? '');
@@ -215,6 +215,11 @@ export function anchorHits(decision, anchors, comments, stillHolds = null) {
   }
   return hits;
 }
+// The same rule across a project: later comments on other issues that name an anchor, each hit tagged with its issue.
+/** @param {any} decision @param {string[]} anchors @param {{ key: string, comments: any[] }[]} issues @param {{ upTo?: string } | null} [stillHolds] */
+export function projectAnchorHits(decision, anchors, issues, stillHolds = null) {
+  return (issues ?? []).filter((i) => i.key !== decision?.issueKey).flatMap((i) => anchorHits(decision, anchors, i.comments, stillHolds).map((h) => ({ ...h, key: i.key })));
+}
 
 // Changed under you: at most five things that moved under the person's work, each with its evidence, oldest first in
 // a fixed order (a decision to review, an anchor touched, a page changed, a follow-up gone quiet). The rest are counted.
@@ -232,7 +237,7 @@ export function filterDecisions(rows, { project = '', from = '', to = '' } = {})
     && (!from || (r.at ?? '').slice(0, 10) >= from)
     && (!to || (r.at ?? '').slice(0, 10) <= to));
 }
-const CSV_COLUMNS = [['Issue', 'key'], ['Issue type', 'issueType'], ['Project', 'project'], ['Decision', 'text'], ['Who', 'who'], ['When', 'at'], ['Because', 'because'], ['Not taken', 'notTaken'], ['Settles', 'settles'], ['Source', 'source'], ['Edit history', 'history']];
+const CSV_COLUMNS = [['Issue', 'key'], ['Issue type', 'issueType'], ['Project', 'project'], ['Decision', 'text'], ['Who', 'who'], ['Recorded by', 'recordedBy'], ['When', 'at'], ['Because', 'because'], ['Not taken', 'notTaken'], ['Settles', 'settles'], ['Source', 'source'], ['Edit history', 'history']];
 const csvCell = (value) => { const v = String(value ?? ''); return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
 export function decisionsCsv(rows) {
   return [CSV_COLUMNS.map(([name]) => name).join(','), ...rows.map((r) => CSV_COLUMNS.map(([, field]) => csvCell(r[field])).join(','))].join('\r\n');
@@ -248,8 +253,11 @@ export function stateIndex(states, overlay = null) {
 export function registerFileName({ from = '', to = '', today }) {
   return `flora-decisions_${from || 'start'}_to_${to || today}.csv`;
 }
-export function registerCover({ from = '', to = '', generatedAt, by, rows, sha256 }) {
-  return `# Flora decision register · range ${from || 'start'} to ${to || generatedAt.slice(0, 10)} · generated ${generatedAt} · by ${by} · ${rows} row${rows === 1 ? '' : 's'} · sha256 of the rows below ${sha256}`;
+// With the ledger's chain: "chain verified · N records", or where it broke, so a rewritten history is named in the file.
+const chainClause = (chain) => (!chain ? '' : chain.ok ? ` · chain verified · ${chain.records} record${chain.records === 1 ? '' : 's'}` : ` · chain broken at ${chain.brokenAt?.key ?? 'a record'} record ${(chain.brokenAt?.index ?? 0) + 1}`);
+/** @param {{ from?: string, to?: string, generatedAt: string, by: string, rows: number, sha256: string, chain?: any }} args */
+export function registerCover({ from = '', to = '', generatedAt, by, rows, sha256, chain = null }) {
+  return `# Flora decision register · range ${from || 'start'} to ${to || generatedAt.slice(0, 10)} · generated ${generatedAt} · by ${by} · ${rows} row${rows === 1 ? '' : 's'}${chainClause(chain)} · sha256 of the rows below ${sha256}`;
 }
 // One line per edit of Source, Owner or Affects: who changed it, when, from what, to what.
 export function historyLine(entry) {
@@ -287,4 +295,133 @@ export function quietFollowup({ type, linkedIncident, next, comments, now = Date
   const lastHuman = people.reduce((latest, c) => Math.max(latest, Date.parse(c.created)), 0);
   if (lastHuman >= quietSince) return null;
   return { quietDays: Math.floor((now - Math.max(lastHuman, Date.parse(next.created))) / 86400000) };
+}
+
+// The team view in reading order: each root, its held issues right under it when unfolded, then every other stuck row.
+// A row held by a root shows only under that root, so an unrelated issue never lands inside a chain.
+/** @param {any[]} rows @param {{ key: string, holding: string[] }[]} roots @param {Iterable<string>} open */
+export function teamOrder(rows, roots, open) {
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const unfolded = new Set(open);
+  const held = new Set(roots.flatMap((root) => root.holding));
+  const placed = new Set();
+  const out = [];
+  for (const root of roots) {
+    out.push({ type: 'root', root });
+    if (!unfolded.has(root.key)) continue;
+    for (const key of root.holding) {
+      const row = byKey.get(key);
+      if (row && !placed.has(key)) { placed.add(key); out.push({ type: 'row', row, chainOf: root.key }); }
+    }
+  }
+  for (const row of sortTeam(rows)) if (!held.has(row.key)) out.push({ type: 'row', row, chainOf: null });
+  return out;
+}
+
+// When an issue entered its current status, read from the changelog: the date a status age is honest about.
+const latestWhere = (histories, test) => (histories ?? []).filter((h) => (h.items ?? []).some(test)).map((h) => h.created).sort().pop() ?? null;
+export function statusSince(histories, statusName) {
+  const wanted = (statusName ?? '').toLowerCase();
+  return latestWhere(histories, (item) => item.field === 'status' && (item.toString ?? '').toLowerCase() === wanted);
+}
+// A review waits from the later of entering the review status and this person being named in a reviewer field.
+export function reviewWaitingSince({ histories, status, accountId, fieldNames, created }) {
+  const names = new Set((fieldNames ?? []).map((n) => n.toLowerCase()));
+  const named = latestWhere(histories, (item) => names.has((item.field ?? '').toLowerCase()) && String(item.to ?? '').includes(accountId) && !String(item.from ?? '').includes(accountId));
+  const entered = statusSince(histories, status);
+  return [named, entered].filter(Boolean).sort().pop() ?? created ?? null;
+}
+
+// Who must act on an issue: the named reviewers while it is in review or approval, otherwise the assignee.
+const IN_REVIEW = /review|approv/i;
+export function holderOf({ status, assignee, reviewers, meId }) {
+  const nameOf = (u) => (u.accountId === meId ? 'you' : u.displayName ?? 'someone');
+  if (IN_REVIEW.test(status ?? '') && reviewers?.length) return { name: reviewers.map(nameOf).join(' and '), role: 'reviewer' };
+  return { name: assignee ? nameOf(assignee) : 'unassigned', role: 'assignee' };
+}
+// One "Waiting on your review" row, or null. Named in a Reviewer or Approver field counts. Only on a site with no such
+// field does an assigned issue in review count, and never one you reported yourself: that is your own work handed off.
+/** @param {any} issue @param {{ id: string, name: string }[]} fields @param {string} meId */
+export function reviewRow(issue, fields, meId) {
+  const f = issue.fields ?? {};
+  const namedIn = fields.find((field) => [].concat(f[field.id] ?? []).some((u) => u?.accountId === meId));
+  const assignedReview = !fields.length && f.assignee?.accountId === meId && f.reporter?.accountId !== meId && IN_REVIEW.test(f.status?.name ?? '');
+  if (!namedIn && !assignedReview) return null;
+  const since = reviewWaitingSince({ histories: issue.changelog?.histories, status: f.status?.name, accountId: meId, fieldNames: fields.map((x) => x.name), created: f.created });
+  return { key: issue.key, summary: f.summary ?? '', status: f.status?.name ?? '', asker: f.reporter?.displayName ?? 'unknown', since, why: namedIn ? `named in ${namedIn.name}` : `assigned · ${f.status?.name}` };
+}
+
+// The edit ledger is a hash chain: each record carries the hash of the one before it, so an edit or a removal shows.
+// `hash` is SHA-256 hex from the caller (node:crypto on the server), keeping this file free of runtime imports.
+const canonical = (e) => JSON.stringify([e.commentId ?? null, e.field, e.old ?? null, e.new ?? null, e.by, e.at]);
+/** @param {string} prev @param {any} entry @param {(s: string) => string} hash */
+export function chainEntry(prev, entry, hash) {
+  return { ...entry, prev, hash: hash(`${prev}|${canonical(entry)}`) };
+}
+/** @param {any[]} records @param {(s: string) => string} hash */
+export function verifyChain(records, hash) {
+  let prev = '';
+  for (let i = 0; i < records.length; i += 1) {
+    const r = records[i];
+    if (r.prev !== prev || r.hash !== hash(`${prev}|${canonical(r)}`)) return { ok: false, records: records.length, brokenAt: i };
+    prev = r.hash;
+  }
+  return { ok: true, records: records.length, brokenAt: null };
+}
+// The issue property is a mirror of the ledger's last entries per decision. It differs when it is not the ledger's tail.
+const sameEdit = (a, b) => canonical({ ...a, commentId: null }) === canonical({ ...b, commentId: null });
+export function mirrorDiffers(mirror, ledger) {
+  for (const [commentId, entries] of Object.entries(mirror ?? {})) {
+    const kept = (ledger ?? []).filter((r) => r.commentId === commentId);
+    if (!kept.length) continue; // edits from before the ledger existed live only on the issue
+    if (entries.length > kept.length) return true;
+    const tail = kept.slice(-entries.length);
+    if (entries.some((e, i) => !sameEdit(e, tail[i]))) return true;
+  }
+  return false;
+}
+
+// How long a team row has been stuck, as an age rather than a date.
+const daysBetween = (since, now) => Math.max(0, Math.floor((now - Date.parse(since)) / 86400000));
+export function stuckFor(since, now = Date.now()) {
+  if (!since) return 'stuck · no date';
+  const d = daysBetween(since, now);
+  return d < 1 ? 'stuck since today' : `stuck ${d} day${d === 1 ? '' : 's'}`;
+}
+// One line per project: how many stuck, the median stuck days, and the root holding most of its rows.
+export function teamSummary(rows, roots, now = Date.now()) {
+  const projects = [...new Set(rows.map((r) => r.project))];
+  return projects.map((project) => {
+    const mine = rows.filter((r) => r.project === project);
+    const days = mine.filter((r) => r.since).map((r) => daysBetween(r.since, now)).sort((a, b) => a - b);
+    const mid = Math.floor(days.length / 2);
+    const medianDays = !days.length ? null : days.length % 2 ? days[mid] : Math.floor((days[mid - 1] + days[mid]) / 2);
+    const keys = new Set(mine.map((r) => r.key));
+    const top = roots.map((root) => ({ key: root.key, n: root.holding.filter((k) => keys.has(k)).length })).filter((x) => x.n).sort((a, b) => b.n - a.n)[0];
+    return { project, blocked: mine.length, medianDays, topRoot: top?.key ?? null };
+  });
+}
+
+// A Slack message link pasted into /decided becomes the source, and leaves the decision text. Slack sends links as
+// <url|label>, <url> or bare; only a message permalink (/archives/CHANNEL/pTIMESTAMP) is taken.
+const SLACK_MESSAGE = /<?(https:\/\/[\w-]+\.slack\.com\/archives\/[A-Z0-9]+\/p\d{10,}[^\s|>]*)(?:\|[^>]*)?>?/;
+export function slackPermalink(text) {
+  const m = SLACK_MESSAGE.exec(text ?? '');
+  if (!m) return { text: text ?? '', url: null };
+  return { text: (text.slice(0, m.index) + text.slice(m.index + m[0].length)).replace(/\s{2,}/g, ' ').trim(), url: m[1] };
+}
+
+// My focus order: Your list comes before Team unless the person saved team projects, the sign they run a team.
+// Waiting on your review sits above Your list; it shows only when something waits on you.
+export function focusOrder({ teamSaved }) {
+  return teamSaved ? ['changed', 'reviews', 'team', 'list'] : ['changed', 'reviews', 'list', 'team'];
+}
+
+// PRs linked to issues (Jira's Teamwork Graph), as review rows: open, and naming you as a reviewer who has not answered.
+// The reviewer is matched by Atlassian account id, or by display name when the provider only sends a name.
+export function prReviewRows(issues, me) {
+  const isMe = (u) => Boolean(u) && (u.accountId === me.accountId || (!u.accountId && u.name === me.displayName));
+  return (issues ?? []).flatMap((issue) => (issue.prs ?? [])
+    .filter((pr) => pr.status === 'OPEN' && (pr.reviewers ?? []).some((r) => isMe(r.user) && r.approvalStatus === 'UNAPPROVED'))
+    .map((pr) => ({ key: issue.key, summary: issue.summary, status: `PR ${pr.displayId}`, asker: pr.title, since: pr.lastUpdatedAt ?? null, why: 'PR waiting on your review', url: pr.url })));
 }

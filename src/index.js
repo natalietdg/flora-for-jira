@@ -5,8 +5,9 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { anchorHits, answersOf, blockerCleared, historyLine, myList, needsReview, quietFollowup, rootBlockers, sortTeam, stateIndex, statesOf, waitingOn } from './states.js';
-import { commentBody, sampleComments, sampleUnmarked, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
+import { anchorHits, answersOf, blockerCleared, historyLine, holderOf, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, reviewRow, rootBlockers, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, waitingOn } from './states.js';
+import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHORS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
+import { appendLedger, ledgerState, readLedger } from './ledger.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
@@ -52,10 +53,10 @@ async function writeOverlay(issueKey, overlay, client = api.asUser()) {
 
 // Every comment, page by page: a long thread's newest states are the ones that matter, so none are cut off.
 const COMMENT_PAGE = 100, COMMENT_CAP = 2000;
-async function readComments(issueKey) {
+async function readComments(issueKey, client = api.asUser()) {
   const comments = [];
   for (let startAt = 0; startAt < COMMENT_CAP; startAt += COMMENT_PAGE) {
-    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=created&startAt=${startAt}&maxResults=${COMMENT_PAGE}`);
+    const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=created&startAt=${startAt}&maxResults=${COMMENT_PAGE}`);
     if (!res.ok) throw new Error(`Jira ${res.status} reading comments of ${issueKey}`);
     const page = await res.json();
     comments.push(...(page.comments ?? []));
@@ -107,12 +108,21 @@ async function searchAll(jql, fields, { properties = PROPERTY, expand = 'names',
   return { issues, more: Boolean(token) };
 }
 const overlayOf = (issue) => ({ tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {}, anchors: {}, stillHolds: {}, supersededBy: {}, history: {}, ...(issue.properties?.[PROPERTY] ?? {}) });
-// Source, Owner and Affects keep their edits: who, when, the old value and the new one. Twenty per comment.
-function remember(overlay, commentId, field, old, value, by, at) {
+// Every edit to a decision's fields: who, when, the old value and the new one. The full record goes to the ledger in app
+// storage; the issue property mirrors the last twenty per comment so the history travels with the issue.
+const MIRROR = 20;
+function remember(overlay, pending, commentId, field, old, value, by, at) {
   const same = JSON.stringify(old ?? null) === JSON.stringify(value ?? null);
   if (same) return;
+  const entry = { field, old: old ?? null, new: value ?? null, by, at };
   overlay.history ??= {};
-  overlay.history[commentId] = [...(overlay.history[commentId] ?? []), { field, old: old ?? null, new: value ?? null, by, at }].slice(-20);
+  overlay.history[commentId] = [...(overlay.history[commentId] ?? []), entry].slice(-MIRROR);
+  pending.push({ commentId, ...entry });
+}
+// The overlay first, since Jira can refuse it (32 KB); the ledger records only edits that were saved.
+async function saveOverlay(issueKey, overlay, pending, client = api.asUser()) {
+  await writeOverlay(issueKey, overlay, client);
+  await appendLedger(issueKey, pending);
 }
 // The index says an issue has no states at all: its comments need not be read for lists built from states.
 const nothingMarked = (issue) => { const i = issue.properties?.['flora-states']; return Boolean(i) && !i.decided && !i.open && !i.blocked && !i.next; };
@@ -221,21 +231,32 @@ resolver.define('policyChanges', async ({ payload }) => {
 // The searchable summary JQL reads (floraDecided > 0, via the jira:entityProperty module), refreshed when the panel reads the
 // issue or a tag changes; written only when it differs, and best effort: a reader without edit rights still sees the panel.
 const INDEX_PROPERTY = 'flora-states';
-async function refreshIndex(issueKey, comments, overlay) {
+async function refreshIndex(issueKey, comments, overlay, client = api.asUser()) {
   try {
     const next = stateIndex(statesOf(comments, overlay), overlay);
-    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${INDEX_PROPERTY}`);
+    const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/properties/${INDEX_PROPERTY}`);
     const current = res.ok ? (await res.json()).value : null;
     if (JSON.stringify(current) === JSON.stringify(next)) return;
-    await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${INDEX_PROPERTY}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
+    await client.requestJira(route`/rest/api/3/issue/${issueKey}/properties/${INDEX_PROPERTY}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
   } catch { /* the index catches up on the next read */ }
 }
 resolver.define('discussion', async ({ payload }) => {
   const { issueKey } = payload;
   const [comments, overlay, me, issue] = await Promise.all([readComments(issueKey), readOverlay(issueKey), currentUser(), readSummary(issueKey)]);
-  const [focus, policyFlags] = await Promise.all([readFocus(me.accountId), readPolicyFlags(issueKey), refreshIndex(issueKey, comments, overlay)]);
-  return { comments, overlay, me, summary: issue.summary, project: issue.project, status: issue.status, focus, policyFlags: currentPolicyFlags(policyFlags) };
+  const [focus, policyFlags, { records, chain }] = await Promise.all([readFocus(me.accountId), readPolicyFlags(issueKey), ledgerState(issueKey), refreshIndex(issueKey, comments, overlay)]);
+  const ledger = { records: records.map(({ prev, hash, ...r }) => r), chain, differs: mirrorDiffers(overlay.history, records) };
+  return { comments, overlay, me, summary: issue.summary, project: issue.project, status: issue.status, focus, policyFlags: currentPolicyFlags(policyFlags), ledger };
 });
+
+// Index on write: a comment or an issue edit refreshes flora-states as the app, so JQL, the register and every
+// lane see it without anyone opening the issue. Writing the property only when it differs ends any echo at once.
+export async function onIssueEvent(event) {
+  const issueKey = event?.issue?.key;
+  if (!issueKey) return;
+  const client = api.asApp();
+  const [comments, overlay] = await Promise.all([readComments(issueKey, client), readOverlay(issueKey, client)]);
+  await refreshIndex(issueKey, comments, overlay, client);
+}
 
 // Concluded: one comment in the person's own name saying what was done, the result and the impact, written the way
 // markOwn writes a state: the bold label line, then Result and Impact as lines of their own.
@@ -355,10 +376,11 @@ resolver.define('teamBlocked', async ({ payload }) => {
   const picked = valid(payload?.projects);
   if (payload?.save) { if (picked.length) await storage.set(teamKey(me.accountId), picked); else await storage.delete(teamKey(me.accountId)); }
   const projects = await projectsFor(me, payload?.save ? picked : null);
-  if (!projects.length) return { projects, rows: [] };
+  const saved = valid(await storage.get(teamKey(me.accountId))).length > 0; // saved team projects put Team above Your list
+  if (!projects.length) return { projects, rows: [], saved };
   const jql = `project in (${projects.join(',')}) AND ${STUCK_JQL}`;
   const { issues, error, more } = await searchAll(jql, 'summary,assignee,issuelinks,project', { expand: 'changelog' });
-  if (error) return { projects, rows: [], error: `${error} searching ${projects.join(', ')}` };
+  if (error) return { projects, rows: [], saved, error: `${error} searching ${projects.join(', ')}` };
   const read = commentReader();
   const found = (await Promise.all(issues.map(async (issue) => {
     try {
@@ -375,26 +397,31 @@ resolver.define('teamBlocked', async ({ payload }) => {
   }))).filter(Boolean);
   const done = await doneAmong(found.flatMap((r) => namedKeys(r.stuckText, r.key)));
   const rows = found.filter((r) => !r.stuckText || !blockerCleared(r.stuckText, (k) => done.has(k), r.key)).map(({ stuckText, ...row }) => row);
-  // The issue at the root of each chain, with its owner and how long it has sat: one read per root.
+  // The issue at the root of each chain: who must act on it (the reviewer while in review) and how long it has been in
+  // its status, from the changelog. One read per root.
   const run = limiter();
+  const fields = await reviewerFields();
   const roots = await Promise.all(rootBlockers(rows).map(async (root) => {
-    const res = await run(() => api.asUser().requestJira(route`/rest/api/3/issue/${root.key}?fields=summary,status,assignee,updated`));
-    const f = res.ok ? (await res.json()).fields ?? {} : {};
-    return { ...root, summary: f.summary ?? '', status: f.status?.name ?? '', owner: f.assignee?.displayName ?? 'unassigned', since: f.updated ?? null };
+    const res = await run(() => api.asUser().requestJira(route`/rest/api/3/issue/${root.key}?fields=${['summary', 'status', 'assignee', 'created', ...fields.map((f) => f.id)].join(',')}&expand=changelog`));
+    const issue = res.ok ? await res.json() : {};
+    const f = issue.fields ?? {};
+    const holder = holderOf({ status: f.status?.name, assignee: f.assignee, reviewers: reviewersOn(fields, f), meId: me.accountId });
+    return { ...root, summary: f.summary ?? '', status: f.status?.name ?? '', owner: holder.name, role: holder.role, since: statusSince(issue.changelog?.histories, f.status?.name) ?? f.created ?? null };
   }));
-  return { projects, rows: sortTeam(rows), roots, more };
+  return { projects, rows: sortTeam(rows), roots, more, saved };
 });
 
 // The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
 // My focus on day one: the Next, Open and Blocked items on issues you are assigned or reported, not yet placed.
 // Still nothing inferred: each item is a state a person wrote; the page only gathers them for you to place.
 const LZ = { Blocked: 'blocked', Waiting: 'blocked', Next: 'next', 'Open question': 'open' };
-resolver.define('myFocus', async () => {
+resolver.define('myFocus', async ({ context }) => {
   const me = await currentUser();
   const read = commentReader();
   const loaded = [];
   const [focus, { rows: across, error: acrossError }, waiting] = await Promise.all([readFocus(me.accountId), acrossMyIssues(read, loaded), waitingRows(me, read)]);
-  const [changed, reviews] = await Promise.all([changedUnderYou(me, loaded, read), reviewsFor()]);
+  const [changed, reviews, prs] = await Promise.all([changedUnderYou(me, loaded, read), reviewerFields().then((fields) => reviewsFor(me, fields)), prReviews(me, context?.cloudId, loaded)]);
+  if (prs.length) reviews.rows = [...prs, ...reviews.rows].slice(0, 5);
   const placed = new Set([...focus.lanes.today, ...focus.lanes.tomorrow, ...focus.lanes.later].map((i) => i.ref));
   const candidates = across.filter((i) => !placed.has(i.ref)).map((i) => ({ ref: i.ref, issueKey: i.issueKey, kind: i.kind, text: i.text, who: i.who, lz: LZ[i.kind] ?? 'next' }));
   return { me, focus, candidates, across, acrossError, waiting: waiting.rows, waitingError: waiting.error, changed, reviews };
@@ -405,24 +432,38 @@ resolver.define('myFocus', async () => {
 // a decision elsewhere that touches your issue, an anchor named by a later comment, an unanswered page change,
 // and an Incident or Bug whose Next has gone quiet for FOLLOWUP_DAYS.
 const FOLLOWUP_DAYS = 14;
-// Waiting on your review: open issues where you are named in a Reviewer or Approver field, or assigned while the
-// status says review. Field names are read from the site, so a site without such fields simply has fewer rows.
-async function reviewsFor() {
+// The site's Reviewer and Approver user fields, read once per call; a site without them simply has none.
+async function reviewerFields() {
   const res = await api.asUser().requestJira(route`/rest/api/3/field`);
-  const fields = res.ok ? (await res.json()).filter((f) => /^(reviewers?|approvers?|code reviewers?)$/i.test(f.name ?? '') && /^(user|array)$/.test(f.schema?.type ?? '') && f.schema?.custom) : [];
+  return res.ok ? (await res.json()).filter((f) => /^(reviewers?|approvers?|code reviewers?)$/i.test(f.name ?? '') && /^(user|array)$/.test(f.schema?.type ?? '') && f.schema?.custom) : [];
+}
+const reviewersOn = (fields, issueFields) => fields.flatMap((field) => [].concat(issueFields?.[field.id] ?? [])).filter((u) => u?.accountId);
+// Waiting on your review: open issues that name you in a Reviewer or Approver field. Only on a site with no such field
+// does an assigned issue in review count, and never one you reported (reviewRow). Dated from the review, not `updated`.
+async function reviewsFor(me, fields) {
   const named = fields.map((f) => `cf[${f.schema.customId}] = currentUser()`);
-  const jql = `(${[...named, 'assignee = currentUser()'].join(' OR ')}) AND statusCategory != Done ORDER BY updated ASC`;
-  const { issues, error } = await searchAll(jql, `summary,status,reporter,assignee,updated,${fields.map((f) => f.id).join(',') || 'summary'}`, { cap: 50 });
+  const who = named.length ? named.join(' OR ') : 'assignee = currentUser() AND reporter != currentUser()';
+  const jql = `(${who}) AND statusCategory != Done ORDER BY updated ASC`;
+  const { issues, error } = await searchAll(jql, `summary,status,reporter,assignee,created,${fields.map((f) => f.id).join(',') || 'summary'}`, { cap: 50, expand: 'changelog' });
   if (error) return { rows: [], error: `${error} searching your reviews` };
-  const me = await currentUser();
-  const rows = issues.flatMap((issue) => {
-    const f = issue.fields ?? {};
-    const namedIn = fields.find((field) => [].concat(f[field.id] ?? []).some((u) => u?.accountId === me.accountId));
-    const inReview = f.assignee?.accountId === me.accountId && /review|approv/i.test(f.status?.name ?? '');
-    if (!namedIn && !inReview) return [];
-    return [{ key: issue.key, summary: f.summary ?? '', status: f.status?.name ?? '', asker: f.reporter?.displayName ?? 'unknown', since: f.updated ?? null, why: namedIn ? `named in ${namedIn.name}` : `assigned · ${f.status?.name}` }];
-  });
+  const rows = issues.map((issue) => reviewRow(issue, fields, me.accountId)).filter(Boolean).sort((a, b) => Date.parse(a.since ?? '') - Date.parse(b.since ?? ''));
   return { rows: rows.slice(0, 5), more: Math.max(0, rows.length - 5) };
+}
+// PRs waiting on your review, from the pull requests Jira links to your open issues (Teamwork Graph curated query).
+// Needs @forge/api with requestTeamworkGraph and the read:graph scopes; without them it returns nothing, never an error.
+const LINKED_PRS = `query flora_linkedPrs($id: ID!) { jiraWorkItemLinkedExternalPullRequests(id: $id, first: 25) { edges { node { ... on ExternalPullRequest { title url status displayId lastUpdatedAt reviewers { approvalStatus user { accountId name } } } } } } }`;
+async function prReviews(me, cloudId, loaded) {
+  const user = api.asUser();
+  if (!cloudId || typeof user.requestTeamworkGraph !== 'function') return [];
+  const run = limiter();
+  const issues = await Promise.all(loaded.slice(0, 20).map(({ issue }) => run(async () => {
+    try {
+      const res = await user.requestTeamworkGraph(LINKED_PRS, { id: `ari:cloud:jira:${cloudId}:issue/${issue.id}` });
+      const edges = res.ok ? (await res.json()).data?.jiraWorkItemLinkedExternalPullRequests?.edges ?? [] : [];
+      return { key: issue.key, summary: issue.fields?.summary ?? '', prs: edges.map((e) => e.node).filter(Boolean) };
+    } catch { return { key: issue.key, summary: '', prs: [] }; }
+  })));
+  return prReviewRows(issues, me);
 }
 const clearedKey = (accountId) => `changedCleared:${accountId}`;
 async function changedUnderYou(me, loaded, read) {
@@ -464,8 +505,32 @@ async function changedUnderYou(me, loaded, read) {
       } catch { /* a source we cannot read is skipped */ }
     }));
   }
+  items.push(...(await projectAnchorItems(loaded, read)));
   const cleared = (await storage.get(clearedKey(me.accountId))) ?? {};
   return { items, cleared };
+}
+// Anchors watched across each project: one JQL per project finds issues whose comments may name an anchor, then the
+// same whole-token rule decides. The JQL term is the anchor's longest plain token; Jira's text search only narrows.
+const anchorTerm = (anchor) => anchor.split('*')[0].split(/[^A-Za-z0-9_]+/).sort((a, b) => b.length - a.length)[0] ?? '';
+async function projectAnchorItems(loaded, read) {
+  const watched = loaded.flatMap(({ issue, overlay, comments }) => statesOf(comments, overlay).decided
+    .map((d) => ({ issue, d: { ...d, issueKey: issue.key }, anchors: overlay.anchors?.[d.id]?.items ?? [], holds: overlay.stillHolds?.[d.id] }))
+    .filter((w) => w.anchors.length));
+  const byProject = new Map();
+  for (const w of watched) { const p = w.issue.key.split('-')[0]; byProject.set(p, [...(byProject.get(p) ?? []), w]); }
+  const items = [];
+  await Promise.all([...byProject.entries()].slice(0, 4).map(async ([project, list]) => {
+    const terms = [...new Set(list.flatMap((w) => w.anchors.map(anchorTerm)).filter((t) => t.length >= 3))].slice(0, 10);
+    if (!terms.length) return;
+    const since = list.map((w) => w.d.created).sort()[0].slice(0, 10);
+    const jql = `project = "${project}" AND updated >= "${since}" AND (${terms.map((t) => `comment ~ "${t}"`).join(' OR ')}) ORDER BY updated DESC`;
+    const { issues } = await searchAll(jql, 'summary', { cap: 20 });
+    const others = (await Promise.all(issues.map(async (i) => { try { return { key: i.key, comments: await read(i.key) }; } catch { return null; } }))).filter(Boolean);
+    for (const w of list) for (const hit of projectAnchorHits(w.d, w.anchors, others, w.holds)) {
+      items.push({ id: `anchor:${w.issue.key}:${w.d.id}:${hit.key}:${hit.commentId}`, kind: 'anchor', key: w.issue.key, text: firstLine(w.d.text), evidence: `${hit.key} · ${hit.pr?.label ?? `${hit.by}'s comment`} changed ${hit.anchors.join(', ')}`, url: hit.pr?.url ?? null, at: hit.at, clear: { action: 'stillHolds', issueKey: w.issue.key, decidedId: w.d.id, upTo: hit.at } });
+    }
+  }));
+  return items;
 }
 // One click from My focus: a follow-up dropped, or any item put away for this person only.
 resolver.define('clearChanged', async ({ payload }) => {
@@ -492,9 +557,12 @@ resolver.define('anchors', async ({ payload }) => {
   const me = await currentUser();
   const overlay = await readOverlay(issueKey);
   const clean = [...new Set(items.map((a) => String(a).trim()).filter(Boolean))].slice(0, 10);
-  if (clean.length) overlay.anchors[decidedId] = { items: clean, by: me.displayName, at: new Date().toISOString() };
+  const at = new Date().toISOString();
+  const pending = [];
+  remember(overlay, pending, decidedId, 'Anchors', overlay.anchors[decidedId]?.items ?? [], clean, me.displayName, at);
+  if (clean.length) overlay.anchors[decidedId] = { items: clean, by: me.displayName, at };
   else delete overlay.anchors[decidedId];
-  await writeOverlay(issueKey, overlay);
+  await saveOverlay(issueKey, overlay, pending);
   return { overlay };
 });
 // Superseded by: this Decided is replaced by another, on this issue or another one. The old one leaves every list.
@@ -503,9 +571,12 @@ resolver.define('supersede', async ({ payload }) => {
   if (byKey && !/^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(byKey)) return { error: 'Use an issue key, like PAY-520' };
   const me = await currentUser();
   const overlay = await readOverlay(issueKey);
-  if (byKey) overlay.supersededBy[decidedId] = { key: byKey, commentId: byCommentId, by: me.displayName, at: new Date().toISOString() };
+  const at = new Date().toISOString();
+  const pending = [];
+  remember(overlay, pending, decidedId, 'Superseded', overlay.supersededBy[decidedId]?.key, byKey || null, me.displayName, at);
+  if (byKey) overlay.supersededBy[decidedId] = { key: byKey, commentId: byCommentId, by: me.displayName, at };
   else delete overlay.supersededBy[decidedId];
-  await writeOverlay(issueKey, overlay);
+  await saveOverlay(issueKey, overlay, pending);
   await refreshIndex(issueKey, await readComments(issueKey), overlay);
   return { overlay };
 });
@@ -549,9 +620,12 @@ resolver.define('tag', async ({ payload }) => {
   const { issueKey, commentId, label, reason, notTaken } = payload;
   const me = await currentUser();
   const overlay = await readOverlay(issueKey);
-  if (label) overlay.tags[commentId] = { label, by: me.displayName, at: new Date().toISOString(), ...(reason?.trim() ? { reason: reason.trim() } : {}), ...(notTaken?.trim() ? { notTaken: notTaken.trim() } : {}) };
+  const at = new Date().toISOString();
+  const pending = [];
+  remember(overlay, pending, commentId, 'Tag', overlay.tags[commentId]?.label, label || null, me.displayName, at);
+  if (label) overlay.tags[commentId] = { label, by: me.displayName, at, ...(reason?.trim() ? { reason: reason.trim() } : {}), ...(notTaken?.trim() ? { notTaken: notTaken.trim() } : {}) };
   else delete overlay.tags[commentId];
-  await writeOverlay(issueKey, overlay);
+  await saveOverlay(issueKey, overlay, pending);
   await refreshIndex(issueKey, await readComments(issueKey), overlay);
   return { overlay };
 });
@@ -566,17 +640,25 @@ resolver.define('decisionRegister', async ({ payload }) => {
   const { issues, error, more } = await searchAll(jql, 'summary,project,issuetype', { cap: 200 });
   if (error) return { projects, rows: [], error: `${error} searching ${projects.join(', ')}` };
   const read = commentReader();
+  const run = limiter();
+  const chains = [];
   const perIssue = await Promise.all(issues.map(async (issue) => {
     try {
       const overlay = overlayOf(issue);
+      // The full edit history comes from the ledger in app storage; the mirror on the issue fills in older edits.
+      const { records, chain } = await run(() => ledgerState(issue.key));
+      chains.push({ key: issue.key, ...chain });
+      const historyOf = (id) => { const kept = records.filter((r) => r.commentId === id); return kept.length ? kept : overlay.history?.[id] ?? []; };
       return statesOf(await read(issue.key), overlay).decided.map((d) => ({
-        key: issue.key, issueType: issue.fields?.issuetype?.name ?? '', summary: issue.fields?.summary ?? '', project: issue.fields?.project?.key ?? '', text: decisionText(d.text), who: d.author, at: d.created,
-        history: (overlay.history?.[d.id] ?? []).map(historyLine).join('; '),
+        key: issue.key, issueType: issue.fields?.issuetype?.name ?? '', summary: issue.fields?.summary ?? '', project: issue.fields?.project?.key ?? '', text: decisionText(d.text), who: d.author, recordedBy: d.taggedBy ?? d.author, at: d.created,
+        history: historyOf(d.id).map(historyLine).join('; '),
         because: clauseOf(d.text, 'because'), notTaken: clauseOf(d.text, 'not taken'), settles: d.settles ? firstLine(d.settles.text) : '', source: overlay.sources?.[d.id]?.url ?? '',
       }));
     } catch { return []; }
   }));
-  return { projects, rows: perIssue.flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), more };
+  const broken = chains.find((c) => !c.ok);
+  const chain = { ok: !broken, records: chains.reduce((n, c) => n + c.records, 0), brokenAt: broken ? { key: broken.key, index: broken.brokenAt } : null };
+  return { projects, rows: perIssue.flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), more, chain };
 });
 // "Because: …" and "Not taken: …" read from a decision's text, as the panel reads them; the decision is what is left.
 const clauseOf = (text, name) => new RegExp(`\\b${name}:\\s*(.+?)\\s*(?=\\b(?:because|not taken):|$)`, 'is').exec(text ?? '')?.[1]?.trim().replace(/\.$/, '') ?? '';
@@ -585,10 +667,12 @@ const decisionText = (text) => firstLine((text ?? '').replace(/\b(because|not ta
 // Explicit pick: this Decided settles that Open question.
 resolver.define('settle', async ({ payload }) => {
   const { issueKey, decidedId, openId } = payload;
-  const overlay = await readOverlay(issueKey);
+  const [me, overlay] = await Promise.all([currentUser(), readOverlay(issueKey)]);
+  const pending = [];
+  remember(overlay, pending, decidedId, 'Answers', overlay.settles[decidedId], openId || null, me.displayName, new Date().toISOString());
   if (openId) overlay.settles[decidedId] = openId;
   else delete overlay.settles[decidedId];
-  await writeOverlay(issueKey, overlay);
+  await saveOverlay(issueKey, overlay, pending);
   return { overlay };
 });
 
@@ -615,12 +699,15 @@ resolver.define('related', async ({ payload }) => {
     return res.ok ? brief({ key, fields: (await res.json()).fields }) : null;
   }));
   for (const issue of named) if (issue) found.set(issue.key, { ...issue, link: null });
-  // Linked issues come back without assignee or update time on the link itself; one more read fills them in.
+  // Linked issues come back without assignee or update time on the link itself; one more read fills them in, with who
+  // must act (the reviewer while in review, as the team view says) and since when it has been in its status.
+  const [me, reviewFieldList] = await Promise.all([currentUser(), reviewerFields()]);
   await Promise.all([...found.values()].filter((i) => i.link).map(async (issue) => {
-    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issue.key}?fields=assignee,updated`);
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issue.key}?fields=${['assignee', 'updated', 'status', 'created', ...reviewFieldList.map((f) => f.id)].join(',')}&expand=changelog`);
     if (!res.ok) return;
-    const { fields = {} } = await res.json();
-    Object.assign(issue, { owner: fields.assignee?.displayName ?? null, ownerId: fields.assignee?.accountId ?? null, updated: fields.updated ?? null });
+    const { fields = {}, changelog } = await res.json();
+    const holder = holderOf({ status: fields.status?.name ?? issue.status, assignee: fields.assignee, reviewers: reviewersOn(reviewFieldList, fields), meId: me.accountId });
+    Object.assign(issue, { owner: fields.assignee?.displayName ?? null, ownerId: fields.assignee?.accountId ?? null, updated: fields.updated ?? null, holder: holder.name, holderRole: holder.role, statusSince: statusSince(changelog?.histories, fields.status?.name ?? issue.status) ?? fields.created ?? null });
   }));
   // Each touched issue's own Decided and Done, read five at a time: one that names a decision answers it.
   const overlay = await readOverlay(issueKey);
@@ -642,10 +729,11 @@ resolver.define('own', async ({ payload }) => {
   const me = await currentUser();
   const overlay = await readOverlay(issueKey);
   const at = new Date().toISOString();
-  remember(overlay, commentId, 'Owner', overlay.owners[commentId]?.name, ownerId ? ownerName : null, me.displayName, at);
+  const pending = [];
+  remember(overlay, pending, commentId, 'Owner', overlay.owners[commentId]?.name, ownerId ? ownerName : null, me.displayName, at);
   if (ownerId) overlay.owners[commentId] = { accountId: ownerId, name: ownerName, by: me.displayName, at };
   else delete overlay.owners[commentId];
-  await writeOverlay(issueKey, overlay);
+  await saveOverlay(issueKey, overlay, pending);
   return { overlay };
 });
 
@@ -660,10 +748,11 @@ resolver.define('touch', async ({ payload }) => {
   const before = new Set((overlay.touches[decidedId]?.pages ?? []).map((p) => p.id));
   const at = new Date().toISOString();
   const label = (t) => [...(t?.keys ?? []), ...(t?.pages ?? []).map((p) => p.title)];
-  remember(overlay, decidedId, 'Affects', label(overlay.touches[decidedId]), label({ keys, pages }), me.displayName, at);
+  const pending = [];
+  remember(overlay, pending, decidedId, 'Affects', label(overlay.touches[decidedId]), label({ keys, pages }), me.displayName, at);
   if (keys.length || pages.length) overlay.touches[decidedId] = { keys: [...new Set(keys)], pages, by: me.displayName, at };
   else delete overlay.touches[decidedId];
-  await writeOverlay(issueKey, overlay);
+  await saveOverlay(issueKey, overlay, pending);
   // A newly picked Confluence page is told once: a footer comment naming the decision, and a page property the
   // Policy review board reads. Nothing on the page is changed.
   for (const page of pages) if (page.id && !before.has(page.id)) await tellPage(page, issueKey, decidedId, me, at);
@@ -699,10 +788,11 @@ resolver.define('source', async ({ payload }) => {
   const overlay = await readOverlay(issueKey);
   if (url && !/^https?:\/\//i.test(url)) return { error: 'Paste a link (https://…)' };
   const at = new Date().toISOString();
-  remember(overlay, commentId, 'Source', overlay.sources[commentId]?.url, url || null, me.displayName, at);
+  const pending = [];
+  remember(overlay, pending, commentId, 'Source', overlay.sources[commentId]?.url, url || null, me.displayName, at);
   if (url) overlay.sources[commentId] = { url, by: me.displayName, at };
   else delete overlay.sources[commentId];
-  await writeOverlay(issueKey, overlay);
+  await saveOverlay(issueKey, overlay, pending);
   return { overlay };
 });
 
@@ -769,8 +859,9 @@ resolver.define('seedSample', async ({ payload }) => {
     const at = new Date().toISOString();
     const overlay = { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} };
     if (decidedId && openId) overlay.settles[decidedId] = openId;
-    if (decidedId) { overlay.touches[decidedId] = { keys: [dependent], by: me.displayName, at }; overlay.owners[decidedId] = { accountId: me.accountId, name: me.displayName, by: me.displayName, at }; }
+    if (decidedId) { overlay.touches[decidedId] = { keys: [dependent], by: me.displayName, at }; overlay.owners[decidedId] = { accountId: me.accountId, name: me.displayName, by: me.displayName, at }; overlay.anchors = { [decidedId]: { items: SAMPLE_ANCHORS, by: me.displayName, at } }; }
     await writeOverlay(key, overlay);
+    await refreshIndex(key, await readComments(key), overlay); // floraTouches finds the decision before anyone opens it
     // The unmarked thread: plain comments, no labels, no overlay.
     const unmarked = await issue(UNMARKED_SUMMARY, { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A sample thread nobody has marked yet. Created by Flora.' }] }] });
     for (const text of sampleUnmarked()) {
@@ -794,7 +885,7 @@ export async function slackEvents(request) {
   const form = parseForm(request.body);
   if (form.payload) return plain(200, ''); // buttons belong to Policy review's trigger
   const m = /^\s*([A-Za-z][A-Za-z0-9]+-\d+)\s+(.+)$/s.exec(form.text ?? '');
-  if (!m) return slackResponse('Usage: /decided KAN-9 what was decided. Because: why. Not taken: the other option.');
+  if (!m) return slackResponse('Usage: /decided KAN-9 what was decided. Because: why. Not taken: the other option. Paste the message link to keep it as the source.');
   const pending = { issueKey: m[1].toUpperCase(), text: m[2].trim(), teamDomain: form.team_domain, channelId: form.channel_id, responseUrl: form.response_url };
   const person = await pairedAccount(form.user_id);
   if (!person) {
@@ -822,8 +913,10 @@ async function canComment(accountId, issueKey) {
     return has('BROWSE_PROJECTS') && has('ADD_COMMENTS');
   } catch { return false; }
 }
-async function recordFromSlack(person, { issueKey, text, teamDomain, channelId }) {
+async function recordFromSlack(person, { issueKey, text: typed, teamDomain, channelId }) {
   if (!(await canComment(person.accountId, issueKey))) return { error: `You can't comment on ${issueKey} in Jira, so nothing was posted.` };
+  // A pasted message link is the source; a slash command carries no message of its own, so without one it is the channel.
+  const { text, url: permalink } = slackPermalink(typed);
   const parts = text.split(DECIDED_CLAUSE);
   const clause = (name) => { const i = parts.findIndex((x) => x.toLowerCase() === name.toLowerCase()); return i >= 0 ? ` ${name}: ${parts[i + 1].trim().replace(/\.$/, '')}.` : ''; };
   const decision = parts[0].trim();
@@ -835,8 +928,10 @@ async function recordFromSlack(person, { issueKey, text, teamDomain, channelId }
   const overlay = await readOverlay(issueKey, api.asApp());
   const at = new Date().toISOString();
   overlay.owners[comment.id] = { accountId: person.accountId, name: person.name, by: `${person.name} (Slack)`, at };
-  if (teamDomain && channelId) overlay.sources[comment.id] = { url: `https://${teamDomain}.slack.com/archives/${channelId}`, by: person.name, at };
+  const source = permalink ?? (teamDomain && channelId ? `https://${teamDomain}.slack.com/archives/${channelId}` : null);
+  if (source) overlay.sources[comment.id] = { url: source, by: person.name, at };
   await writeOverlay(issueKey, overlay, api.asApp());
+  await refreshIndex(issueKey, await readComments(issueKey, api.asApp()), overlay, api.asApp()); // JQL and the register see it now
   const line = `${await slackIssue(issueKey)} · Decided: ${decision.slice(0, 200)} · recorded by ${person.name} from Slack`;
   await notify(line, { skipSlack: true }); // Slack hears it as the command's own reply; Teams needs the post
   return { line };

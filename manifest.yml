@@ -136,7 +136,16 @@ modules:
   webtrigger:
     - key: slack-events
       function: slackEvents
+  # Index on write: a comment or an issue edit refreshes flora-states without anyone opening the issue.
+  trigger:
+    - key: flora-index-on-write
+      function: onIssueEvent
+      events:
+        - avi:jira:commented:issue
+        - avi:jira:updated:issue
   function:
+    - key: onIssueEvent
+      handler: index.onIssueEvent
     - key: slackEvents
       handler: index.slackEvents
     - key: resolver

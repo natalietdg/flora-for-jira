@@ -41,11 +41,13 @@ const THREAD = [
   'Yes, drafting it in the Payouts space.',
   'Runbook page is up, linked from the epic.',
   '**Done:** runbook written and reviewed.',
-  'One more: does support know about the new report?',
+  'Heads up: hotfix PR #231 sets MAX_RETRIES=5 for the partner incident, we should look at the budget again.',
   '**Next:** roll the flag to 10% in production once PAY-431 is merged, Mei owns it.',
 ];
 
 export const SAMPLE_SUMMARY = 'Retry failed payouts automatically';
+// What the first decision rests on; the hotfix comment near the end changes it, so a fresh site shows Anchor changed.
+export const SAMPLE_ANCHORS = ['MAX_RETRIES'];
 
 // The second sample: a short thread nobody has marked, the way most real threads arrive. One comment reads like a decision
 // and one like an action, so the panel's unconfirmed suggestions have something to offer.
