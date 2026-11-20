@@ -2,7 +2,7 @@
 // Forge app storage, which no Jira user can write. Append-only and hash-chained per issue so an edit or removal shows.
 // One record per key, claimed with FAIL_IF_EXISTS: two saves at once never fork the chain, the later one moves on.
 // The issue property keeps the last twenty as a mirror that travels with the issue after uninstall.
-import kvs from '@forge/kvs';
+import { kvs } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { createHash } from 'node:crypto';
 import { chainEntry, verifyChain } from './states.js';
 

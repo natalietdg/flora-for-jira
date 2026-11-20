@@ -2,7 +2,7 @@
 // write and never fail the action. Slack can also call back in (a slash command, a button) through the web trigger;
 // each person pairs their own Slack member ID here, so who-is-who is never inferred from a name or an email.
 import api, { route, webTrigger } from '@forge/api';
-import kvs from '@forge/kvs';
+import { kvs } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const CHANNELS = 'channels'; // secret: { slackUrl, teamsUrl, signingSecret, siteUrl, homeUrl }
