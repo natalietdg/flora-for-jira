@@ -1,6 +1,8 @@
 # Flora
 
-When a change breaks a decision on your ticket, the decision's owner gets a Jira @mention on that ticket, the issue glance shows the next step and what it waits on, and your morning Slack shows what is stuck and who holds it. Every finding comes from a rule a person can read, with its evidence, and also waits in My focus with the action that clears it.
+AI sped up the work, not your attention. Flora tells you, once, when something under your decision changed.
+
+The decision's owner gets one Jira @mention on the ticket, and no other until they press Still holds; later hits wait in My focus. The issue glance shows the next step and what it waits on before anyone opens a panel. Slack or Teams hears about stuck work only when it changes, with one recap on Monday. Every finding comes from a rule a person can read, with its evidence, and also waits in My focus with the action that clears it.
 
 Codegeist 2026 · Software Teams track · bonus: Rovo agent, Rovo MCP · built on Forge.
 
@@ -8,7 +10,7 @@ Sections follow the standard Devpost shape (Inspiration, What it does, How we bu
 
 ## Summary
 
-Flora delivers the result where people already work. A PR that changes the config key a decision rests on puts one Jira comment on that ticket, @mentioning the decision's owner (never the person who made the change). The issue glance shows the next step and what it waits on without opening anything. Each morning the paired Slack or Teams channel gets one line for each project someone saved under Team: how many are stuck, for how long and the issue holding most of them, with who must act.
+Flora delivers the result where people already work. A PR that changes the config key a decision rests on puts one Jira comment on that ticket, @mentioning the decision's owner (never the person who made the change), and no second one until the owner presses Still holds. The issue glance shows the next step and what it waits on without opening anything. When stuck work changes, and once on Monday, the paired Slack or Teams channel gets one line for each project someone saved under Team: how many are stuck, for how long and the issue holding most of them, with who must act.
 
 The same findings sit in **Changed under you** at the top of My focus: a decision another team made that names your issue, a PR that changed the config key your decision rests on, a policy page that changed, an incident follow-up gone quiet. Each row shows its evidence and the action that clears it. Code, tickets and Slack threads now move faster than anyone can re-read them; every rule here is one a person can read, and no model is involved.
 
@@ -29,7 +31,7 @@ AI tools made writing code and comments cheap. Reading them did not get cheaper.
 
 Apps like Stale Work for Jira flag work because 7, 14 or 30 days passed. Flora flags it because something it depends on changed, and names the change.
 
-Three outcomes reach people without opening a page: the anchor rule posts a Jira @mention to the decision owner, the issue glance carries the next step, and a morning digest posts the team view's stuck lines to Slack or Teams.
+Three outcomes reach people without opening a page: the anchor rule posts a Jira @mention to the decision owner, the issue glance carries the next step, and a digest posts the team view's stuck lines to Slack or Teams when they change.
 
 The rest supports that lane. Decided cards carry owner, because, the question settled, what was ruled out, anchors and touches. Waiting on your review lists issues that name you as Reviewer or Approver. The team view leads with the root of each blocked-by chain and the person who must act. Slack `/decided KAN-9 ...` lands on the ticket in the sender's name.
 
@@ -37,7 +39,7 @@ The rest supports that lane. Decided cards carry owner, because, the question se
 
 Forge, on Jira Cloud. A Custom UI issue panel, a My focus global page and a channels admin page, vanilla TypeScript. A resolver reads comments, links and the changelog through the Jira REST API as the user.
 
-Index on write: a Jira event trigger (`avi:jira:commented:issue`, `avi:jira:updated:issue`) refreshes the searchable `flora-states` property when a comment lands, and a Slack `/decided` refreshes it too. The same trigger checks the new comment against the anchored decisions on its issue and on up to 20 other issues in its project, and posts the @mention, claimed with `FAIL_IF_EXISTS` in Forge storage so it posts once. A `jira:issueGlance` reads its status from the index, and a daily `scheduledTrigger` posts the digest through the webhooks already paired. JQL such as `floraDecided > 0` and `floraTouches = "PAY-431"` works on issues nobody opened.
+Index on write: a Jira event trigger (`avi:jira:commented:issue`, `avi:jira:updated:issue`) refreshes the searchable `flora-states` property when a comment lands, and a Slack `/decided` refreshes it too. The same trigger checks the new comment against the anchored decisions on its issue and on up to 50 other issues the index marks as anchored (`floraAnchored > 0`), and says when it read fewer than exist. It posts the @mention claimed with `FAIL_IF_EXISTS` in Forge storage, keyed on the decision and its Still holds date, so the owner hears once until they act. A `jira:issueGlance` reads its status from the index, and a daily `scheduledTrigger` posts the digest through the webhooks already paired, only when its signature (projects, counts, roots) changes, plus a Monday recap. JQL such as `floraDecided > 0` and `floraTouches = "PAY-431"` works on issues nobody opened.
 
 States, tags, owners, touches and anchors live in one issue property, so they stay after uninstall. Every edit to Source, Owner, Affects, Anchors, Answers, Tag as and Superseded is kept in Forge app storage, which Jira users cannot write, hash-chained per issue; the issue property keeps the last 20 as a mirror.
 
@@ -78,7 +80,7 @@ PRs waiting on your review are built: Flora reads the pull requests Jira links t
 Built and deployed to the dev site:
 
 - Changed under you: Needs review, Anchor changed (on the issue and across the project), Page changed, Follow-up quiet, each with evidence and one clearing action.
-- Anchor changed as a Jira @mention to the decision owner, one per change. The issue glance with the next step. A daily Slack and Teams digest of the stuck lines. (On the branch; they reach the dev site with the next deploy.)
+- Anchor changed as a Jira @mention to the decision owner, one per decision until Still holds. The issue glance with the next step. A Slack and Teams digest of the stuck lines when they change, plus a Monday recap. (On the branch; they reach the dev site with the next deploy.)
 - Index on write through Jira event triggers and Slack `/decided`; JQL on unopened issues.
 - Issue panel: Next with the holder and time in status, Decided with owner, because, settles, ruled out, anchors and touches, Still unresolved, Affected work.
 - Waiting on your review from Reviewer and Approver fields, and from PRs linked through the Teamwork Graph (live on the dev site with the pending major version). Team view by blocked-by root with per-project lines.

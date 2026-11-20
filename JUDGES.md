@@ -1,6 +1,6 @@
 # Judging Flora in ten minutes
 
-Flora puts its findings where you already work: a Jira @mention to a decision's owner when a later comment changes what the decision rests on, the next step on the issue glance, and a morning stuck line in Slack or Teams. The same findings wait in Changed under you on My focus: what moved under your work since you last looked, with evidence and one action per row, found by rules you can read. The path opens there, then shows the decision cards behind it.
+AI sped up the work, not your attention. Flora tells you, once, when something under your decision changed: one Jira @mention to the decision's owner until they press Still holds, the next step on the issue glance, and a stuck line in Slack or Teams only when it changes. The same findings wait in Changed under you on My focus: what moved under your work since you last looked, with evidence and one action per row, found by rules you can read. The path opens there, then shows the decision cards behind it.
 
 Every step names what you should see. `<MAIN>`, `<DEP>` and `<UNMARKED>` are the keys step 1 creates, in your own project. You are their reporter, so they land in your My focus.
 
@@ -14,7 +14,7 @@ Every step names what you should see. `<MAIN>`, `<DEP>` and `<UNMARKED>` are the
    - Press `?` for the key sheet, then `j` and `k` to move through the rows and Enter to open one.
 3. Press **Still holds**, then **Mark unaffected**. Each row leaves at once, and the answer is recorded on the issue.
 4. Open `<DEP>` and add a plain comment in Jira's own comment box: `PR #236 sets MAX_RETRIES=4 for the webhook path.` Back on My focus, reload.
-   The Anchor changed row on `<MAIN>` is back, now with evidence "`<DEP>` · PR #236 changed MAX_RETRIES". Comments on other issues in the same project are searched, and Still holds only cleared evidence up to its date. Jira's search can take a minute to index a new comment. You own the decision and wrote this comment, so no @mention is posted: Flora never mentions the person who made the change. Ask a teammate to add the same comment and you get a Jira @mention on `<MAIN>` reading "Anchor changed · `<DEP>` · PR #236 changed MAX_RETRIES".
+   The Anchor changed row on `<MAIN>` is back, now with evidence "`<DEP>` · PR #236 changed MAX_RETRIES". Comments on other issues in the same project are searched, and Still holds only cleared evidence up to its date. Jira's search can take a minute to index a new comment. You own the decision and wrote this comment, so no @mention is posted: Flora never mentions the person who made the change. Ask a teammate to add the same comment and you get one Jira @mention on `<MAIN>` reading "@you · recheck “max 3 retries…” · `<DEP>` · PR #236 changed MAX_RETRIES." You pressed Still holds in step 3, which is what allows this new mention; more comments like it only add rows to My focus.
 5. Search in Jira (Filters → Advanced): `floraTouches = "<DEP>"` finds `<MAIN>`, and `floraDecided > 0` lists it, though nobody opened its panel. Then add the comment `**Decided:** webhooks keep the shared budget.` on `<DEP>` and run `floraDecided > 0` again: `<DEP>` is listed. The index is refreshed by a Jira event trigger when the comment lands.
 
 ## The decision cards behind it

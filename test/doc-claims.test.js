@@ -14,7 +14,13 @@ const allDocs = Object.values(docs).join('\n');
 const CLAIMS = [
   { claim: '@mention', needs: [['index', "type: 'mention'"], ['index', 'alertAnchorOwners'], ['index', "keyPolicy: 'FAIL_IF_EXISTS'"]] },
   { claim: 'glance', needs: [['manifest', 'jira:issueGlance'], ['manifest', 'dynamicProperties'], ['index', 'export async function glanceStatusOf']] },
-  { claim: /morning (Slack|digest|stuck line|post)/i, needs: [['manifest', 'scheduledTrigger'], ['manifest', 'interval: day'], ['index', 'export async function morningDigest']] },
+  { claim: /digest|only when it changes/i, needs: [['manifest', 'scheduledTrigger'], ['manifest', 'interval: day'], ['index', 'export async function morningDigest'], ['index', 'digestSignature(rows, roots)']] },
+  { claim: 'Monday recap', needs: [['index', '`Monday recap · nothing changed since'], ['index', 'getUTCDay() === 1']] },
+  { claim: 'until they press Still holds', needs: [['states', "`alert:${a.issueKey}:${a.decidedId}:${a.holdsUpTo ?? 'open'}`"]] },
+  { claim: /\bnamed MAX_RETRIES|reads "named"|"named"/, needs: [['states', "(hit.pr ? 'changed' : 'named')"]] },
+  { claim: 'Add a next step', needs: [['states', "label: 'Add a next step'"]] },
+  { claim: 'floraAnchored', needs: [['manifest', 'searchAlias: floraAnchored'], ['index', 'floraAnchored > 0'], ['states', 'anchored: states.decided']] },
+  { claim: /Anchor check read \d+ of \d+/, needs: [['main', 'Anchor check read ${s.checked} of'], ['index', 'anchorScan:']] },
   { claim: 'Teamwork Graph', needs: [['index', 'requestTeamworkGraph'], ['manifest', 'read:graph:pull-request:external'], ['main', 'PR waiting on your review']] },
   { claim: 'Review focus', needs: [['main', "'Review focus'"]] },
   { claim: '/decided', needs: [['index', 'export async function slackEvents'], ['manifest', 'slack-events']] },
@@ -41,6 +47,10 @@ const RETIRED = [
   'are coming in a major version',
   'press **Show** and reload', // Show moves Team up at once
   'one button that clears it',
+  'AI accelerated everything', // round 10: the thesis is "AI sped up the work, not your attention"
+  'Anchor changed · PR #231 changed MAX_RETRIES. @Mei', // the alert now leads with the person and the action
+  'stuck line and root row once a day', // the digest posts on change, plus a Monday recap
+  'Each change is claimed once', // one mention per decision until Still holds, not per change
 ];
 
 describe('docs claim only what the code does', () => {

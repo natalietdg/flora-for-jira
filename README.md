@@ -1,6 +1,8 @@
 # Flora
 
-When a change breaks a decision on your ticket, the decision's owner gets a Jira @mention on that ticket, the issue shows its next step and what it waits on before anyone opens a panel, and the morning Slack or Teams post says what is stuck in each project and who holds it. Flora finds each change by a rule a person can read, never a model, and every finding also waits in My focus under Changed under you: what changed under your work since you last looked, with its evidence and the action that clears it.
+AI sped up the work, not your attention. Flora tells you, once, when something under your decision changed.
+
+The decision's owner gets one Jira @mention on the ticket, and no other until they press Still holds; later hits wait in My focus. The issue glance shows the next step and what it waits on before anyone opens a panel. Slack or Teams hears about stuck work only when it changes, with one recap on Monday. Each finding comes from a rule a person can read, never a model. Every one also waits in My focus under Changed under you: what changed under your work since you last looked, with its evidence and the action that clears it.
 
 Forge app for Jira Cloud. Working draft for Codegeist 2026, Software Teams track. The entry text is in `SUBMISSION.md`, the video plan in `DEMO-SCRIPT.md`, and `BUILD-PLAN.md` holds the decisions this was built from, the prior art checked on the Marketplace, what people complain about, and what is left out on purpose.
 
@@ -10,9 +12,9 @@ Forge app for Jira Cloud. Working draft for Codegeist 2026, Software Teams track
 
 ## Where it lands
 
-- **On the ticket, as a Jira @mention.** When a new comment names one of a decision's anchors (what it rests on), on the same issue or on another issue in the same project, Flora posts one comment on the decision's issue: "Anchor changed · PR #231 changed MAX_RETRIES. @Mei, this decision rests on it…". It goes to the decision owner, or to its author when no owner is set, and never to the person who wrote the comment. Each change is claimed once in app storage, so two Jira events for the same comment post once.
-- **On the issue, as a glance.** The Flora glance under the issue's details reads the panel's hero line: the next step and what it waits on ("Roll the flag to 10%… · waiting on PAY-431"). It opens the full panel.
-- **In Slack or Teams, each morning.** Once a day, for every project someone saved under Team, the paired webhooks get the per-project line and the root holding most of it: "PAY · 3 blocked · median stuck 9 days · top root PAY-431" then "PAY-431 · Arjun, as reviewer · in review 14 days · holding PAY-412, PAY-433, PAY-418". Nothing stuck, nothing posted.
+- **On the ticket, as a Jira @mention.** When a new comment names one of a decision's anchors (what it rests on), on the same issue or on another issue in the same project, Flora posts one comment on the decision's issue that leads with the person and the action, inside the 80 characters a mention email previews: "@Mei · recheck “max 3 retries…” · PR #231 changed MAX_RETRIES." It says "changed" only when the comment carries a PR or commit reference; a comment that just names the anchor reads "Bob's comment named MAX_RETRIES". It goes to the decision owner, or to its author when no owner is set, and never to the person who wrote the comment. There is one mention per decision until the owner presses Still holds: the claim in app storage is the decision and its Still holds date, so later hits collect in My focus instead of the owner's inbox, and two Jira events for the same comment post once.
+- **On the issue, as a glance.** The Flora glance under the issue's details reads the panel's hero line: the next step and what it waits on ("Roll the flag to 10%… · waiting on PAY-431"). With no next step it reads "Add a next step". It opens the full panel.
+- **In Slack or Teams, when stuck work changes.** A daily check covers every project someone saved under Team. When the projects, stuck counts or roots differ from the last post (ages alone do not count), the paired webhooks get the per-project line and the root holding most of it: "PAY · 3 blocked · median stuck 9 days · top root PAY-431" then "PAY-431 · Arjun, as reviewer · in review 14 days · holding PAY-412, PAY-433, PAY-418". On a Monday with no change it posts one recap, headed "Monday recap · nothing changed since Thu 19 Nov". Nothing stuck, nothing posted.
 
 ## Changed under you
 
@@ -91,15 +93,15 @@ The two graph scopes were added after the last deploy, so the next deploy is a m
 
 ## Load
 
-My focus is one resolver call. Searches follow Jira's page cursor (up to 100 issues each, 200 for the register), each issue's comments are read once per call, five issues at a time, and an issue whose `flora-states` index says nothing is marked is not read at all. The project-wide anchor search is one JQL query per project, capped at 20 issues.
+My focus is one resolver call. Searches follow Jira's page cursor (up to 100 issues each, 200 for the register), each issue's comments are read once per call, five issues at a time, and an issue whose `flora-states` index says nothing is marked is not read at all. The project-wide anchor search on My focus is one JQL query per project, capped at 20 issues. The check behind the @mention searches only issues whose index says a live decision has anchors (`floraAnchored > 0`), up to 50; past that it logs "anchor check on PAY read 50 of 63 anchored issues" and My focus shows "Anchor check read 50 of 63 anchored issues in PAY".
 
 ## Where things are stored
 
 - **On the issue.** Tags, settles, owners, touches, anchors, reviews and sources are one issue property (`petal-overlay`), so they stay with the issue after uninstall. Jira caps a property at 32 KB; a save past it is refused with "Not saved · KEY picks are full (32 KB)".
-- **Searchable, indexed on write.** `flora-states` holds the counts and the latest Decided and Next. A Jira event trigger (`avi:jira:commented:issue`, `avi:jira:updated:issue`) refreshes it when a comment lands or the issue changes (the same trigger posts the anchor @mention), and a Slack `/decided` refreshes it too, so nobody has to open the issue. JQL: `floraDecided > 0`, `floraOpen > 0 AND project = PAY`, `floraDecision ~ "production"`, `floraTouches = "PAY-431"`.
+- **Searchable, indexed on write.** `flora-states` holds the counts and the latest Decided and Next. A Jira event trigger (`avi:jira:commented:issue`, `avi:jira:updated:issue`) refreshes it when a comment lands or the issue changes (the same trigger posts the anchor @mention), and a Slack `/decided` refreshes it too, so nobody has to open the issue. JQL: `floraDecided > 0`, `floraAnchored > 0`, `floraOpen > 0 AND project = PAY`, `floraDecision ~ "production"`, `floraTouches = "PAY-431"`.
 - **Edit history.** Every edit to Source, Owner, Affects, Anchors, Answers, Tag as and Superseded is kept in full in Forge app storage, which Jira users cannot write, hash-chained per issue. The issue property keeps the last 20 as a mirror, and the panel warns if the mirror differs. The CSV cover line carries "chain verified · N records" and the file has a "Recorded by" column.
 - **On the page.** A touched Confluence page gets a footer comment and a `petal-decisions` property that the Policy review board reads. Policy review writes `policy-review-flags` on merge; Flora reads it for Page changed.
-- **In Forge storage.** Also your focus lanes, the channel webhooks and signing secret (as a Forge secret), Slack pairings and 15-minute pairing codes, one claim per anchor @mention and one per morning digest, so neither posts twice.
+- **In Forge storage.** Also your focus lanes, the channel webhooks and signing secret (as a Forge secret), Slack pairings and 15-minute pairing codes, one claim per decision and Still holds date for the anchor @mention, and the digest's last signature with one claim per day, so neither repeats itself.
 
 ## Outbound
 
@@ -119,7 +121,7 @@ Inbound is one web trigger, `slack-events`. Slack signs every request with the a
 
 ## Slack and Teams
 
-Out: every state mark, check-with-owner and confirmation posts one line to the Slack and Teams webhooks, and the morning digest posts each saved team project's stuck line and root row once a day (a scheduled trigger; Forge picks the hour from the deploy time). In: `/decided KAN-9 what was decided. Because: why. Not taken: the other option.` records a Decided comment on the issue, authored by the app and named to the paired person as owner. Paste the Slack message link into the command and it becomes the source permalink; without one the source is the channel, since a slash command carries no message of its own.
+Out: every state mark, check-with-owner and confirmation posts one line to the Slack and Teams webhooks, and the digest posts each saved team project's stuck line and root row when they change, plus a Monday recap (a daily scheduled trigger; Forge picks the hour from the deploy time). In: `/decided KAN-9 what was decided. Because: why. Not taken: the other option.` records a Decided comment on the issue, authored by the app and named to the paired person as owner. Paste the Slack message link into the command and it becomes the source permalink; without one the source is the channel, since a slash command carries no message of its own.
 
 ### Slack app setup, once per site
 
