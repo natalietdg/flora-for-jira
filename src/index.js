@@ -593,7 +593,7 @@ async function reviewsFor(me, fields) {
 }
 // PRs waiting on your review, from the pull requests Jira links to your open issues (Teamwork Graph curated query).
 // Needs @forge/api with requestTeamworkGraph and the read:graph scopes; without them it returns nothing, never an error.
-const LINKED_PRS = `query flora_linkedPrs($id: ID!) { jiraWorkItemLinkedExternalPullRequests(id: $id, first: 25) { edges { node { ... on ExternalPullRequest { title url status displayId lastUpdatedAt reviewers { approvalStatus user { accountId name } } } } } } }`;
+const LINKED_PRS = `query flora_linkedPrs($id: ID!) { jiraWorkItemLinkedExternalPullRequests(id: $id, first: 25) { edges { node { ... on ExternalPullRequest { title url status displayId lastUpdatedAt reviewers { approvalStatus user { __typename name ... on AtlassianAccountUser { accountId } } } } } } } }`;
 async function prReviews(me, cloudId, loaded) {
   const user = api.asUser();
   if (!cloudId || typeof user.requestTeamworkGraph !== 'function') return [];
