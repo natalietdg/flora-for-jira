@@ -209,7 +209,7 @@ export function anchorHits(decision, anchors, comments, stillHolds = null) {
   const after = Math.max(Date.parse(decision.created), stillHolds?.upTo ? Date.parse(stillHolds.upTo) : 0);
   const hits = [];
   for (const c of comments ?? []) {
-    if (c.id === decision.id || Date.parse(c.created) <= after) continue;
+    if (c.id === decision.id || Date.parse(c.created) <= after || isFloraAlert(c)) continue;
     const touched = anchors.filter((a) => anchorMatches(a, c.markdown));
     if (touched.length) hits.push({ commentId: c.id, anchors: touched, pr: prOf(c.markdown), by: c.author, at: c.created });
   }
@@ -220,6 +220,21 @@ export function anchorHits(decision, anchors, comments, stillHolds = null) {
 export function projectAnchorHits(decision, anchors, issues, stillHolds = null) {
   return (issues ?? []).filter((i) => i.key !== decision?.issueKey).flatMap((i) => anchorHits(decision, anchors, i.comments, stillHolds).map((h) => ({ ...h, key: i.key })));
 }
+
+// The comment Flora posts when an anchor changes names the anchor too, so it is recognised and never counted as evidence.
+export const ALERT_LEAD = 'Anchor changed · ';
+export const isFloraAlert = (c) => c?.authorType === 'app' && (c.markdown ?? '').startsWith(ALERT_LEAD);
+// Who hears about one new comment: the owner of each watched decision whose anchor it names. Never the person who wrote
+// the comment, never for a comment by an app, never for a decision with no owner. `watched` items carry their issue key.
+/** @param {{ issueKey: string, decision: any, anchors: string[], stillHolds?: any, ownerId: string | null }[]} watched @param {any} comment */
+export function anchorAlerts(watched, comment) {
+  if (!comment || comment.authorType === 'app') return [];
+  return (watched ?? []).flatMap((w) => anchorHits(w.decision, w.anchors, [comment], w.stillHolds ?? null)
+    .map((hit) => ({ issueKey: w.issueKey, decidedId: w.decision.id, ownerId: w.ownerId, anchors: hit.anchors, pr: hit.pr, by: hit.by, commentId: comment.id, from: comment.issueKey })))
+    .filter((a) => a.ownerId && a.ownerId !== comment.authorId);
+}
+// One alert per decision per comment that changed it, claimed in app storage before the post.
+export const alertKey = (a) => `alert:${a.issueKey}:${a.decidedId}:${a.from}:${a.commentId}`;
 
 // Changed under you: at most five things that moved under the person's work, each with its evidence, oldest first in
 // a fixed order (a decision to review, an anchor touched, a page changed, a follow-up gone quiet). The rest are counted.

@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
 import kvs from '@forge/kvs';
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { anchorHits, answersOf, blockerCleared, historyLine, holderOf, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, reviewRow, rootBlockers, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, waitingOn } from './states.js';
+import { ALERT_LEAD, alertKey, anchorAlerts, anchorHits, answersOf, blockerCleared, historyLine, holderOf, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, reviewRow, rootBlockers, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, waitingOn } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHORS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger } from './ledger.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
@@ -86,21 +86,21 @@ function limiter(limit = 5) {
   return (fn) => new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); next(); });
 }
 // One reader per call: each issue's comments are read once, five issues at a time.
-function commentReader(limit = 5) {
+function commentReader(limit = 5, client = api.asUser()) {
   const run = limiter(limit);
   const seen = new Map();
-  return (key) => { if (!seen.has(key)) seen.set(key, run(() => readComments(key))); return seen.get(key); };
+  return (key) => { if (!seen.has(key)) seen.set(key, run(() => readComments(key, client))); return seen.get(key); };
 }
 // A JQL search followed page by page with Jira's cursor, up to `cap` issues; `more` says the cap cut it short.
 const SEARCH_CAP = 100;
-async function searchAll(jql, fields, { properties = PROPERTY, expand = 'names', cap = SEARCH_CAP } = {}) {
+async function searchAll(jql, fields, { properties = PROPERTY, expand = 'names', cap = SEARCH_CAP, client = api.asUser() } = {}) {
   const issues = [];
   let token = null;
   do {
     const size = Math.min(100, cap - issues.length);
     const res = token
-      ? await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=${size}&fields=${fields}&properties=${properties}&expand=${expand}&nextPageToken=${token}`)
-      : await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=${size}&fields=${fields}&properties=${properties}&expand=${expand}`);
+      ? await client.requestJira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=${size}&fields=${fields}&properties=${properties}&expand=${expand}&nextPageToken=${token}`)
+      : await client.requestJira(route`/rest/api/3/search/jql?jql=${jql}&maxResults=${size}&fields=${fields}&properties=${properties}&expand=${expand}`);
     if (!res.ok) return { issues, error: `Jira ${res.status}` };
     const page = await res.json();
     issues.push(...(page.issues ?? []));
@@ -257,6 +257,40 @@ export async function onIssueEvent(event) {
   const client = api.asApp();
   const [comments, overlay] = await Promise.all([readComments(issueKey, client), readOverlay(issueKey, client)]);
   await refreshIndex(issueKey, comments, overlay, client);
+  const added = event.comment?.id ? comments.find((c) => String(c.id) === String(event.comment.id)) : null;
+  if (added) await alertAnchorOwners({ ...added, issueKey }, comments, overlay, client);
+}
+
+// Mention on detection: a new comment that names a decision's anchor, here or on another issue in the project, gets
+// one comment on the decision's issue that @mentions its owner. The claim in app storage comes first, so two events
+// for the same comment never post twice. Only the triggering comment is checked, so old history never floods in.
+const watchedOn = (issueKey, comments, overlay) => statesOf(comments, overlay).decided
+  .filter((d) => overlay.anchors?.[d.id]?.items?.length)
+  .map((d) => ({ issueKey, decision: { ...d, issueKey }, anchors: overlay.anchors[d.id].items, stillHolds: overlay.stillHolds?.[d.id] ?? null, ownerId: overlay.owners?.[d.id]?.accountId ?? (d.authorType === 'app' ? null : d.authorId) ?? null, line: firstLine(d.text) }));
+async function projectWatched(issueKey, client) {
+  const jql = `project = "${issueKey.split('-')[0]}" AND floraDecided > 0 AND key != "${issueKey}" ORDER BY updated DESC`;
+  const { issues } = await searchAll(jql, 'summary', { cap: 20, client });
+  const withAnchors = issues.filter((i) => Object.keys(overlayOf(i).anchors ?? {}).length);
+  const lists = await Promise.all(withAnchors.map(async (i) => { try { return watchedOn(i.key, await readComments(i.key, client), overlayOf(i)); } catch { return []; } }));
+  return lists.flat();
+}
+const alertBody = (a, line) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [
+  { type: 'text', text: `${ALERT_LEAD}${a.from !== a.issueKey ? `${a.from} · ` : ''}${a.pr?.label ?? `${a.by}'s comment`} changed ${a.anchors.join(', ')}. ` },
+  { type: 'mention', attrs: { id: a.ownerId } },
+  { type: 'text', text: `, this decision rests on it: “${line}”. In the Flora panel, press Still holds if it stands, or record what changes.` },
+] }] });
+async function alertAnchorOwners(comment, comments, overlay, client) {
+  if (comment.authorType === 'app') return;
+  const watched = [...watchedOn(comment.issueKey, comments, overlay), ...(await projectWatched(comment.issueKey, client))];
+  for (const a of anchorAlerts(watched, comment)) {
+    try { await kvs.set(alertKey(a), { at: new Date().toISOString() }, { keyPolicy: 'FAIL_IF_EXISTS' }); } catch (e) {
+      if (await kvs.get(alertKey(a))) continue; // another event claimed it
+      throw e; // a real storage failure: Forge retries the event
+    }
+    const line = watched.find((w) => w.issueKey === a.issueKey && w.decision.id === a.decidedId)?.line ?? '';
+    const res = await client.requestJira(route`/rest/api/3/issue/${a.issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: alertBody(a, line) }) });
+    if (!res.ok) console.warn(`anchor alert not posted on ${a.issueKey}: Jira ${res.status}`);
+  }
 }
 
 // Concluded: one comment in the person's own name saying what was done, the result and the impact, written the way
