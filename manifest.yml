@@ -7,6 +7,16 @@ modules:
       viewportSize: large
       title: Flora
       icon: resource:panel;icon.svg
+  # The hero line on the issue itself: the next step and what it waits on, without opening the panel.
+  jira:issueGlance:
+    - key: flora-glance
+      resource: panel
+      resolver:
+        function: resolver
+      title: Flora
+      label: Next step
+      dynamicProperties:
+        function: glanceStatus
   jira:globalPage:
     - key: petal-focus-page
       resource: panel
@@ -156,6 +166,8 @@ modules:
       handler: index.recordDecision
     - key: getMyFocus
       handler: index.getMyFocus
+    - key: glanceStatus
+      handler: index.glanceStatusOf
 
 resources:
   - key: panel

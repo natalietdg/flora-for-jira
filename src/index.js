@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
 import kvs from '@forge/kvs';
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_LEAD, alertKey, anchorAlerts, anchorHits, answersOf, blockerCleared, historyLine, holderOf, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, reviewRow, rootBlockers, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, waitingOn } from './states.js';
+import { ALERT_LEAD, alertKey, anchorAlerts, anchorHits, answersOf, blockerCleared, glanceStatus, historyLine, holderOf, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, reviewRow, rootBlockers, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, waitingOn } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHORS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger } from './ledger.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
@@ -291,6 +291,16 @@ async function alertAnchorOwners(comment, comments, overlay, client) {
     const res = await client.requestJira(route`/rest/api/3/issue/${a.issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: alertBody(a, line) }) });
     if (!res.ok) console.warn(`anchor alert not posted on ${a.issueKey}: Jira ${res.status}`);
   }
+}
+
+// The issue glance's status: read as the app from the flora-states index and the issue's unfinished "is blocked by" links,
+// one Jira call. Jira asks again when the glance closes, so it follows the panel.
+export async function glanceStatusOf(payload) {
+  const issueKey = payload?.extension?.issue?.key;
+  if (!issueKey) return { status: glanceStatus({}) };
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=issuelinks&properties=${INDEX_PROPERTY}`);
+  const issue = res.ok ? await res.json() : {};
+  return { status: glanceStatus({ next: issue.properties?.[INDEX_PROPERTY]?.next ?? '', blockers: blockersOf(issue).map((b) => b.key) }) };
 }
 
 // Concluded: one comment in the person's own name saying what was done, the result and the impact, written the way

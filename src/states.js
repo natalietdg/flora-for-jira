@@ -428,6 +428,19 @@ export function slackPermalink(text) {
   return { text: (text.slice(0, m.index) + text.slice(m.index + m[0].length)).replace(/\s{2,}/g, ' ').trim(), url: m[1] };
 }
 
+// The issue glance: the hero line in one lozenge, the next step and what it waits on, so it reads without opening Flora.
+const GLANCE_MAX = 80;
+const clip = (text, room) => (text.length > room ? `${text.slice(0, Math.max(0, room - 1))}…` : text);
+export function glanceStatus({ next = '', blockers = [] }) {
+  const line = oneLine(next);
+  const step = line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}`.replace(/([^.?!])$/, '$1.') : ''; // the hero adds the full stop too
+  const waiting = blockers.length ? `waiting on ${blockers.join(', ')}` : '';
+  if (!step && !waiting) return { type: 'lozenge', value: { label: 'No next step yet', type: 'default' } };
+  if (!step) return { type: 'lozenge', value: { label: clip(`Waiting on ${blockers.join(', ')}`, GLANCE_MAX), type: 'removed' } };
+  const label = waiting ? `${clip(step, GLANCE_MAX - waiting.length - 3)} · ${waiting}` : clip(step, GLANCE_MAX);
+  return { type: 'lozenge', value: { label: clip(label, GLANCE_MAX), type: waiting ? 'removed' : 'inprogress' } };
+}
+
 // My focus order: Your list comes before Team unless the person saved team projects, the sign they run a team.
 // Waiting on your review sits above Your list; it shows only when something waits on you.
 export function focusOrder({ teamSaved }) {
