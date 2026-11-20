@@ -1,6 +1,6 @@
 # Flora
 
-AI accelerated everything except attention span and context management, and that gap is cognitive overload. Flora's answer is deterministic: it tells you what changed under your work since you last looked, with evidence and one action to clear each item.
+When a change breaks a decision on your ticket, the decision's owner gets a Jira @mention on that ticket, the issue shows its next step and what it waits on before anyone opens a panel, and the morning Slack or Teams post says what is stuck in each project and who holds it. Flora finds each change by a rule a person can read, never a model, and every finding also waits in My focus under Changed under you: what changed under your work since you last looked, with its evidence and the action that clears it.
 
 Forge app for Jira Cloud. Working draft for Codegeist 2026, Software Teams track. The entry text is in `SUBMISSION.md`, the video plan in `DEMO-SCRIPT.md`, and `BUILD-PLAN.md` holds the decisions this was built from, the prior art checked on the Marketplace, what people complain about, and what is left out on purpose.
 
@@ -8,9 +8,15 @@ Forge app for Jira Cloud. Working draft for Codegeist 2026, Software Teams track
 - Atlassian Community thread: <Community thread URL>
 - Judging in ten minutes, with exact Rovo prompts: [JUDGES.md](JUDGES.md)
 
+## Where it lands
+
+- **On the ticket, as a Jira @mention.** When a new comment names one of a decision's anchors (what it rests on), on the same issue or on another issue in the same project, Flora posts one comment on the decision's issue: "Anchor changed · PR #231 changed MAX_RETRIES. @Mei, this decision rests on it…". It goes to the decision owner, or to its author when no owner is set, and never to the person who wrote the comment. Each change is claimed once in app storage, so two Jira events for the same comment post once.
+- **On the issue, as a glance.** The Flora glance under the issue's details reads the panel's hero line: the next step and what it waits on ("Roll the flag to 10%… · waiting on PAY-431"). It opens the full panel.
+- **In Slack or Teams, each morning.** Once a day, for every project someone saved under Team, the paired webhooks get the per-project line and the root holding most of it: "PAY · 3 blocked · median stuck 9 days · top root PAY-431" then "PAY-431 · Arjun, as reviewer · in review 14 days · holding PAY-412, PAY-433, PAY-418". Nothing stuck, nothing posted.
+
 ## Changed under you
 
-The top of My focus. Each row is something that moved under your work, found by a rule a person can read, never by a model. Every row shows its evidence and one button that clears it.
+The top of My focus. Each row is something that moved under your work, found by a rule a person can read, never by a model. Every row shows its evidence and the action that clears it.
 
 - **Needs review.** A decision on another issue names yours as affected. Evidence: who decided and when. Clear it with Mark unaffected.
 - **Anchor changed.** A decision names what it rests on (a file path, config key or flag), and a later comment names it: "PR #231 changed MAX_RETRIES". Comments on other issues in the same project count too: "INC-88 · PR #236 changed MAX_RETRIES". Clear it with Still holds.
@@ -31,7 +37,7 @@ My focus is a page in Jira's Apps menu. Sections run in this order: Changed unde
 - **Your focus.** Today, Tomorrow and Later lanes, placed by drag or a day picker, yours alone. Review focus on an issue opens them in a modal. Nothing opens by itself.
 - **Decision register.** Every Decided in your projects with issue type, who, when, Because, Not taken, the question it settles, its source and its edit history. Filter by project and date, then Download CSV. The register shows "Edit history chain verified · N records", or where the chain broke.
 
-**Keyboard everywhere.** `j` and `k` move through every row and card on My focus and the issue panel, Enter opens a row or reaches a card's first control, Esc closes an editor or the key sheet, `?` shows the keys.
+**Keyboard everywhere.** `j` and `k` move through every row and card on My focus and the issue panel (the first `j` on My focus lands on Changed under you), Enter opens a row or reaches a card's first control, Esc closes an editor or the key sheet, `?` shows the keys.
 
 ## The issue panel
 
@@ -90,10 +96,10 @@ My focus is one resolver call. Searches follow Jira's page cursor (up to 100 iss
 ## Where things are stored
 
 - **On the issue.** Tags, settles, owners, touches, anchors, reviews and sources are one issue property (`petal-overlay`), so they stay with the issue after uninstall. Jira caps a property at 32 KB; a save past it is refused with "Not saved · KEY picks are full (32 KB)".
-- **Searchable, indexed on write.** `flora-states` holds the counts and the latest Decided and Next. A Jira event trigger (`avi:jira:commented:issue`, `avi:jira:updated:issue`) refreshes it when a comment lands or the issue changes, and a Slack `/decided` refreshes it too, so nobody has to open the issue. JQL: `floraDecided > 0`, `floraOpen > 0 AND project = PAY`, `floraDecision ~ "production"`, `floraTouches = "PAY-431"`.
+- **Searchable, indexed on write.** `flora-states` holds the counts and the latest Decided and Next. A Jira event trigger (`avi:jira:commented:issue`, `avi:jira:updated:issue`) refreshes it when a comment lands or the issue changes (the same trigger posts the anchor @mention), and a Slack `/decided` refreshes it too, so nobody has to open the issue. JQL: `floraDecided > 0`, `floraOpen > 0 AND project = PAY`, `floraDecision ~ "production"`, `floraTouches = "PAY-431"`.
 - **Edit history.** Every edit to Source, Owner, Affects, Anchors, Answers, Tag as and Superseded is kept in full in Forge app storage, which Jira users cannot write, hash-chained per issue. The issue property keeps the last 20 as a mirror, and the panel warns if the mirror differs. The CSV cover line carries "chain verified · N records" and the file has a "Recorded by" column.
 - **On the page.** A touched Confluence page gets a footer comment and a `petal-decisions` property that the Policy review board reads. Policy review writes `policy-review-flags` on merge; Flora reads it for Page changed.
-- **In Forge storage.** Also your focus lanes, the channel webhooks and signing secret (as a Forge secret), Slack pairings and 15-minute pairing codes.
+- **In Forge storage.** Also your focus lanes, the channel webhooks and signing secret (as a Forge secret), Slack pairings and 15-minute pairing codes, one claim per anchor @mention and one per morning digest, so neither posts twice.
 
 ## Outbound
 
@@ -113,7 +119,7 @@ Inbound is one web trigger, `slack-events`. Slack signs every request with the a
 
 ## Slack and Teams
 
-Out: every state mark, check-with-owner and confirmation posts one line to the Slack and Teams webhooks. In: `/decided KAN-9 what was decided. Because: why. Not taken: the other option.` records a Decided comment on the issue, authored by the app and named to the paired person as owner. Paste the Slack message link into the command and it becomes the source permalink; without one the source is the channel, since a slash command carries no message of its own.
+Out: every state mark, check-with-owner and confirmation posts one line to the Slack and Teams webhooks, and the morning digest posts each saved team project's stuck line and root row once a day (a scheduled trigger; Forge picks the hour from the deploy time). In: `/decided KAN-9 what was decided. Because: why. Not taken: the other option.` records a Decided comment on the issue, authored by the app and named to the paired person as owner. Paste the Slack message link into the command and it becomes the source permalink; without one the source is the channel, since a slash command carries no message of its own.
 
 ### Slack app setup, once per site
 
