@@ -748,7 +748,7 @@ function changedSection(): HTMLElement | null {
   box.append(head);
   // One line per row: what, which issue, the evidence, and the one action. Dropping a follow-up asks why.
   for (const item of shown) {
-    const row = el('div', 'changed-row');
+    const row = el('div', 'changed-row kbd-row');
     row.append(lozenge(CHANGED_WORD[item.kind], 'warn'), issueAnchor(item.key, 'key', item.key));
     const line = el('span', 'focus-text'); line.append(withKeys(item.text)); row.append(line);
     const evidence = el('span', 'small muted');
@@ -828,7 +828,7 @@ function listSection(): HTMLElement {
 // Esc closes the day overlay wherever focus is, even in the instant before it moves into the dialog.
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dayOpen && !document.querySelector('.modal')?.contains(document.activeElement)) void closeDayModal(); });
 // Keys on every list and panel: j and k move through each row and card, Enter opens or acts, Esc closes, ? shows them.
-// On My focus the first j lands on Your list. Typing in a field is left alone.
+// On My focus the first j lands on Changed under you, else Your list. Typing in a field is left alone.
 const KEYS: [string, string][] = [['j / k', 'next / previous row or card'], ['Enter', 'open the row, or reach the card’s first control'], ['Esc', 'close an open editor, this sheet or the cursor'], ['?', 'show or hide these keys']];
 function kbdSheet(): HTMLElement[] {
   if (!kbdOpen) return [];
@@ -862,7 +862,7 @@ document.addEventListener('keydown', (e) => {
   if (!rows.length) return;
   if (e.key === 'j' || e.key === 'k') {
     e.preventDefault();
-    if (kbdIndex < 0) { const list = rows.findIndex((r) => r.closest('.across')); kbdIndex = list >= 0 ? list : 0; }
+    if (kbdIndex < 0) { const first = ['.changed', '.across'].map((s) => rows.findIndex((r) => r.closest(s))).find((i) => i >= 0); kbdIndex = first ?? 0; }
     else kbdIndex = Math.max(0, Math.min(rows.length - 1, kbdIndex + (e.key === 'j' ? 1 : -1)));
     applyCursor(true);
   } else if (e.key === 'Enter' && kbdIndex >= 0) {

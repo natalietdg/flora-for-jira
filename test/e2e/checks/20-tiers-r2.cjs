@@ -18,7 +18,8 @@ module.exports = [
   { name: 'r2-04 power: j and k move a ring, ? shows the keys, Enter opens', route: '?demo=focus', viewport: D, run: async (page, t) => {
     await page.locator('h1').click(); await page.keyboard.press('?');
     await t.expectText('.kbd-hint', 'j k move · Enter open');
-    await page.keyboard.press('j'); await page.keyboard.press('j');
+    for (let i = 0; i < 12 && !(await page.locator('.kbd-row.cursor').evaluate((r) => Boolean(r.closest('.across'))).catch(() => false)); i += 1) await page.keyboard.press('j'); // round 10: the first j lands on Changed under you
+    await page.keyboard.press('j');
     await t.expectText('.waiting-row.cursor', 'PAY-418');
     await page.keyboard.press('k'); await page.keyboard.press('Enter');
     await t.expectText('.demo-note', 'PAY-433 opens in Jira');

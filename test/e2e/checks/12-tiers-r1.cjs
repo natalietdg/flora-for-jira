@@ -58,7 +58,7 @@ module.exports = [
     run: async (page, t) => {
       await page.keyboard.press('?');
       await t.expectText('.kbd-hint', 'j k move · Enter open');
-      await page.keyboard.press('j');
+      for (let i = 0; i < 12 && !(await page.locator('.kbd-row.cursor').evaluate((r) => Boolean(r.closest('.across'))).catch(() => false)); i += 1) await page.keyboard.press('j'); // round 10: the first j lands on Changed under you
       await page.keyboard.press('j');
       const at = () => page.locator('.across .waiting-row').evaluateAll((rows) => rows.findIndex((r) => r.classList.contains('cursor')));
       t.expect(await at() === 1, 'cursor row after j j', await at());

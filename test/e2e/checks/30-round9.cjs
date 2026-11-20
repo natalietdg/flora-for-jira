@@ -105,12 +105,14 @@ module.exports = [
     await page.locator('section.team .team-fold').click();
     t.expect(await t.count('section.team input') === 1, 'unfolds again');
   } },
-  { name: 'r9-priyanka-01 keys on My focus: j lands on Your list, k reaches the sections above, ? lists the keys', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+  { name: 'r9-priyanka-01 keys on My focus: j walks from Changed under you down to Your list, ? lists the keys', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
     await page.locator('h1').click(); await page.keyboard.press('?');
     await t.expectText('.kbd-sheet', ['j / k', 'Enter', 'Esc', '?']);
     await page.keyboard.press('j');
+    t.expect(await page.locator('.kbd-row.cursor').evaluate((r) => Boolean(r.closest('.changed'))), 'first j in Changed under you (round 10)');
+    for (let i = 0; i < 12 && !(await page.locator('.kbd-row.cursor').evaluate((r) => Boolean(r.closest('.across')))); i += 1) await page.keyboard.press('j');
     await t.expectText('.kbd-row.cursor', 'PAY-433');
-    t.expect(await page.locator('.kbd-row.cursor').evaluate((r) => Boolean(r.closest('.across'))), 'cursor in Your list');
+    t.expect(await page.locator('.kbd-row.cursor').evaluate((r) => Boolean(r.closest('.across'))), 'j reaches Your list');
     for (let i = 0; i < 3; i += 1) await page.keyboard.press('k');
     t.expect(await page.locator('.kbd-row.cursor').evaluate((r) => Boolean(r.closest('.reviews, .changed'))), 'k reaches the review lane');
     await page.keyboard.press('Escape');
