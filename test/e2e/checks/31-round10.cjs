@@ -1,4 +1,5 @@
 // Round 10 (outcome lens) fixes, each at the viewport of the persona who found it, light and dark.
+const fs = require('fs');
 const LAPTOP = [1280, 800];
 module.exports = [
   { name: 'r10-priyanka-01 the first j on My focus lands on Changed under you', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
@@ -8,5 +9,22 @@ module.exports = [
     await t.expectText('.kbd-row.cursor', ['NEEDS REVIEW', 'PAY-405']);
     await page.keyboard.press('Enter');
     t.expect(await page.evaluate(() => Boolean(document.activeElement?.closest('section.changed'))), 'Enter reaches the row control');
+  } },
+  { name: 'r10-rashid-01 every row of the demo CSV names who recorded it', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    await page.click('details.register summary');
+    await page.waitForSelector('details.register button:has-text("Download CSV")');
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('details.register button:has-text("Download CSV")')]);
+    const lines = fs.readFileSync(await file.path(), 'utf8').split('\r\n').filter((l) => l && !l.startsWith('#'));
+    const col = lines[0].split(',').indexOf('Recorded by');
+    // Cells before Recorded by hold no commas in the demo rows, so a plain split finds the column.
+    const recorded = lines.slice(1).map((l) => l.split(',')[col]);
+    t.expect(col > 0 && recorded.length === 3 && recorded.every(Boolean), 'Recorded by on every row', recorded);
+    await t.expectText('details.register', 'recorded by Dana');
+  } },
+  { name: 'r10-copy-01 the same anchor change has the same name on the ticket and on My focus', route: '?demo', viewport: LAPTOP, run: async (page, t, ctx) => {
+    await t.expectText('.anchor-hit', ['ANCHOR CHANGED', 'PR #231 changed MAX_RETRIES']);
+    await t.expectNoText('.anchor-hit', 'NEEDS REVIEW');
+    await page.goto(`${ctx.base}?demo=focus${ctx.theme === 'dark' ? '&theme=dark' : ''}`);
+    await t.expectText('section.changed .changed-row:has-text("PR #231")', 'ANCHOR CHANGED');
   } },
 ];

@@ -25,10 +25,10 @@ Tools like Stale Work flag an issue because time passed. Flora flags it because 
 
 My focus is a page in Jira's Apps menu. Sections run in this order: Changed under you, Waiting on your review, Your list, then Team. Team moves above Your list only for someone who saved team projects.
 
-- **Waiting on your review.** Open issues that name you in a Reviewer or Approver field, oldest first. On a site with no such field, issues assigned to you while the status says review, never one you reported. PRs waiting on your review, from Jira's linked pull requests, are coming in a major version (see Scopes).
+- **Waiting on your review.** Open issues that name you in a Reviewer or Approver field, oldest first. On a site with no such field, issues assigned to you while the status says review, never one you reported. PRs that name you as a reviewer who has not answered, from the pull requests Jira links to your issues (Teamwork Graph), sit at the top of this lane, each linked to the PR.
 - **Your list.** Every Next, Open and Blocked on your open issues, stuck work first, one row per issue with "+N more".
 - **Team · stuck next steps.** The issue at the root of each blocked-by chain leads, with the person who must act and "stuck N days". The chain unfolds under its root only. One line per project reads like "PAY · 3 blocked · median stuck 9 days · top root PAY-431". A notice says when the search cap cut the list. Team folds and stays folded.
-- **Your focus.** Today, Tomorrow and Later lanes, placed by drag or a day picker, yours alone. On the first open of a new day a modal asks: review the list, or continue. One click turns it off.
+- **Your focus.** Today, Tomorrow and Later lanes, placed by drag or a day picker, yours alone. Review focus on an issue opens them in a modal. Nothing opens by itself.
 - **Decision register.** Every Decided in your projects with issue type, who, when, Because, Not taken, the question it settles, its source and its edit history. Filter by project and date, then Download CSV. The register shows "Edit history chain verified · N records", or where the chain broke.
 
 **Keyboard everywhere.** `j` and `k` move through every row and card on My focus and the issue panel, Enter opens a row or reaches a card's first control, Esc closes an editor or the key sheet, `?` shows the keys.
@@ -38,7 +38,7 @@ My focus is a page in Jira's Apps menu. Sections run in this order: Changed unde
 The panel leads with the Next card, the Decided cards and Still unresolved. The original thread is one tab away, unchanged. The day row, the page change, Affected work and Delivery sit folded under More on this issue.
 
 - **Next.** The latest Next comment, its owner, the question it answers, and what it waits on from a Jira link. The holder is the person who must act: while the blocking issue is in review and a Reviewer or Approver field names someone, it reads "PAY-431: In review · you, as reviewer". Ages are time in status from the changelog ("In review 14 days").
-- **Carry this forward.** Each Decided: owner and recorder kept apart, Because, Settles, Ruled out, the issues and pages it touches, its anchors, where it was made (a Slack or meeting link), the original wording. A card whose anchor changed shows "Needs review · PR #231 changed MAX_RETRIES · Still holds".
+- **Carry this forward.** Each Decided: owner and recorder kept apart, Because, Settles, Ruled out, the issues and pages it touches, its anchors, where it was made (a Slack or meeting link), the original wording. A card whose anchor changed shows "Anchor changed · PR #231 changed MAX_RETRIES · Still holds", the same words as the row on My focus.
 - **Superseded by.** A Decided can point to the decision that replaced it. The old card folds and leaves the register, the JQL index and Rovo's answers.
 - **Still unresolved.** Open questions, and blockers with the issue they name.
 - **Affected work.** Issues a decision touches show Needs review until they answer: Unaffected with a reason, or their own Decided or Done that names the decision. Jira's "updated" moves on any comment or bot, so it never clears the flag. Ask the decision owner, the recorder and the issue owner in one editable comment.
@@ -70,7 +70,7 @@ Demo without Jira: `cd static/panel && npx vite preview` then `/?demo`, `/?demo=
 
 ## Scopes
 
-From `manifest.yml`, unchanged in the deployed build:
+From `manifest.yml`:
 
 | Scope | Used for |
 | --- | --- |
@@ -79,8 +79,9 @@ From `manifest.yml`, unchanged in the deployed build:
 | `storage:app` | edit history chain, focus lanes, channel webhooks, Slack pairings |
 | `read:page:confluence`, `write:page:confluence` | the `petal-decisions` property on a touched page |
 | `write:comment:confluence` | the footer comment on a touched page, and on Still complies |
+| `read:graph:issue:jira`, `read:graph:pull-request:external` | PRs waiting on your review: the pull requests Jira links to your issues, through the Teamwork Graph |
 
-Pending, not in the deployed build: PRs waiting on your review read Jira's linked pull requests through the Teamwork Graph. That needs two more scopes and a newer Forge API package, so it ships with a major version.
+The two graph scopes were added after the last deploy, so the next deploy is a major version and a site admin accepts them on update. Until then the dev site runs without PR rows; the rest of Waiting on your review works.
 
 ## Load
 

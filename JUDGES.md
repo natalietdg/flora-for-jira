@@ -35,7 +35,7 @@ Every step names what you should see. `<MAIN>`, `<DEP>` and `<UNMARKED>` are the
 9. Back on **My focus**, below Changed under you:
    - **Waiting on your review** lists issues that name you in a Reviewer or Approver field. It is empty on a site without such a field and work in review.
    - **Your list** puts stuck work first. `<MAIN>` appears once, with "+N more".
-   - **Team · stuck next steps**: type your project key in **Projects**, press **Show** and reload. The key is kept and Team now sits above Your list. You see the per-project line (blocked count, median days stuck, top root) and `<DEP>` as the root holding `<MAIN>`.
+   - **Team · stuck next steps**: type your project key in **Projects**, press **Show**. The key is kept and Team now sits above Your list. You see the per-project line (blocked count, median days stuck, top root) and `<DEP>` as the root holding `<MAIN>`.
 10. Unfold **Decision register**. It shows every Decided with Because and Not taken, and "Edit history chain verified · N records". Press **Download CSV**: the first line carries the range, who generated it and "chain verified · N records", and the file has a "Recorded by" column.
 
 ## Rovo (needs Rovo on the site)

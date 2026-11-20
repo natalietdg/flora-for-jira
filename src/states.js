@@ -239,8 +239,10 @@ export function filterDecisions(rows, { project = '', from = '', to = '' } = {})
 }
 const CSV_COLUMNS = [['Issue', 'key'], ['Issue type', 'issueType'], ['Project', 'project'], ['Decision', 'text'], ['Who', 'who'], ['Recorded by', 'recordedBy'], ['When', 'at'], ['Because', 'because'], ['Not taken', 'notTaken'], ['Settles', 'settles'], ['Source', 'source'], ['Edit history', 'history']];
 const csvCell = (value) => { const v = String(value ?? ''); return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+// A decision nobody tagged was recorded by the person who wrote it, so "Recorded by" is never blank evidence.
+const cellOf = (r, field) => (field === 'recordedBy' ? r.recordedBy || r.who : r[field]);
 export function decisionsCsv(rows) {
-  return [CSV_COLUMNS.map(([name]) => name).join(','), ...rows.map((r) => CSV_COLUMNS.map(([, field]) => csvCell(r[field])).join(','))].join('\r\n');
+  return [CSV_COLUMNS.map(([name]) => name).join(','), ...rows.map((r) => CSV_COLUMNS.map(([, field]) => csvCell(cellOf(r, field))).join(','))].join('\r\n');
 }
 // The searchable summary written to the flora-states issue property: counts and the latest Decided and Next, short.
 export function stateIndex(states, overlay = null) {

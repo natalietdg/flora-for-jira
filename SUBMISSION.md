@@ -67,7 +67,7 @@ Attention is the scarce resource. A lane that shows five rows, each with one act
 
 ## What's next
 
-PRs waiting on your review, from Jira's linked pull requests through the Teamwork Graph. It is not active on the deployed build: it needs two more scopes and a newer Forge API package, so it ships with a major version. Then Changed under you inside the Rovo Slack app.
+PRs waiting on your review are built: Flora reads the pull requests Jira links to your issues through the Teamwork Graph and lists the ones where you are a reviewer who has not answered. The two graph scopes make the next deploy a major version, so the dev site shows PR rows once a site admin accepts it. Then Changed under you inside the Rovo Slack app.
 
 ## What is real today
 
@@ -76,7 +76,7 @@ Built and deployed to the dev site:
 - Changed under you: Needs review, Anchor changed (on the issue and across the project), Page changed, Follow-up quiet, each with evidence and one clearing action.
 - Index on write through Jira event triggers and Slack `/decided`; JQL on unopened issues.
 - Issue panel: Next with the holder and time in status, Decided with owner, because, settles, ruled out, anchors and touches, Still unresolved, Affected work.
-- Waiting on your review from Reviewer and Approver fields. Team view by blocked-by root with per-project lines.
+- Waiting on your review from Reviewer and Approver fields, and from PRs linked through the Teamwork Graph (live on the dev site with the pending major version). Team view by blocked-by root with per-project lines.
 - Edit history in Forge storage, hash-chained, with a verified line on the register and the CSV.
 - Slack `/decided` with signature check, self-paired identity and the message link as source; one line per event out to Slack and Teams webhooks.
 - Fresh-site sample that shows Anchor changed and Needs review at once.
@@ -84,7 +84,6 @@ Built and deployed to the dev site:
 
 Planned:
 
-- PRs waiting on your review (pending a major version).
 - Changed under you in the Rovo Slack app.
 
 ## One family

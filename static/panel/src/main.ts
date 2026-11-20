@@ -951,9 +951,9 @@ const REGISTER_FILTER_KEY = 'flora:register-filter';
 const registerFilter: { project: string; from: string; to: string } = (() => { try { return { project: '', from: '', to: '', ...JSON.parse(localStorage.getItem(REGISTER_FILTER_KEY) ?? '{}') }; } catch { return { project: '', from: '', to: '' }; } })();
 const keepRegisterFilter = (): void => { try { localStorage.setItem(REGISTER_FILTER_KEY, JSON.stringify(registerFilter)); } catch { /* private mode */ } };
 const sampleDecisions = (): DecisionRow[] => [
-  { key: 'PAY-412', summary: 'Payout retry rollout', project: 'PAY', text: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it', who: 'Arjun', at: '2026-11-04T10:05:00.000Z', because: 'the partner allows 10 requests a second per key, so 3 is safe for both paths', notTaken: '5 retries, a separate webhook budget', settles: 'do webhook retries share this budget?', source: 'https://paymentsteam.slack.com/archives/C01PAY/p1793786700000100', issueType: 'Story', history: '' },
-  { key: 'PAY-420', summary: 'Sandbox partner timeouts', project: 'PAY', text: 'Sandbox goes through the same client', who: 'Mei', at: '2026-11-12T16:30:00.000Z', because: '', notTaken: 'a separate sandbox client', settles: '', source: '', issueType: 'Bug', history: '' },
-  { key: 'RISK-77', summary: 'Chargeback rules for retried payouts', project: 'RISK', text: 'Hold refunds 7 days', who: 'Lena', at: '2026-11-08T10:00:00.000Z', because: 'chargebacks land inside the hold', notTaken: 'a 3-day hold', settles: '', source: '', issueType: 'Incident', history: 'Owner · Lena · 2026-11-09 08:00 · none → Lena' },
+  { key: 'PAY-412', summary: 'Payout retry rollout', project: 'PAY', text: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it', who: 'Arjun', recordedBy: 'Arjun', at: '2026-11-04T10:05:00.000Z', because: 'the partner allows 10 requests a second per key, so 3 is safe for both paths', notTaken: '5 retries, a separate webhook budget', settles: 'do webhook retries share this budget?', source: 'https://paymentsteam.slack.com/archives/C01PAY/p1793786700000100', issueType: 'Story', history: '' },
+  { key: 'PAY-420', summary: 'Sandbox partner timeouts', project: 'PAY', text: 'Sandbox goes through the same client', who: 'Mei', recordedBy: 'Mei', at: '2026-11-12T16:30:00.000Z', because: '', notTaken: 'a separate sandbox client', settles: '', source: '', issueType: 'Bug', history: '' },
+  { key: 'RISK-77', summary: 'Chargeback rules for retried payouts', project: 'RISK', text: 'Hold refunds 7 days', who: 'Lena', recordedBy: 'Dana', at: '2026-11-08T10:00:00.000Z', because: 'chargebacks land inside the hold', notTaken: 'a 3-day hold', settles: '', source: '', issueType: 'Incident', history: 'Owner · Lena · 2026-11-09 08:00 · none → Lena' },
 ];
 async function loadRegister(): Promise<void> {
   // The demo's ledger chain: verified, or broken at a record with ?tamper=1, the way a rewritten store would read.
@@ -1072,7 +1072,7 @@ function anchorEvidence(item: Stated, hits: ReturnType<typeof decisionHits>): HT
   const box = el('div', 'anchor-hit');
   const last = hits[hits.length - 1]!;
   const line = el('p', 'small');
-  line.append(lozenge('Needs review', 'warn'), ' ');
+  line.append(lozenge('Anchor changed', 'warn'), ' '); // the same word My focus uses for this rule
   if (last.pr?.url) { const a = el('a', 'row-link', last.pr.label); a.href = last.pr.url; a.target = '_blank'; a.rel = 'noopener'; line.append(a); } else line.append(last.pr?.label ?? `${last.by}'s comment`);
   line.append(` changed ${last.anchors.join(', ')} · ${when(last.at)}${hits.length > 1 ? ` · +${hits.length - 1} more` : ''}`);
   const holds = el('button', 'link', 'Still holds'); holds.type = 'button';

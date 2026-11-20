@@ -6,7 +6,7 @@ module.exports = [
     await t.expectText('details.more', 'Arjun · not yet confirmed');
   } },
   { name: 'weijie-02 an anchor touched by a later PR shows the PR as evidence; Still holds clears it', route: '?demo', viewport: D, run: async (page, t) => {
-    await t.expectText('.anchor-hit', ['NEEDS REVIEW', 'PR #231 changed MAX_RETRIES']);
+    await t.expectText('.anchor-hit', ['ANCHOR CHANGED', 'PR #231 changed MAX_RETRIES']);
     t.expect(await page.locator('.anchor-hit a').getAttribute('href') === 'https://github.com/acme/payouts/pull/231', 'PR link');
     await page.locator('.anchor-hit button', { hasText: 'Still holds' }).click();
     t.expect(await t.count('.anchor-hit') === 0, 'evidence cleared', await t.count('.anchor-hit'));
