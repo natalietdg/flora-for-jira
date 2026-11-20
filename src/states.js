@@ -478,7 +478,8 @@ export function focusOrder({ teamSaved }) {
 // PRs linked to issues (Jira's Teamwork Graph), as review rows: open, and naming you as a reviewer who has not answered.
 // The reviewer is matched by Atlassian account id, or by display name when the provider only sends a name.
 export function prReviewRows(issues, me) {
-  const isMe = (u) => Boolean(u) && (u.accountId === me.accountId || (!u.accountId && u.name === me.displayName));
+  const idOf = (u) => u.accountId ?? u.id?.match(/^ari:cloud:identity::user\/(.+)$/)?.[1]; // the graph's User gives an identity ARI, not accountId
+  const isMe = (u) => Boolean(u) && (idOf(u) === me.accountId || (!idOf(u) && u.name === me.displayName));
   return (issues ?? []).flatMap((issue) => (issue.prs ?? [])
     .filter((pr) => pr.status === 'OPEN' && (pr.reviewers ?? []).some((r) => isMe(r.user) && r.approvalStatus === 'UNAPPROVED'))
     .map((pr) => ({ key: issue.key, summary: issue.summary, status: `PR ${pr.displayId}`, asker: pr.title, since: pr.lastUpdatedAt ?? null, why: 'PR waiting on your review', url: pr.url })));

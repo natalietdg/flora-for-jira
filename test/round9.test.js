@@ -222,6 +222,11 @@ describe('prReviewRows', () => {
     expect(prReviewRows([], me)).toEqual([]);
     expect(prReviewRows([{ key: 'A-1', summary: '', prs: [pr({ reviewers: null })] }], me)).toEqual([]);
   });
+  it('matches a reviewer the graph gives only as an identity ARI', () => {
+    const me = { accountId: 'mei', displayName: 'Mei' };
+    const rows = prReviewRows([{ key: 'A-1', summary: '', prs: [pr({ reviewers: [{ approvalStatus: 'UNAPPROVED', user: { id: 'ari:cloud:identity::user/mei', name: 'Someone else' } }] })] }], me);
+    expect(rows).toHaveLength(1);
+  });
 });
 
 // Rashid: the CSV cover says whether the ledger behind it still chains, and who recorded each decision.
