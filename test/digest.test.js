@@ -4,7 +4,7 @@ import { T, comment, fetch, jira, plain, resetFake, secrets } from './fake-forge
 
 vi.mock('@forge/api', async () => (await import('./fake-forge.js')).forgeApi);
 vi.mock('@forge/kvs', async () => (await import('./fake-forge.js')).forgeKvs);
-const { morningDigest } = await import('../src/index.js');
+const { backfillAnchored, morningDigest } = await import('../src/index.js');
 const { digestText } = await import('../src/states.js');
 
 beforeEach(resetFake);
@@ -60,5 +60,56 @@ describe('morning digest', () => {
       }
     } finally { vi.useRealTimers(); }
     expect(posted).toEqual([[17, 'Stuck this morning'], [19, 'Stuck this morning'], [23, 'Monday recap · nothing changed since Thu 19 Nov']]);
+  });
+  it('a failed webhook post keeps the old signature, so the next run posts the news again', async () => {
+    plain['teamProjects:mei'] = ['PAY'];
+    secrets.channels = { slackUrl: 'https://hooks.slack.com/services/T/B/x' };
+    jira.search = (jql) => (/project in \(PAY\)/.test(jql) ? [blockedBy('PAY-412', 'PAY-431'), blockedBy('PAY-433', 'PAY-431')] : []);
+    jira.issues['PAY-431'] = { key: 'PAY-431', fields: { summary: 'Webhook retries', status: { name: 'In review' }, assignee: { displayName: 'Arjun', accountId: 'arjun' }, created: '2026-11-01T09:00:00.000Z' }, changelog: { histories: [] } };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-17T09:00:00.000Z'));
+      fetch.mockResolvedValueOnce({ ok: false });
+      await morningDigest();
+      expect(plain['digest:last']).toBeUndefined();
+      vi.setSystemTime(new Date('2026-11-18T09:00:00.000Z'));
+      await morningDigest();
+    } finally { vi.useRealTimers(); }
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetch.mock.calls[1][1].body).text.split('\n')[0]).toBe('Stuck this morning');
+    expect(plain['digest:last']?.hash).toBeTruthy();
+  });
+});
+
+describe('floraAnchored backfill (daily trigger)', () => {
+  // 80 issues in PAY and 40 in RISK with a decision; the even ones were indexed before floraAnchored existed.
+  const make = (project, n) => Array.from({ length: n }, (_, i) => ({ key: `${project}-${i + 1}`, properties: { 'flora-states': i % 2 ? { decided: 1, anchored: 0 } : { decided: 1 } } }));
+  const all = { PAY: make('PAY', 80), RISK: make('RISK', 40) };
+  const searches = [];
+  const num = (key) => Number(key.split('-')[1]);
+  const search = (path) => {
+    searches.push(path);
+    const project = /project = "([A-Z]+)"/.exec(path)?.[1];
+    const after = /key > "([A-Z]+-\d+)"/.exec(path)?.[1];
+    const size = Number(/maxResults=(\d+)/.exec(path)?.[1] ?? 100);
+    return /floraDecided > 0/.test(path) && all[project] ? all[project].filter((i) => !after || num(i.key) > num(after)).slice(0, size) : [];
+  };
+  it('refreshes the index of issues missing floraAnchored, 50 a run across projects, resumes from its cursor, and stops once done', async () => {
+    jira.search = search; jira.projects = ['PAY', 'RISK'];
+    const indexed = () => Object.entries(jira.properties).filter(([k]) => k.endsWith('/flora-states'));
+    expect(await backfillAnchored()).toEqual({ refreshed: 25, done: false });
+    expect(plain['backfill:floraAnchored']).toEqual({ projects: ['PAY', 'RISK'], at: 0, afterKey: 'PAY-50' });
+    expect(await backfillAnchored()).toEqual({ refreshed: 25, done: false }); // PAY-51..80, then RISK-1..20
+    expect(await backfillAnchored()).toEqual({ refreshed: 10, done: true });
+    expect(indexed().length).toBe(60);
+    expect(indexed().every(([, v]) => v.anchored === 0)).toBe(true);
+    const before = searches.length;
+    expect(await backfillAnchored()).toEqual({ refreshed: 0, done: true });
+    expect(searches.length).toBe(before); // the done-marker stops it without a search
+  });
+  it('the daily trigger runs the backfill even when nobody saved team projects', async () => {
+    jira.search = search; jira.projects = ['PAY', 'RISK'];
+    await morningDigest();
+    expect(plain['backfill:floraAnchored']).toMatchObject({ at: 0, afterKey: 'PAY-50' });
   });
 });

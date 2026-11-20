@@ -491,7 +491,47 @@ async function savedTeamProjects() {
 // Monday recap. One post a day at most, claimed first.
 const DIGEST_LAST = 'digest:last'; // → { hash, changedAt }
 const dayName = (iso) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
+// Backfill: issues indexed before floraAnchored existed are refreshed 50 a day, project by project in key order, from
+// a cursor kept in app storage; a done-marker ends it. Key ranges are compared within one project, hence the walk.
+const BACKFILL = 'backfill:floraAnchored'; // → { projects, at, afterKey } while running, { done: true } after
+const BACKFILL_BATCH = 50;
+async function projectKeys(client) {
+  const keys = [];
+  for (let startAt = 0; startAt < 1000; startAt += 50) {
+    const res = await client.requestJira(route`/rest/api/3/project/search?startAt=${startAt}&maxResults=50`);
+    if (!res.ok) break;
+    const page = await res.json();
+    keys.push(...(page.values ?? []).map((p) => p.key));
+    if (page.isLast !== false || !page.values?.length) break;
+  }
+  return keys;
+}
+export async function backfillAnchored(client = api.asApp()) {
+  const state = (await kvs.get(BACKFILL)) ?? {};
+  if (state.done) return { refreshed: 0, done: true };
+  const projects = state.projects ?? (await projectKeys(client));
+  let at = state.at ?? 0, afterKey = state.afterKey ?? null, refreshed = 0, read = 0;
+  while (at < projects.length && read < BACKFILL_BATCH) {
+    const project = projects[at];
+    const jql = `project = "${project}" AND floraDecided > 0${afterKey ? ` AND key > "${afterKey}"` : ''} ORDER BY key ASC`;
+    const cap = BACKFILL_BATCH - read;
+    const { issues, error } = await searchAll(jql, 'summary', { properties: `${PROPERTY},${INDEX_PROPERTY}`, cap, client });
+    if (error) return { refreshed, done: false, error };
+    for (const issue of issues) {
+      if (issue.properties?.[INDEX_PROPERTY]?.anchored !== undefined) continue;
+      await refreshIndex(issue.key, await readComments(issue.key, client), overlayOf(issue), client);
+      refreshed += 1;
+    }
+    read += issues.length;
+    if (issues.length < cap) { at += 1; afterKey = null; } // fewer than asked for: this project is finished
+    else afterKey = issues[issues.length - 1].key;
+  }
+  const done = at >= projects.length;
+  await kvs.set(BACKFILL, done ? { done: true, at: new Date().toISOString() } : { projects, at, afterKey });
+  return { refreshed, done };
+}
 export async function morningDigest() {
+  try { await backfillAnchored(); } catch (e) { console.warn(`floraAnchored backfill: ${e.message}`); } // never blocks the digest
   const projects = await savedTeamProjects();
   if (!projects.length) return { posted: false, reason: 'no saved team projects' };
   const { rows, roots, error } = await stuckReport(projects, { client: api.asApp() });
@@ -500,13 +540,16 @@ export async function morningDigest() {
   const hash = sha256(digestSignature(rows, roots));
   const last = (await kvs.get(DIGEST_LAST)) ?? null;
   const changed = last?.hash !== hash;
-  if (changed) await kvs.set(DIGEST_LAST, { hash, changedAt: now.toISOString() });
+  const remember = () => (changed ? kvs.set(DIGEST_LAST, { hash, changedAt: now.toISOString() }) : null);
   const monday = now.getUTCDay() === 1;
   const text = digestText({ rows, roots, header: changed ? 'Stuck this morning' : `Monday recap · nothing changed since ${dayName(last.changedAt)}` });
-  if (!text || (!changed && !monday)) return { posted: false, reason: text ? 'nothing changed' : 'nothing stuck' };
+  if (!text) { await remember(); return { posted: false, reason: 'nothing stuck' }; } // nothing to say, but the next stuck set is news
+  if (!changed && !monday) return { posted: false, reason: 'nothing changed' };
   try { await kvs.set(`digest:${now.toISOString().slice(0, 10)}`, { at: now.toISOString() }, { keyPolicy: 'FAIL_IF_EXISTS' }); } catch { return { posted: false, reason: 'already posted today' }; }
   const home = await homeUrl();
-  await notify(home ? `${text}\n<${home}|Open My focus>` : text);
+  const out = await notify(home ? `${text}\n<${home}|Open My focus>` : text);
+  if (!Object.values(out).some(Boolean)) return { posted: false, reason: 'webhook post failed · retried tomorrow' }; // the old signature stays
+  await remember();
   return { posted: true };
 }
 
