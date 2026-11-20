@@ -419,6 +419,23 @@ export function teamSummary(rows, roots, now = Date.now()) {
   });
 }
 
+// The words of the team view, shared with the morning digest so Slack reads exactly what the page shows.
+export const holderText = (name, role) => (role === 'reviewer' ? `${name}, as reviewer` : name);
+const daysWord = (d) => `${d} day${d === 1 ? '' : 's'}`;
+/** @param {{ project: string, blocked: number, medianDays: number | null, topRoot: string | null }} line */
+export const teamLine = (line) => `${line.project} · ${line.blocked} blocked${line.medianDays === null ? '' : ` · median stuck ${daysWord(line.medianDays)}`}${line.topRoot ? ` · top root ${line.topRoot}` : ''}`;
+/** @param {{ owner: string, role?: string, status: string, since?: string | null, holding: string[] }} root */
+export const rootText = (root, now = Date.now()) => `${holderText(root.owner, root.role)} · ${root.status.toLowerCase()}${root.since ? ` ${daysWord(daysBetween(root.since, now))}` : ''} · holding ${root.holding.join(', ')}`;
+// The morning digest: each project's line, then the root holding most of it. Nothing stuck says nothing.
+export function digestText({ rows, roots, now = Date.now() }) {
+  if (!rows?.length) return null;
+  const lines = teamSummary(rows, roots, now).flatMap((line) => {
+    const root = roots.find((r) => r.key === line.topRoot);
+    return [teamLine(line), ...(root ? [`${root.key} · ${rootText(root, now)}`] : [])];
+  });
+  return ['Stuck this morning', ...lines].join('\n');
+}
+
 // A Slack message link pasted into /decided becomes the source, and leaves the decision text. Slack sends links as
 // <url|label>, <url> or bare; only a message permalink (/archives/CHANNEL/pTIMESTAMP) is taken.
 const SLACK_MESSAGE = /<?(https:\/\/[\w-]+\.slack\.com\/archives\/[A-Z0-9]+\/p\d{10,}[^\s|>]*)(?:\|[^>]*)?>?/;

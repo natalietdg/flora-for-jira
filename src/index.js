@@ -4,9 +4,9 @@ import ResolverModule from '@forge/resolver';
 // The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
-import kvs from '@forge/kvs';
+import kvs, { WhereConditions } from '@forge/kvs';
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_LEAD, alertKey, anchorAlerts, anchorHits, answersOf, blockerCleared, glanceStatus, historyLine, holderOf, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, reviewRow, rootBlockers, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, waitingOn } from './states.js';
+import { ALERT_LEAD, alertKey, anchorAlerts, anchorHits, answersOf, blockerCleared, digestText, glanceStatus, historyLine, holderOf, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, reviewRow, rootBlockers, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, waitingOn } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHORS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger } from './ledger.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
@@ -392,10 +392,10 @@ async function acrossMyIssues(read = commentReader(), loaded = null) {
 }
 // The issue keys a Blocked comment names, other than its own issue; and which of a set of keys are Done, one read each.
 const namedKeys = (text, self) => [...new Set(text?.match(/\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g) ?? [])].filter((k) => k !== self);
-async function doneAmong(keys) {
+async function doneAmong(keys, client = api.asUser()) {
   const run = limiter();
   const found = await Promise.all([...new Set(keys)].map(async (key) => {
-    const r = await run(() => api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=status`));
+    const r = await run(() => client.requestJira(route`/rest/api/3/issue/${key}?fields=status`));
     return r.ok && (await r.json()).fields?.status?.statusCategory?.key === 'done' ? key : null;
   }));
   return new Set(found.filter(Boolean));
@@ -423,10 +423,15 @@ resolver.define('teamBlocked', async ({ payload }) => {
   const projects = await projectsFor(me, payload?.save ? picked : null);
   const saved = valid(await kvs.get(teamKey(me.accountId))).length > 0; // saved team projects put Team above Your list
   if (!projects.length) return { projects, rows: [], saved };
+  const report = await stuckReport(projects, { meId: me.accountId });
+  return report.error ? { projects, rows: [], saved, error: report.error } : { projects, ...report, saved };
+});
+// The stuck rows and their roots for a set of projects. `meId` names "you" as holder; the digest passes none.
+async function stuckReport(projects, { client = api.asUser(), meId = null } = {}) {
   const jql = `project in (${projects.join(',')}) AND ${STUCK_JQL}`;
-  const { issues, error, more } = await searchAll(jql, 'summary,assignee,issuelinks,project', { expand: 'changelog' });
-  if (error) return { projects, rows: [], saved, error: `${error} searching ${projects.join(', ')}` };
-  const read = commentReader();
+  const { issues, error, more } = await searchAll(jql, 'summary,assignee,issuelinks,project', { expand: 'changelog', client });
+  if (error) return { rows: [], roots: [], error: `${error} searching ${projects.join(', ')}` };
+  const read = commentReader(5, client);
   const found = (await Promise.all(issues.map(async (issue) => {
     try {
       const blockers = blockersOf(issue);
@@ -440,21 +445,39 @@ resolver.define('teamBlocked', async ({ payload }) => {
         since: (blockers.length ? linkedAt : null) ?? (stuck ?? s.next)?.created ?? null, stuckText: blockers.length ? null : stuck.text };
     } catch { return null; }
   }))).filter(Boolean);
-  const done = await doneAmong(found.flatMap((r) => namedKeys(r.stuckText, r.key)));
+  const done = await doneAmong(found.flatMap((r) => namedKeys(r.stuckText, r.key)), client);
   const rows = found.filter((r) => !r.stuckText || !blockerCleared(r.stuckText, (k) => done.has(k), r.key)).map(({ stuckText, ...row }) => row);
   // The issue at the root of each chain: who must act on it (the reviewer while in review) and how long it has been in
   // its status, from the changelog. One read per root.
   const run = limiter();
-  const fields = await reviewerFields();
+  const fields = await reviewerFields(client);
   const roots = await Promise.all(rootBlockers(rows).map(async (root) => {
-    const res = await run(() => api.asUser().requestJira(route`/rest/api/3/issue/${root.key}?fields=${['summary', 'status', 'assignee', 'created', ...fields.map((f) => f.id)].join(',')}&expand=changelog`));
+    const res = await run(() => client.requestJira(route`/rest/api/3/issue/${root.key}?fields=${['summary', 'status', 'assignee', 'created', ...fields.map((f) => f.id)].join(',')}&expand=changelog`));
     const issue = res.ok ? await res.json() : {};
     const f = issue.fields ?? {};
-    const holder = holderOf({ status: f.status?.name, assignee: f.assignee, reviewers: reviewersOn(fields, f), meId: me.accountId });
+    const holder = holderOf({ status: f.status?.name, assignee: f.assignee, reviewers: reviewersOn(fields, f), meId });
     return { ...root, summary: f.summary ?? '', status: f.status?.name ?? '', owner: holder.name, role: holder.role, since: statusSince(issue.changelog?.histories, f.status?.name) ?? f.created ?? null };
   }));
-  return { projects, rows: sortTeam(rows), roots, more, saved };
-});
+  return { rows: sortTeam(rows), roots, more };
+}
+
+// The morning digest (scheduled trigger, daily): each saved team project's stuck line and root row, posted to the
+// paired Slack and Teams webhooks. Silent when nothing is stuck or nobody saved team projects; once per day.
+async function savedTeamProjects() {
+  const { results = [] } = await kvs.query().where('key', WhereConditions.beginsWith('teamProjects:')).limit(100).getMany();
+  return [...new Set(results.flatMap((r) => valid(r.value)))].slice(0, 8);
+}
+export async function morningDigest() {
+  const projects = await savedTeamProjects();
+  if (!projects.length) return { posted: false, reason: 'no saved team projects' };
+  const { rows, roots, error } = await stuckReport(projects, { client: api.asApp() });
+  const text = error ? null : digestText({ rows, roots });
+  if (!text) return { posted: false, reason: error ?? 'nothing stuck' };
+  try { await kvs.set(`digest:${new Date().toISOString().slice(0, 10)}`, { at: new Date().toISOString() }, { keyPolicy: 'FAIL_IF_EXISTS' }); } catch { return { posted: false, reason: 'already posted today' }; }
+  const home = await homeUrl();
+  await notify(home ? `${text}\n<${home}|Open My focus>` : text);
+  return { posted: true };
+}
 
 // The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
 // My focus on day one: the Next, Open and Blocked items on issues you are assigned or reported, not yet placed.
@@ -478,8 +501,8 @@ resolver.define('myFocus', async ({ context }) => {
 // and an Incident or Bug whose Next has gone quiet for FOLLOWUP_DAYS.
 const FOLLOWUP_DAYS = 14;
 // The site's Reviewer and Approver user fields, read once per call; a site without them simply has none.
-async function reviewerFields() {
-  const res = await api.asUser().requestJira(route`/rest/api/3/field`);
+async function reviewerFields(client = api.asUser()) {
+  const res = await client.requestJira(route`/rest/api/3/field`);
   return res.ok ? (await res.json()).filter((f) => /^(reviewers?|approvers?|code reviewers?)$/i.test(f.name ?? '') && /^(user|array)$/.test(f.schema?.type ?? '') && f.schema?.custom) : [];
 }
 const reviewersOn = (fields, issueFields) => fields.flatMap((field) => [].concat(issueFields?.[field.id] ?? [])).filter((u) => u?.accountId);

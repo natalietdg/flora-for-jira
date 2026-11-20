@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, anchorHits, blockerCleared, changedList, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, statesOf, stuckFor, teamOrder, teamSummary } from '../../../src/states.js';
+import { STATE_WORDS, anchorHits, blockerCleared, changedList, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
 import { SAMPLE_CONCLUDED_TEXT, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -511,8 +511,6 @@ function withKeys(text: string): HTMLElement {
 let heroQOpen = false; // the open questions unfolded under the next step
 let moreOpen = false; // "More on this issue" unfolded
 let peekOpen = false; // the unresolved badge unfolded under the title
-// Who must act, said the same way on the ticket and in the team view: the reviewer while in review.
-const holderText = (name: string, role?: string): string => (role === 'reviewer' ? `${name}, as reviewer` : name);
 const daysText = (iso: string): string => { const d = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86400000)); return `${d} day${d === 1 ? '' : 's'}`; };
 const ago = (iso: string): string => { const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return d < 1 ? 'today' : `${d} day${d === 1 ? '' : 's'} ago`; };
 function hero(next: Stated & { settles: Stated | null }, states: States): HTMLElement {
@@ -912,7 +910,7 @@ function teamSection(): HTMLElement {
   if (!team.rows.length) { box.append(el('p', 'small muted', 'Nothing stuck in these projects')); return box; }
   // One line per project, the numbers a manager reads out: how many stuck, the median age, the root holding most.
   for (const line of teamSummary(team.rows, team.roots ?? []) as { project: string; blocked: number; medianDays: number | null; topRoot: string | null }[]) {
-    box.append(el('p', 'small team-line', `${line.project} · ${line.blocked} blocked${line.medianDays === null ? '' : ` · median stuck ${line.medianDays} day${line.medianDays === 1 ? '' : 's'}`}${line.topRoot ? ` · top root ${line.topRoot}` : ''}`));
+    box.append(el('p', 'small team-line', teamLine(line)));
   }
   // Each root, its own held issues right under it when unfolded, then every other stuck row oldest first.
   for (const item of teamOrder(team.rows, team.roots ?? [], teamChainsOpen) as ({ type: 'root'; root: TeamRoot } | { type: 'row'; row: TeamRow; chainOf: string | null })[]) {
@@ -920,7 +918,7 @@ function teamSection(): HTMLElement {
       const root = item.root;
       const a = issueAnchor(root.key, 'waiting-row root-row kbd-row');
       const top = el('p', 'focus-top'); top.append(lozenge(`Holding ${root.holding.length}`, 'blocked'), el('b', 'key', root.key));
-      top.append(el('span', 'focus-text', `${holderText(root.owner, root.role)} · ${root.status.toLowerCase()}${root.since ? ` ${daysText(root.since)}` : ''} · holding ${root.holding.join(', ')}`));
+      top.append(el('span', 'focus-text', rootText(root)));
       const open = teamChainsOpen.has(root.key);
       const toggle = el('button', 'link small', open ? 'Hide' : `Show ${root.holding.length}`); toggle.type = 'button';
       toggle.setAttribute('aria-expanded', String(open));

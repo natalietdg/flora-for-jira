@@ -153,7 +153,14 @@ modules:
       events:
         - avi:jira:commented:issue
         - avi:jira:updated:issue
+  # The morning digest: once a day, each saved team project's stuck line and root row to the paired webhooks.
+  scheduledTrigger:
+    - key: flora-morning-digest
+      function: morningDigest
+      interval: day
   function:
+    - key: morningDigest
+      handler: index.morningDigest
     - key: onIssueEvent
       handler: index.onIssueEvent
     - key: slackEvents
