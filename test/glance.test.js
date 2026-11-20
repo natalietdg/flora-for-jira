@@ -14,7 +14,7 @@ describe('issue glance', () => {
     expect(glanceStatus({ next: 'roll the flag to 10% once PAY-431 merges', blockers: ['PAY-431'] })).toEqual({ type: 'lozenge', value: { label: 'Roll the flag to 10% once PAY-431 merges. · waiting on PAY-431', type: 'removed' } });
     expect(glanceStatus({ next: 'ship it.', blockers: [] })).toEqual({ type: 'lozenge', value: { label: 'Ship it.', type: 'inprogress' } });
     expect(glanceStatus({ next: '', blockers: ['PAY-431'] }).value.label).toBe('Waiting on PAY-431');
-    expect(glanceStatus({ next: '', blockers: [] }).value).toEqual({ label: 'No next step yet', type: 'default' });
+    expect(glanceStatus({ next: '', blockers: [] }).value).toEqual({ label: 'Add a next step', type: 'default' });
     expect(glanceStatus({ next: 'x'.repeat(300), blockers: [] }).value.label.length).toBeLessThanOrEqual(80);
   });
   it('the glance handler reads the index and the unfinished "is blocked by" links in one call', async () => {

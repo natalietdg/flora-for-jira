@@ -221,20 +221,25 @@ export function projectAnchorHits(decision, anchors, issues, stillHolds = null) 
   return (issues ?? []).filter((i) => i.key !== decision?.issueKey).flatMap((i) => anchorHits(decision, anchors, i.comments, stillHolds).map((h) => ({ ...h, key: i.key })));
 }
 
+// What a hit shows as evidence. "changed" needs a PR or commit reference; a comment that only names the anchor "named" it.
+/** @param {{ anchors: string[], pr: { label: string } | null, by: string }} hit */
+export const anchorVerb = (hit) => (hit.pr ? 'changed' : 'named');
+export const anchorEvidence = (hit) => `${hit.pr?.label ?? `${hit.by}'s comment`} ${anchorVerb(hit)} ${hit.anchors.join(', ')}`;
 // The comment Flora posts when an anchor changes names the anchor too, so it is recognised and never counted as evidence.
-export const ALERT_LEAD = 'Anchor changed · ';
-export const isFloraAlert = (c) => c?.authorType === 'app' && (c.markdown ?? '').startsWith(ALERT_LEAD);
+export const ALERT_MARK = ' · recheck “';
+export const isFloraAlert = (c) => c?.authorType === 'app' && (c.markdown ?? '').split('\n')[0].includes(ALERT_MARK);
 // Who hears about one new comment: the owner of each watched decision whose anchor it names. Never the person who wrote
 // the comment, never for a comment by an app, never for a decision with no owner. `watched` items carry their issue key.
 /** @param {{ issueKey: string, decision: any, anchors: string[], stillHolds?: any, ownerId: string | null }[]} watched @param {any} comment */
 export function anchorAlerts(watched, comment) {
   if (!comment || comment.authorType === 'app') return [];
   return (watched ?? []).flatMap((w) => anchorHits(w.decision, w.anchors, [comment], w.stillHolds ?? null)
-    .map((hit) => ({ issueKey: w.issueKey, decidedId: w.decision.id, ownerId: w.ownerId, anchors: hit.anchors, pr: hit.pr, by: hit.by, commentId: comment.id, from: comment.issueKey })))
+    .map((hit) => ({ issueKey: w.issueKey, decidedId: w.decision.id, ownerId: w.ownerId, anchors: hit.anchors, pr: hit.pr, by: hit.by, commentId: comment.id, from: comment.issueKey, holdsUpTo: w.stillHolds?.upTo ?? null })))
     .filter((a) => a.ownerId && a.ownerId !== comment.authorId);
 }
-// One alert per decision per comment that changed it, claimed in app storage before the post.
-export const alertKey = (a) => `alert:${a.issueKey}:${a.decidedId}:${a.from}:${a.commentId}`;
+// One mention per decision until its owner acts: the claim is the decision and its Still holds date, so later hits
+// only collect in My focus, and pressing Still holds opens the next mention.
+export const alertKey = (a) => `alert:${a.issueKey}:${a.decidedId}:${a.holdsUpTo ?? 'open'}`;
 
 // Changed under you: at most five things that moved under the person's work, each with its evidence, oldest first in
 // a fixed order (a decision to review, an anchor touched, a page changed, a follow-up gone quiet). The rest are counted.
@@ -263,7 +268,8 @@ export function decisionsCsv(rows) {
 export function stateIndex(states, overlay = null) {
   const latest = states.decided[states.decided.length - 1];
   const cut = (text) => oneLine(text).slice(0, 250);
-  return { decided: states.decided.length, open: states.open.length, blocked: states.blocked.length, next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(latest.text) : '', touches: [...new Set(Object.values(overlay?.touches ?? {}).flatMap((t) => t.keys ?? []))].slice(0, 20) };
+  return { decided: states.decided.length, open: states.open.length, blocked: states.blocked.length, next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(latest.text) : '', touches: [...new Set(Object.values(overlay?.touches ?? {}).flatMap((t) => t.keys ?? []))].slice(0, 20),
+    anchored: states.decided.filter((d) => overlay?.anchors?.[d.id]?.items?.length).length }; // floraAnchored: the anchor check searches only these
 }
 
 // The register file proves which cut it is: the period in its name, and a cover line with range, time, who, rows, hash.
@@ -427,13 +433,18 @@ export const teamLine = (line) => `${line.project} · ${line.blocked} blocked${l
 /** @param {{ owner: string, role?: string, status: string, since?: string | null, holding: string[] }} root */
 export const rootText = (root, now = Date.now()) => `${holderText(root.owner, root.role)} · ${root.status.toLowerCase()}${root.since ? ` ${daysWord(daysBetween(root.since, now))}` : ''} · holding ${root.holding.join(', ')}`;
 // The morning digest: each project's line, then the root holding most of it. Nothing stuck says nothing.
-export function digestText({ rows, roots, now = Date.now() }) {
+export function digestText({ rows, roots, now = Date.now(), header = 'Stuck this morning' }) {
   if (!rows?.length) return null;
   const lines = teamSummary(rows, roots, now).flatMap((line) => {
     const root = roots.find((r) => r.key === line.topRoot);
     return [teamLine(line), ...(root ? [`${root.key} · ${rootText(root, now)}`] : [])];
   });
-  return ['Stuck this morning', ...lines].join('\n');
+  return [header, ...lines].join('\n');
+}
+// What the digest says, without its ages: projects, stuck counts, top roots and the root keys. A new value means news.
+export function digestSignature(rows, roots) {
+  const lines = teamSummary(rows ?? [], roots ?? []).map((l) => [l.project, l.blocked, l.topRoot]).sort();
+  return JSON.stringify({ lines, roots: (roots ?? []).map((r) => [r.key, [...r.holding].sort()]).sort() });
 }
 
 // A Slack message link pasted into /decided becomes the source, and leaves the decision text. Slack sends links as
@@ -452,7 +463,7 @@ export function glanceStatus({ next = '', blockers = [] }) {
   const line = oneLine(next);
   const step = line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}`.replace(/([^.?!])$/, '$1.') : ''; // the hero adds the full stop too
   const waiting = blockers.length ? `waiting on ${blockers.join(', ')}` : '';
-  if (!step && !waiting) return { type: 'lozenge', value: { label: 'No next step yet', type: 'default' } };
+  if (!step && !waiting) return { type: 'lozenge', value: { label: 'Add a next step', type: 'default' } };
   if (!step) return { type: 'lozenge', value: { label: clip(`Waiting on ${blockers.join(', ')}`, GLANCE_MAX), type: 'removed' } };
   const label = waiting ? `${clip(step, GLANCE_MAX - waiting.length - 3)} · ${waiting}` : clip(step, GLANCE_MAX);
   return { type: 'lozenge', value: { label: clip(label, GLANCE_MAX), type: waiting ? 'removed' : 'inprogress' } };

@@ -41,4 +41,24 @@ describe('morning digest', () => {
     await morningDigest();
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('a week: posts on Tuesday, stays quiet while nothing changes (weekend included), posts when a count changes, and recaps on Monday', async () => {
+    plain['teamProjects:mei'] = ['PAY'];
+    secrets.channels = { slackUrl: 'https://hooks.slack.com/services/T/B/x' };
+    let stuck = ['PAY-412', 'PAY-433'];
+    jira.search = (jql) => (/project in \(PAY\)/.test(jql) ? stuck.map((k) => blockedBy(k, 'PAY-431')) : []);
+    jira.issues['PAY-431'] = { key: 'PAY-431', fields: { summary: 'Webhook retries', status: { name: 'In review' }, assignee: { displayName: 'Arjun', accountId: 'arjun' }, created: '2026-11-01T09:00:00.000Z' }, changelog: { histories: [] } };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const posted = [];
+    try {
+      // Tue 17 to Mon 23 November 2026; the third issue joins on Thursday.
+      for (const day of [17, 18, 19, 20, 21, 22, 23]) {
+        vi.setSystemTime(new Date(`2026-11-${day}T09:00:00.000Z`));
+        if (day === 19) stuck = ['PAY-412', 'PAY-433', 'PAY-418'];
+        const before = fetch.mock.calls.length;
+        await morningDigest();
+        if (fetch.mock.calls.length > before) posted.push([day, JSON.parse(fetch.mock.calls.at(-1)[1].body).text.split('\n')[0]]);
+      }
+    } finally { vi.useRealTimers(); }
+    expect(posted).toEqual([[17, 'Stuck this morning'], [19, 'Stuck this morning'], [23, 'Monday recap · nothing changed since Thu 19 Nov']]);
+  });
 });

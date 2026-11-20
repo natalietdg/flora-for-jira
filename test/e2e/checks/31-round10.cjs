@@ -27,4 +27,14 @@ module.exports = [
     await page.goto(`${ctx.base}?demo=focus${ctx.theme === 'dark' ? '&theme=dark' : ''}`);
     await t.expectText('section.changed .changed-row:has-text("PR #231")', 'ANCHOR CHANGED');
   } },
+  { name: 'r10-ux-01 an anchor named without a PR reads named, not changed', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
+    await page.locator('.card-decided').first().hover();
+    await page.locator('.card-decided .row', { hasText: 'Anchors' }).first().locator('.row-edit').click();
+    await page.locator('.row-editor input').fill('idempotency'); await page.locator('.row-editor button', { hasText: 'Save' }).click();
+    await t.expectText('.anchor-hit', ['ANCHOR CHANGED', "Sam's comment named idempotency"]);
+    await t.expectNoText('.anchor-hit', 'changed idempotency');
+  } },
+  { name: 'r10-ux-02 a capped anchor check says how much it read', route: '?demo=focus&scan=1', viewport: LAPTOP, run: async (page, t) => {
+    await t.expectText('section.changed .anchor-scan', 'Anchor check read 50 of 63 anchored issues in PAY');
+  } },
 ];

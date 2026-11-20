@@ -46,6 +46,9 @@ modules:
         - path: touches
           type: string
           searchAlias: floraTouches
+        - path: anchored
+          type: number
+          searchAlias: floraAnchored
   jira:adminPage:
     - key: petal-channels-admin
       resource: panel

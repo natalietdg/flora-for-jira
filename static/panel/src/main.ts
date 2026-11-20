@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, anchorHits, blockerCleared, changedList, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { STATE_WORDS, anchorHits, anchorVerb, blockerCleared, changedList, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
 import { SAMPLE_CONCLUDED_TEXT, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -146,7 +146,7 @@ async function load(): Promise<void> {
     // ?demo=unlabelled: the same thread before anyone marked anything, the way most real threads arrive.
     // ?demo=done: the issue is Done with no conclusion yet, so the Concluded form shows. ?demo=concluded: the card.
     const which = params.get('demo');
-    across = sampleAcross(); team = demoTeam(savedDemoTeam()); changed = { items: sampleChanged(), cleared: {} }; reviews = { rows: sampleReviews() };
+    across = sampleAcross(); team = demoTeam(savedDemoTeam()); changed = { items: sampleChanged(), cleared: {}, scans: new URLSearchParams(location.search).has('scan') ? [{ project: 'PAY', checked: 50, total: 63 }] : [] }; reviews = { rows: sampleReviews() };
     if (which === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     const done: Status = { name: 'Done', category: 'done' };
     const concludedComment: Comment = { id: 'c9', author: 'Mei', authorId: 'mei', created: '2026-11-14T10:00:00.000Z', markdown: '**Concluded:** payout retries on in production at 10%.\n\nResult: 0 double payouts in the first 1,000 retries.\n\nImpact: PAY-433 and PAY-418 can start.' };
@@ -714,7 +714,8 @@ function waitingLane(rows: WaitingRow[] | null, inDayModal = false): HTMLElement
 }
 // Changed under you: up to five things that moved under your work, each with its evidence and one action that clears it.
 interface ChangedItem { id: string; kind: 'review' | 'anchor' | 'page' | 'followup'; key: string; text: string; evidence: string; url: string | null; at: string | null; clear: Record<string, unknown> & { action: string } }
-let changed: { items: ChangedItem[]; cleared: Record<string, unknown> } | null = null;
+interface AnchorScan { project: string; checked: number; total: number | null }
+let changed: { items: ChangedItem[]; cleared: Record<string, unknown>; scans?: AnchorScan[] } | null = null;
 const CHANGED_WORD: Record<ChangedItem['kind'], string> = { review: 'Needs review', anchor: 'Anchor changed', page: 'Page changed', followup: 'Follow-up quiet' };
 const CLEAR_WORD: Record<string, string> = { review: 'Mark unaffected', stillHolds: 'Still holds', policyComplies: 'Still complies', dismiss: 'Drop it' };
 const sampleChanged = (): ChangedItem[] => [
@@ -739,11 +740,14 @@ async function clearChanged(item: ChangedItem, reason = ''): Promise<void> {
 function changedSection(): HTMLElement | null {
   if (!changed) return null;
   const { shown, more } = changedList(changed.items, changed.cleared) as { shown: ChangedItem[]; more: number };
-  if (!shown.length) return null;
+  const scans = changed.scans ?? [];
+  if (!shown.length && !scans.length) return null;
   const box = el('section', 'waiting changed');
   const head = el('div', 'section-head');
   head.append(el('h2', undefined, 'Changed under you'), el('span', 'small', `${shown.length + more}${more ? ` · showing ${shown.length}` : ''}`));
   box.append(head);
+  // A capped anchor check says so: anchors on the issues it did not read can change without a row here.
+  for (const s of scans) box.append(el('p', 'small muted anchor-scan', `Anchor check read ${s.checked} of ${s.total ?? 'more'} anchored issues in ${s.project}`));
   // One line per row: what, which issue, the evidence, and the one action. Dropping a follow-up asks why.
   for (const item of shown) {
     const row = el('div', 'changed-row kbd-row');
@@ -1066,13 +1070,13 @@ function whyForm(item: Stated): HTMLElement {
 
 // Anchors: what a decision rests on (a path, config key, flag, endpoint). A later comment naming one is the evidence.
 const decisionHits = (item: Stated) => anchorHits(item, discussion?.overlay.anchors?.[item.id]?.items ?? [], discussion?.comments ?? [], discussion?.overlay.stillHolds?.[item.id]) as { commentId: string; anchors: string[]; pr: { label: string; url: string | null } | null; by: string; at: string }[];
-function anchorEvidence(item: Stated, hits: ReturnType<typeof decisionHits>): HTMLElement {
+function anchorHitBox(item: Stated, hits: ReturnType<typeof decisionHits>): HTMLElement {
   const box = el('div', 'anchor-hit');
   const last = hits[hits.length - 1]!;
   const line = el('p', 'small');
   line.append(lozenge('Anchor changed', 'warn'), ' '); // the same word My focus uses for this rule
   if (last.pr?.url) { const a = el('a', 'row-link', last.pr.label); a.href = last.pr.url; a.target = '_blank'; a.rel = 'noopener'; line.append(a); } else line.append(last.pr?.label ?? `${last.by}'s comment`);
-  line.append(` changed ${last.anchors.join(', ')} · ${when(last.at)}${hits.length > 1 ? ` · +${hits.length - 1} more` : ''}`);
+  line.append(` ${anchorVerb(last)} ${last.anchors.join(', ')} · ${when(last.at)}${hits.length > 1 ? ` · +${hits.length - 1} more` : ''}`);
   const holds = el('button', 'link', 'Still holds'); holds.type = 'button';
   holds.addEventListener('click', () => void stillHolds(item.id, last.at));
   box.append(line, holds);
@@ -1132,7 +1136,7 @@ function decidedCard(item: Stated & { settles: Stated | null }, states: States):
   card.append(controlHead(item));
   card.append(el('h3', 'card-title', firstLine(withoutReason(item.text)).replace(/\.$/, '')));
   const hits = decisionHits(item);
-  if (hits.length) card.append(anchorEvidence(item, hits));
+  if (hits.length) card.append(anchorHitBox(item, hits));
   card.append(foldedRows([...clauseRows(item), ownerRow(item), answersRow(item, states), affectsRow(item), anchorsRow(item), sourceRow(item), supersedeRow(item, states), historyRow(item.id)]));
   const original = el('details', 'original');
   original.append(el('summary', undefined, 'Original decision'), el('p', 'original-text', item.text));

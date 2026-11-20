@@ -21,7 +21,8 @@ export const requestJira = vi.fn(async (path, init = {}) => {
   const comments = /\/rest\/api\/3\/issue\/([^/?]+)\/comment(\?|$)/.exec(path);
   if (comments && init.method === 'POST') { jira.posts.push({ key: comments[1], body: JSON.parse(init.body).body }); return respond(201, { id: `p${jira.posts.length}` }); }
   if (comments) { const list = jira.comments[comments[1]] ?? []; return respond(200, { comments: list, total: list.length }); }
-  if (path.startsWith('/rest/api/3/search/jql')) return respond(200, { issues: jira.search(decodeURIComponent(path)) });
+  if (path.startsWith('/rest/api/3/search/jql')) return respond(200, { issues: jira.search(decodeURIComponent(path)), ...(jira.more ? { nextPageToken: 'more' } : {}) });
+  if (path.startsWith('/rest/api/3/search/approximate-count')) return respond(200, { count: jira.count ?? 0 });
   if (path.startsWith('/rest/api/3/field')) return respond(200, jira.fields);
   const issue = /\/rest\/api\/3\/issue\/([^/?]+)/.exec(path);
   if (issue && jira.issues[issue[1]]) return respond(200, jira.issues[issue[1]]);
@@ -48,7 +49,7 @@ export const store = {
 export function resetFake() {
   for (const k of Object.keys(plain)) delete plain[k];
   for (const k of Object.keys(secrets)) delete secrets[k];
-  Object.assign(jira, { properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [] });
+  Object.assign(jira, { properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0 });
   fetch.mockClear();
 }
 export const forgeApi = {

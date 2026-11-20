@@ -6,9 +6,9 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
 import kvs, { WhereConditions } from '@forge/kvs';
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_LEAD, alertKey, anchorAlerts, anchorHits, answersOf, blockerCleared, digestText, glanceStatus, historyLine, holderOf, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, reviewRow, rootBlockers, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, waitingOn } from './states.js';
+import { ALERT_MARK, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockerCleared, digestSignature, digestText, glanceStatus, historyLine, holderOf, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, reviewRow, rootBlockers, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, waitingOn } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHORS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
-import { appendLedger, ledgerState, readLedger } from './ledger.js';
+import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
@@ -267,18 +267,38 @@ export async function onIssueEvent(event) {
 const watchedOn = (issueKey, comments, overlay) => statesOf(comments, overlay).decided
   .filter((d) => overlay.anchors?.[d.id]?.items?.length)
   .map((d) => ({ issueKey, decision: { ...d, issueKey }, anchors: overlay.anchors[d.id].items, stillHolds: overlay.stillHolds?.[d.id] ?? null, ownerId: overlay.owners?.[d.id]?.accountId ?? (d.authorType === 'app' ? null : d.authorId) ?? null, line: firstLine(d.text) }));
+// Only issues whose index says a live decision has anchors (floraAnchored), so quiet decisions are not crowded out by
+// busy unanchored ones. Past the cap the check says how much it read, in the logs and on My focus.
+const ANCHOR_CAP = 50;
 async function projectWatched(issueKey, client) {
-  const jql = `project = "${issueKey.split('-')[0]}" AND floraDecided > 0 AND key != "${issueKey}" ORDER BY updated DESC`;
-  const { issues } = await searchAll(jql, 'summary', { cap: 20, client });
+  const project = issueKey.split('-')[0];
+  const jql = `project = "${project}" AND floraAnchored > 0 AND key != "${issueKey}" ORDER BY updated DESC`;
+  const { issues, more } = await searchAll(jql, 'summary', { cap: ANCHOR_CAP, client });
+  await recordScan(project, issues.length, more ? jql : null, client);
   const withAnchors = issues.filter((i) => Object.keys(overlayOf(i).anchors ?? {}).length);
   const lists = await Promise.all(withAnchors.map(async (i) => { try { return watchedOn(i.key, await readComments(i.key, client), overlayOf(i)); } catch { return []; } }));
   return lists.flat();
 }
-const alertBody = (a, line) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [
-  { type: 'text', text: `${ALERT_LEAD}${a.from !== a.issueKey ? `${a.from} · ` : ''}${a.pr?.label ?? `${a.by}'s comment`} changed ${a.anchors.join(', ')}. ` },
-  { type: 'mention', attrs: { id: a.ownerId } },
-  { type: 'text', text: `, this decision rests on it: “${line}”. In the Flora panel, press Still holds if it stands, or record what changes.` },
-] }] });
+const scanKey = (project) => `anchorScan:${project}`;
+async function recordScan(project, checked, cappedJql, client) {
+  if (!cappedJql) { if (await kvs.get(scanKey(project))) await kvs.delete(scanKey(project)); return; }
+  const res = await client.requestJira(route`/rest/api/3/search/approximate-count`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jql: cappedJql }) });
+  const total = res.ok ? (await res.json()).count ?? null : null;
+  console.warn(`anchor check on ${project} read ${checked} of ${total ?? 'more than ' + checked} anchored issues`);
+  await kvs.set(scanKey(project), { checked, total, at: new Date().toISOString() });
+}
+// The mention email previews about 80 characters, so the owner and the action come first: "@Mei · recheck “…” · evidence".
+const ALERT_PREVIEW = 80, MENTION_ROOM = 16;
+const alertBody = (a, line) => {
+  const evidence = `${a.from !== a.issueKey ? `${a.from} · ` : ''}${anchorEvidence(a)}`;
+  const room = Math.max(12, ALERT_PREVIEW - MENTION_ROOM - `${ALERT_MARK}” · ${evidence}.`.length);
+  const quote = line.length > room ? `${line.slice(0, room - 1)}…` : line;
+  return { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'mention', attrs: { id: a.ownerId } },
+    { type: 'text', text: `${ALERT_MARK}${quote}” · ${evidence}.` },
+    { type: 'text', text: ' This decision rests on it. Press Still holds in the Flora panel if it stands, or record what changes. Later hits collect in My focus, not here.' },
+  ] }] };
+};
 async function alertAnchorOwners(comment, comments, overlay, client) {
   if (comment.authorType === 'app') return;
   const watched = [...watchedOn(comment.issueKey, comments, overlay), ...(await projectWatched(comment.issueKey, client))];
@@ -467,13 +487,24 @@ async function savedTeamProjects() {
   const { results = [] } = await kvs.query().where('key', WhereConditions.beginsWith('teamProjects:')).limit(100).getMany();
   return [...new Set(results.flatMap((r) => valid(r.value)))].slice(0, 8);
 }
+// Only news is posted: the signature (projects, counts, roots, not ages) must differ from the last post, except one
+// Monday recap. One post a day at most, claimed first.
+const DIGEST_LAST = 'digest:last'; // → { hash, changedAt }
+const dayName = (iso) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
 export async function morningDigest() {
   const projects = await savedTeamProjects();
   if (!projects.length) return { posted: false, reason: 'no saved team projects' };
   const { rows, roots, error } = await stuckReport(projects, { client: api.asApp() });
-  const text = error ? null : digestText({ rows, roots });
-  if (!text) return { posted: false, reason: error ?? 'nothing stuck' };
-  try { await kvs.set(`digest:${new Date().toISOString().slice(0, 10)}`, { at: new Date().toISOString() }, { keyPolicy: 'FAIL_IF_EXISTS' }); } catch { return { posted: false, reason: 'already posted today' }; }
+  if (error) return { posted: false, reason: error };
+  const now = new Date();
+  const hash = sha256(digestSignature(rows, roots));
+  const last = (await kvs.get(DIGEST_LAST)) ?? null;
+  const changed = last?.hash !== hash;
+  if (changed) await kvs.set(DIGEST_LAST, { hash, changedAt: now.toISOString() });
+  const monday = now.getUTCDay() === 1;
+  const text = digestText({ rows, roots, header: changed ? 'Stuck this morning' : `Monday recap · nothing changed since ${dayName(last.changedAt)}` });
+  if (!text || (!changed && !monday)) return { posted: false, reason: text ? 'nothing changed' : 'nothing stuck' };
+  try { await kvs.set(`digest:${now.toISOString().slice(0, 10)}`, { at: now.toISOString() }, { keyPolicy: 'FAIL_IF_EXISTS' }); } catch { return { posted: false, reason: 'already posted today' }; }
   const home = await homeUrl();
   await notify(home ? `${text}\n<${home}|Open My focus>` : text);
   return { posted: true };
@@ -544,7 +575,7 @@ async function changedUnderYou(me, loaded, read) {
     const s = statesOf(comments, overlay);
     for (const d of s.decided) {
       for (const hit of anchorHits(d, overlay.anchors?.[d.id]?.items ?? [], comments, overlay.stillHolds?.[d.id])) {
-        items.push({ id: `anchor:${issue.key}:${d.id}:${hit.commentId}`, kind: 'anchor', key: issue.key, text: firstLine(d.text), evidence: `${hit.pr?.label ?? `${hit.by}'s comment`} changed ${hit.anchors.join(', ')}`, url: hit.pr?.url ?? null, at: hit.at, clear: { action: 'stillHolds', issueKey: issue.key, decidedId: d.id, upTo: hit.at } });
+        items.push({ id: `anchor:${issue.key}:${d.id}:${hit.commentId}`, kind: 'anchor', key: issue.key, text: firstLine(d.text), evidence: anchorEvidence(hit), url: hit.pr?.url ?? null, at: hit.at, clear: { action: 'stillHolds', issueKey: issue.key, decidedId: d.id, upTo: hit.at } });
       }
     }
     for (const f of currentPolicyFlags(issue.properties?.[POLICY_FLAGS]?.flags ?? [])) {
@@ -578,7 +609,9 @@ async function changedUnderYou(me, loaded, read) {
   }
   items.push(...(await projectAnchorItems(loaded, read)));
   const cleared = (await kvs.get(clearedKey(me.accountId))) ?? {};
-  return { items, cleared };
+  const projects = [...new Set(loaded.map((l) => l.issue.key.split('-')[0]))].slice(0, 8);
+  const scans = (await Promise.all(projects.map(async (project) => ({ project, ...((await kvs.get(scanKey(project))) ?? {}) })))).filter((s) => s.checked);
+  return { items, cleared, scans };
 }
 // Anchors watched across each project: one JQL per project finds issues whose comments may name an anchor, then the
 // same whole-token rule decides. The JQL term is the anchor's longest plain token; Jira's text search only narrows.
@@ -598,7 +631,7 @@ async function projectAnchorItems(loaded, read) {
     const { issues } = await searchAll(jql, 'summary', { cap: 20 });
     const others = (await Promise.all(issues.map(async (i) => { try { return { key: i.key, comments: await read(i.key) }; } catch { return null; } }))).filter(Boolean);
     for (const w of list) for (const hit of projectAnchorHits(w.d, w.anchors, others, w.holds)) {
-      items.push({ id: `anchor:${w.issue.key}:${w.d.id}:${hit.key}:${hit.commentId}`, kind: 'anchor', key: w.issue.key, text: firstLine(w.d.text), evidence: `${hit.key} · ${hit.pr?.label ?? `${hit.by}'s comment`} changed ${hit.anchors.join(', ')}`, url: hit.pr?.url ?? null, at: hit.at, clear: { action: 'stillHolds', issueKey: w.issue.key, decidedId: w.d.id, upTo: hit.at } });
+      items.push({ id: `anchor:${w.issue.key}:${w.d.id}:${hit.key}:${hit.commentId}`, kind: 'anchor', key: w.issue.key, text: firstLine(w.d.text), evidence: `${hit.key} · ${anchorEvidence(hit)}`, url: hit.pr?.url ?? null, at: hit.at, clear: { action: 'stillHolds', issueKey: w.issue.key, decidedId: w.d.id, upTo: hit.at } });
     }
   }));
   return items;
@@ -634,6 +667,7 @@ resolver.define('anchors', async ({ payload }) => {
   if (clean.length) overlay.anchors[decidedId] = { items: clean, by: me.displayName, at };
   else delete overlay.anchors[decidedId];
   await saveOverlay(issueKey, overlay, pending);
+  await refreshIndex(issueKey, await readComments(issueKey), overlay); // floraAnchored: the anchor check finds it
   return { overlay };
 });
 // Superseded by: this Decided is replaced by another, on this issue or another one. The old one leaves every list.
