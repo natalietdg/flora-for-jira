@@ -48,6 +48,8 @@ const THREAD = [
 export const SAMPLE_SUMMARY = 'Retry failed payouts automatically';
 // What the first decision rests on; the hotfix comment near the end changes it, so a fresh site shows Anchor changed.
 export const SAMPLE_ANCHORS = ['MAX_RETRIES'];
+// Posted after the anchor is saved: a later change to what the decision rests on, so a fresh seed shows the flow.
+export const SAMPLE_ANCHOR_FOLLOWUP = 'PR #236 raises MAX_RETRIES to 4 on the webhook path. Does the shared budget of 3 still hold?';
 
 // The second sample: a short thread nobody has marked, the way most real threads arrive. One comment reads like a decision
 // and one like an action, so the panel's unconfirmed suggestions have something to offer.

@@ -87,10 +87,10 @@ module.exports = [
   } },
   { name: 'r9-rashid-04 the register states its chain, verified or broken, and the CSV cover carries it', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
     await page.locator('details.register > summary').click(); await page.waitForSelector('.register-row');
-    await t.expectText('.chain-line', 'Edit history chain verified · 4 records');
+    await t.expectText('.chain-line', 'Edit history chain verified · 3 decisions · 4 edits'); // round 11: counts the rows shown
     const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('button', { hasText: 'Download CSV' }).click()]);
     const [cover, header] = fs.readFileSync(await dl.path(), 'utf8').split('\r\n');
-    t.expect(cover.includes(' · chain verified · 4 records · sha256 of the rows below '), 'cover chain', cover);
+    t.expect(cover.includes(' · 3 rows · chain verified · 4 edits · sha256 of the rows below '), 'cover chain', cover);
     t.expect(header.includes('Who,Recorded by,When'), 'Recorded by column', header);
   } },
   { name: 'r9-rashid-05 a broken chain is shown', route: '?demo=focus&tamper=1', viewport: LAPTOP, run: async (page, t) => {

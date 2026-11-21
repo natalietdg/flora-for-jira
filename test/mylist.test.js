@@ -7,17 +7,17 @@ const wait = (key, kind, since) => ({ key, summary: key, kind, line: `${kind} on
 describe('myList', () => {
   it('ranks stuck, then yours to do, then open questions, then decisions to link, oldest first in each', () => {
     const rows = myList(
-      [across('A-1', 'Open question', '2026-11-01T00:00:00Z'), across('B-1', 'Next', '2026-11-05T00:00:00Z'), across('C-1', 'Waiting', '2026-11-09T00:00:00Z', 'Z-9')],
+      [across('A-1', 'Open question', '2026-11-01T00:00:00Z'), across('B-1', 'Next', '2026-11-05T00:00:00Z'), across('C-1', 'Waiting', '2026-11-09T00:00:00Z', 'blocked by Z-9')],
       [wait('D-1', 'slack', '2026-11-01T00:00:00Z'), wait('E-1', 'owner', '2026-11-02T00:00:00Z'), wait('F-1', 'blocker', '2026-11-10T00:00:00Z'), wait('G-1', 'link', '2026-11-03T00:00:00Z')],
     );
     expect(rows.map((r) => r.key)).toEqual(['G-1', 'C-1', 'F-1', 'E-1', 'B-1', 'A-1', 'D-1']);
-    expect(rows.find((r) => r.key === 'C-1').label).toBe('Waiting on Z-9');
+    expect(rows.find((r) => r.key === 'C-1').label).toBe('Blocked by Z-9');
     expect(rows.find((r) => r.key === 'G-1').who).toBe('Jira link');
   });
   it('shows each issue once, as its highest-ranked item, counting the rest', () => {
-    const rows = myList([across('A-1', 'Open question', '2026-11-01T00:00:00Z'), across('A-1', 'Waiting', '2026-11-09T00:00:00Z', 'Z-9')], [wait('A-1', 'owner', '2026-11-02T00:00:00Z')]);
+    const rows = myList([across('A-1', 'Open question', '2026-11-01T00:00:00Z'), across('A-1', 'Waiting', '2026-11-09T00:00:00Z', 'blocked by Z-9')], [wait('A-1', 'owner', '2026-11-02T00:00:00Z')]);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ key: 'A-1', label: 'Waiting on Z-9', more: 2 });
+    expect(rows[0]).toMatchObject({ key: 'A-1', label: 'Blocked by Z-9', more: 2 });
     expect(rows[0].others.map((o) => o.label)).toEqual(['Yours to do', 'Open question']);
   });
   it('makes only the first row red, and only when it is stuck', () => {

@@ -18,7 +18,7 @@ const CLAIMS = [
   { claim: 'Monday recap', needs: [['index', '`Monday recap · nothing changed since'], ['index', 'getUTCDay() === 1']] },
   { claim: 'until they press Still holds', needs: [['states', "`alert:${a.issueKey}:${a.decidedId}:${a.holdsUpTo ?? 'open'}`"]] },
   { claim: /\bnamed MAX_RETRIES|reads "named"|"named"/, needs: [['states', "(hit.pr ? 'changed' : 'named')"]] },
-  { claim: 'Add a next step', needs: [['states', "label: 'Add a next step'"]] },
+  { claim: 'Not set', needs: [['states', "label: 'Not set'"]] },
   { claim: 'floraAnchored', needs: [['manifest', 'searchAlias: floraAnchored'], ['index', 'floraAnchored > 0'], ['states', 'anchored: states.decided']] },
   { claim: /Anchor check read \d+ of \d+/, needs: [['main', 'Anchor check read ${s.checked} of'], ['index', 'anchorScan:']] },
   { claim: 'Teamwork Graph', needs: [['index', 'requestTeamworkGraph'], ['manifest', 'read:graph:pull-request:external'], ['main', 'PR waiting on your review']] },

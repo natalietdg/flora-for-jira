@@ -7,20 +7,33 @@ export const secrets = {};
 export const T = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00.000+0000`;
 export const adf = (text) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 export const jira = { properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [] };
+const FRESH = () => ({ properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], me: null, keepPosts: false, calls: [], created: 0 });
 const respond = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 const tick = () => new Promise((r) => setTimeout(r, 0));
+// `calls` logs each request as it starts and each comment read as it finishes, so a test can see what ran in parallel.
 export const requestJira = vi.fn(async (path, init = {}) => {
+  jira.calls.push(`${init.method ?? 'GET'} ${path}`);
   await tick();
+  if (path.startsWith('/rest/api/3/myself')) return jira.me ? respond(200, jira.me) : respond(404, {});
+  if (init.method === 'POST' && /^\/rest\/api\/3\/issue(\?|$)/.test(path)) { const project = JSON.parse(init.body).fields.project.key; jira.created += 1; return respond(201, { key: `${project}-${jira.created}` }); }
+  if (path.startsWith('/rest/api/3/issueLink')) return respond(201, {});
   const prop = /\/rest\/api\/3\/issue\/([^/?]+)\/properties\/([^/?]+)/.exec(path);
   if (prop) {
     const [, key, name] = prop;
-    if (init.method === 'PUT') { jira.properties[`${key}/${name}`] = JSON.parse(init.body); return respond(200, {}); }
+    if (init.method === 'PUT') { jira.properties[`${key}/${name}`] = JSON.parse(init.body); jira.calls.push(`saved ${key}/${name}`); return respond(200, {}); }
     const value = jira.properties[`${key}/${name}`];
     return value === undefined ? respond(404, {}) : respond(200, { value });
   }
   const comments = /\/rest\/api\/3\/issue\/([^/?]+)\/comment(\?|$)/.exec(path);
-  if (comments && init.method === 'POST') { jira.posts.push({ key: comments[1], body: JSON.parse(init.body).body }); return respond(201, { id: `p${jira.posts.length}` }); }
-  if (comments) { const list = jira.comments[comments[1]] ?? []; return respond(200, { comments: list, total: list.length }); }
+  if (comments && init.method === 'POST') {
+    const body = JSON.parse(init.body).body;
+    jira.posts.push({ key: comments[1], body });
+    const id = `p${jira.posts.length}`;
+    // keepPosts: a posted comment joins the thread, a minute after the last one, as the caller (jira.me).
+    if (jira.keepPosts) (jira.comments[comments[1]] ??= []).push({ id, author: { ...jira.me, accountType: 'atlassian' }, created: new Date(Date.parse('2026-11-04T09:00:00.000Z') + jira.posts.length * 60000).toISOString(), body });
+    return respond(201, { id });
+  }
+  if (comments) { const list = jira.comments[comments[1]] ?? []; jira.calls.push(`read comments ${comments[1]}`); return respond(200, { comments: list, total: list.length }); }
   if (path.startsWith('/rest/api/3/search/jql')) return respond(200, { issues: jira.search(decodeURIComponent(path)), ...(jira.more ? { nextPageToken: 'more' } : {}) });
   if (path.startsWith('/rest/api/3/search/approximate-count')) return respond(200, { count: jira.count ?? 0 });
   if (path.startsWith('/rest/api/3/field')) return respond(200, jira.fields);
@@ -38,6 +51,7 @@ export const store = {
     plain[k] = structuredClone(v);
   },
   delete: async (k) => { await tick(); delete plain[k]; },
+  batchGet: async (items) => { await tick(); return { successfulKeys: items.filter(({ key }) => plain[key] !== undefined).map(({ key }) => ({ key, value: structuredClone(plain[key]) })), failedKeys: [] }; },
   query: () => {
     let prefix = '';
     const q = { where: (_p, c) => { prefix = c.prefix; return q; }, limit: () => q, cursor: () => q,
@@ -50,7 +64,7 @@ export const store = {
 export function resetFake() {
   for (const k of Object.keys(plain)) delete plain[k];
   for (const k of Object.keys(secrets)) delete secrets[k];
-  Object.assign(jira, { properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [] });
+  Object.assign(jira, FRESH());
   fetch.mockClear();
 }
 export const forgeApi = {

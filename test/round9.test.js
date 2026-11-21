@@ -233,7 +233,7 @@ describe('prReviewRows', () => {
 describe('register cover and columns', () => {
   const base = { from: '2026-11-01', to: '2026-11-30', generatedAt: '2026-11-19T03:00:00.000Z', by: 'Mei', rows: 3, sha256: 'a'.repeat(64) };
   it('states the chain as verified with its record count, or where it broke', () => {
-    expect(registerCover({ ...base, chain: { ok: true, records: 7, brokenAt: null } })).toContain(' · chain verified · 7 records · sha256 ');
+    expect(registerCover({ ...base, edits: 7, chain: { ok: true, records: 7, brokenAt: null } })).toContain(' · chain verified · 7 edits · sha256 ');
     expect(registerCover({ ...base, chain: { ok: false, records: 7, brokenAt: { key: 'PAY-412', index: 2 } } })).toContain(' · chain broken at PAY-412 record 3 · sha256 ');
     expect(registerCover(base)).not.toContain('chain');
   });

@@ -104,7 +104,7 @@ module.exports = [
     name: 'jun-17 My focus agrees with the ticket (PAY-412 waits on PAY-431, rate-limit numbers on PAY-405)',
     route: '?demo=focus', viewport: DESK,
     run: async (page, t) => {
-      await t.expectText('.across .waiting-row:has-text("Roll the flag")', ['WAITING ON PAY-431', 'PAY-412']);
+      await t.expectText('.across .waiting-row:has-text("Roll the flag")', ['BLOCKED BY PAY-431', 'PAY-412']); // round 11: the blocker line Team uses
       await t.expectText('.across .waiting-row:has-text("rate-limit numbers")', 'PAY-405');
       await t.expectNoText('.across .waiting-row:has-text("PAY-420")', 'rate-limit');
     },

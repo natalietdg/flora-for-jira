@@ -107,11 +107,16 @@ const WAITING_GROUP = { blocker: 0, link: 0, owner: 1, slack: 3 };
 const WAITING_LABEL = { blocker: 'Your issue blocks this', link: 'Your issue blocks this', owner: 'Yours to do', slack: 'Link to question' };
 export function myList(across = [], waiting = []) {
   const items = [
-    ...across.map((r) => ({ key: r.issueKey, summary: r.summary, label: r.kind === 'Waiting' ? `Waiting on ${r.waitingOn}` : r.kind, text: r.text, who: r.who, since: r.since, group: ACROSS_GROUP[r.kind] ?? 1 })),
+    ...across.map((r) => ({ key: r.issueKey, summary: r.summary, label: r.kind === 'Waiting' ? `${(r.waitingOn ?? 'blocked').charAt(0).toUpperCase()}${(r.waitingOn ?? 'blocked').slice(1)}` : r.kind, text: r.text, who: r.who, since: r.since, group: ACROSS_GROUP[r.kind] ?? 1, linked: Boolean(r.linked) })),
     ...waiting.map((r) => ({ key: r.key, summary: r.summary, label: WAITING_LABEL[r.kind], text: r.line, who: r.by ?? 'Jira link', since: r.since, group: WAITING_GROUP[r.kind] ?? 1 })),
   ];
   const age = (i) => (i.since ? Date.parse(i.since) : Infinity);
-  items.sort((a, b) => a.group - b.group || age(a) - age(b));
+  // A Jira "is blocked by" link heads its issue, as on the panel and Team, at the place of its issue's oldest stuck item;
+  // a Blocked comment's own wording folds under it. Other issues keep their order.
+  const oldest = new Map();
+  for (const i of items) { const k = `${i.key}|${i.group}`; oldest.set(k, Math.min(oldest.get(k) ?? Infinity, age(i))); }
+  const rank = (i) => (i.linked ? oldest.get(`${i.key}|${i.group}`) : age(i));
+  items.sort((a, b) => a.group - b.group || rank(a) - rank(b) || Number(b.linked ?? false) - Number(a.linked ?? false));
   const byKey = new Map();
   for (const item of items) {
     const kept = byKey.get(item.key);
@@ -272,15 +277,44 @@ export function stateIndex(states, overlay = null) {
     anchored: states.decided.filter((d) => overlay?.anchors?.[d.id]?.items?.length).length }; // floraAnchored: the anchor check searches only these
 }
 
+// The register's chain line counts the decisions it shows and the edits recorded on them, so it matches the header.
+/** @param {{ ok: boolean, brokenAt?: any } | null} chain @param {{ edits?: number }[]} rows */
+export function chainLine(chain, rows) {
+  if (!chain) return '';
+  if (!chain.ok) return `Edit history chain broken at ${chain.brokenAt?.key ?? 'a record'} record ${(chain.brokenAt?.index ?? 0) + 1} · a stored edit was changed outside Flora`;
+  const edits = rows.reduce((n, r) => n + (r.edits ?? 0), 0);
+  return `Edit history chain verified · ${rows.length} decision${rows.length === 1 ? '' : 's'} · ${edits} edit${edits === 1 ? '' : 's'}`;
+}
+// Who recorded a decision: the person, never the app. A Slack decision is posted by the app and names its recorder in
+// its last line; failing that, the decision's owner.
+const RECORDED_FROM_SLACK = /Recorded from Slack by (.+?)\.?\s*$/;
+export function recorderOf(decision, overlay) {
+  if (decision.authorType !== 'app') return decision.author;
+  return RECORDED_FROM_SLACK.exec(decision.markdown ?? decision.text ?? '')?.[1] ?? overlay?.owners?.[decision.id]?.name ?? decision.author;
+}
+
+// A policy page changed more than once shows once: its newest version that was not cancelled, per page.
+export function latestPageFlags(flags) {
+  const byPage = new Map();
+  for (const f of flags ?? []) {
+    if (f.state === 'cancelled') continue;
+    const page = f.pageId ?? f.pageTitle ?? f.title;
+    const kept = byPage.get(page);
+    if (!kept || f.version > kept.version || (f.version === kept.version && (f.at ?? '') > (kept.at ?? ''))) byPage.set(page, f);
+  }
+  return [...byPage.values()];
+}
+
 // The register file proves which cut it is: the period in its name, and a cover line with range, time, who, rows, hash.
 export function registerFileName({ from = '', to = '', today }) {
   return `flora-decisions_${from || 'start'}_to_${to || today}.csv`;
 }
-// With the ledger's chain: "chain verified · N records", or where it broke, so a rewritten history is named in the file.
-const chainClause = (chain) => (!chain ? '' : chain.ok ? ` · chain verified · ${chain.records} record${chain.records === 1 ? '' : 's'}` : ` · chain broken at ${chain.brokenAt?.key ?? 'a record'} record ${(chain.brokenAt?.index ?? 0) + 1}`);
-/** @param {{ from?: string, to?: string, generatedAt: string, by: string, rows: number, sha256: string, chain?: any }} args */
-export function registerCover({ from = '', to = '', generatedAt, by, rows, sha256, chain = null }) {
-  return `# Flora decision register · range ${from || 'start'} to ${to || generatedAt.slice(0, 10)} · generated ${generatedAt} · by ${by} · ${rows} row${rows === 1 ? '' : 's'}${chainClause(chain)} · sha256 of the rows below ${sha256}`;
+// With the ledger's chain: "chain verified · N edits", or where it broke, so a rewritten history is named in the file.
+// `edits` counts the edits on the rows in the file, so the cover's numbers describe the same rows.
+const chainClause = (chain, edits) => (!chain ? '' : chain.ok ? ` · chain verified · ${edits} edit${edits === 1 ? '' : 's'}` : ` · chain broken at ${chain.brokenAt?.key ?? 'a record'} record ${(chain.brokenAt?.index ?? 0) + 1}`);
+/** @param {{ from?: string, to?: string, generatedAt: string, by: string, rows: number, edits?: number, sha256: string, chain?: any }} args */
+export function registerCover({ from = '', to = '', generatedAt, by, rows, edits = 0, sha256, chain = null }) {
+  return `# Flora decision register · range ${from || 'start'} to ${to || generatedAt.slice(0, 10)} · generated ${generatedAt} · by ${by} · ${rows} row${rows === 1 ? '' : 's'}${chainClause(chain, edits)} · sha256 of the rows below ${sha256}`;
 }
 // One line per edit of Source, Owner or Affects: who changed it, when, from what, to what.
 export function historyLine(entry) {
@@ -306,6 +340,20 @@ export function rootBlockers(rows, minHeld = 2) {
   }
   return [...held.entries()].filter(([, keys]) => keys.length >= minHeld).map(([key, keys]) => ({ key, holding: [...keys].sort((a, b) => Number(!by.get(a).includes(key)) - Number(!by.get(b).includes(key))) })).sort((a, b) => b.holding.length - a.holding.length);
 }
+
+// The end of one issue's "blocked by" chain: follow the first blocker until an issue blocked by nothing known. Null when
+// the issue is not blocked, or its blocker is the end already.
+/** @param {string} key @param {Map<string, string[]>} blockedBy */
+export function rootOf(key, blockedBy) {
+  const seen = new Set([key]);
+  let at = blockedBy.get(key)?.[0] ?? null;
+  if (!at) return null;
+  while (blockedBy.get(at)?.length && !seen.has(blockedBy.get(at)[0])) { seen.add(at); at = blockedBy.get(at)[0]; }
+  return at === blockedBy.get(key)[0] ? null : at;
+}
+// The one blocker line every surface shows: "blocked by KAN-8", plus "· root PAY-398" when the chain goes further.
+/** @param {string[]} direct @param {string | null} root */
+export const blockerText = (direct, root) => `blocked by ${direct.join(', ')}${root && !direct.includes(root) ? ` · root ${root}` : ''}`;
 
 // A follow-up gone quiet: an Incident or Bug, or a Task linked to an Incident, whose Next is older than `days`
 // and that no person (not a bot or app) has commented on in `days`. Silence is measured from people only.
@@ -431,7 +479,7 @@ const daysWord = (d) => `${d} day${d === 1 ? '' : 's'}`;
 /** @param {{ project: string, blocked: number, medianDays: number | null, topRoot: string | null }} line */
 export const teamLine = (line) => `${line.project} · ${line.blocked} blocked${line.medianDays === null ? '' : ` · median stuck ${daysWord(line.medianDays)}`}${line.topRoot ? ` · top root ${line.topRoot}` : ''}`;
 /** @param {{ owner: string, role?: string, status: string, since?: string | null, holding: string[] }} root */
-export const rootText = (root, now = Date.now()) => `${holderText(root.owner, root.role)} · ${root.status.toLowerCase()}${root.since ? ` ${daysWord(daysBetween(root.since, now))}` : ''} · holding ${root.holding.join(', ')}`;
+export const rootText = (root, now = Date.now()) => [holderText(root.owner, root.role), `${(root.status ?? '').toLowerCase()}${root.status && root.since ? ` ${daysWord(daysBetween(root.since, now))}` : ''}`, `holding ${root.holding.join(', ')}`].filter(Boolean).join(' · ');
 // The morning digest: each project's line, then the root holding most of it. Nothing stuck says nothing.
 export function digestText({ rows, roots, now = Date.now(), header = 'Stuck this morning' }) {
   if (!rows?.length) return null;
@@ -456,17 +504,15 @@ export function slackPermalink(text) {
   return { text: (text.slice(0, m.index) + text.slice(m.index + m[0].length)).replace(/\s{2,}/g, ' ').trim(), url: m[1] };
 }
 
-// The issue glance: the hero line in one lozenge, the next step and what it waits on, so it reads without opening Flora.
-const GLANCE_MAX = 80;
+// The issue glance: the "Next step" button with a short lozenge beside it. The step itself is in the glance view, so
+// the lozenge stays short enough that Jira never cuts the button label; blocked is information, not an alarm.
+const GLANCE_MAX = 20;
 const clip = (text, room) => (text.length > room ? `${text.slice(0, Math.max(0, room - 1))}…` : text);
+export const stepSentence = (next) => { const line = oneLine(next); return line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}`.replace(/([^.?!])$/, '$1.') : ''; };
 export function glanceStatus({ next = '', blockers = [] }) {
-  const line = oneLine(next);
-  const step = line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}`.replace(/([^.?!])$/, '$1.') : ''; // the hero adds the full stop too
-  const waiting = blockers.length ? `waiting on ${blockers.join(', ')}` : '';
-  if (!step && !waiting) return { type: 'lozenge', value: { label: 'Add a next step', type: 'default' } };
-  if (!step) return { type: 'lozenge', value: { label: clip(`Waiting on ${blockers.join(', ')}`, GLANCE_MAX), type: 'removed' } };
-  const label = waiting ? `${clip(step, GLANCE_MAX - waiting.length - 3)} · ${waiting}` : clip(step, GLANCE_MAX);
-  return { type: 'lozenge', value: { label: clip(label, GLANCE_MAX), type: waiting ? 'removed' : 'inprogress' } };
+  if (blockers.length) return { type: 'lozenge', value: { label: clip(`Blocked by ${blockers[0]}${blockers.length > 1 ? ` +${blockers.length - 1}` : ''}`, GLANCE_MAX), type: 'inprogress' } };
+  if (oneLine(next)) return { type: 'lozenge', value: { label: 'Ready', type: 'inprogress' } };
+  return { type: 'lozenge', value: { label: 'Not set', type: 'default' } };
 }
 
 // My focus order: Your list comes before Team unless the person saved team projects, the sign they run a team.

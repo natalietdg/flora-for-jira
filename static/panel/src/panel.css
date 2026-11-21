@@ -387,3 +387,9 @@ body.demo .panel { padding: 12px 0 24px; }
   #panel.focus-page > .crumbs, #panel.focus-page > .title, #panel.focus-page > .changed { order: -2; }
   #panel.focus-page > .across { order: -1; }
 }
+
+/* The issue glance: a compact view in Jira's right sidebar, not the panel. */
+.glance-view { padding: 4px 0; }
+.glance-view .label + p { margin-top: 0; }
+.glance-next { margin: 0 0 12px; font: 500 15px/22px var(--ui); color: var(--fg); }
+.glance-counts { margin-top: 12px; }

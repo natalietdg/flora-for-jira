@@ -8,6 +8,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 const CHANNELS = 'channels'; // secret: { slackUrl, teamsUrl, signingSecret, siteUrl, homeUrl }
 const pairKey = (slackUserId) => `slack:user:${slackUserId}`; // → { accountId, name }
 const reverseKey = (accountId) => `slack:pair:${accountId}`; // → slackUserId, so the settings block can show it
+const workspaceKey = (accountId) => `slack:workspace:${accountId}`; // → the Slack team domain, when Slack sent one
 const SLACK_HOOK = /^https:\/\/hooks\.slack\.com\/services\/[\w/-]+$/;
 const TEAMS_HOOK = /^https:\/\/[\w.-]+\.(webhook\.office\.com|logic\.azure\.com)\/\S+$/;
 const SLACK_ID = /^[UW][A-Z0-9]{6,}$/;
@@ -45,7 +46,9 @@ export async function channelSettings(accountId, appName = '') {
   const slackUserId = accountId ? (await kvs.get(reverseKey(accountId))) ?? null : null;
   const shared = accountId && !slackUserId ? await readSharedPair(accountId) : null;
   const suggested = shared?.slackUserId && shared.from && shared.from !== appName ? { slackUserId: shared.slackUserId, from: shared.from } : null;
-  return { slack: Boolean(c.slackUrl), teams: Boolean(c.teamsUrl), signing: Boolean(c.signingSecret), inbound, slackUserId, suggested };
+  const workspace = slackUserId ? await kvs.get(workspaceKey(accountId)) : null;
+  const linked = slackUserId ? `Linked to Slack${workspace ? ` · ${workspace}.slack.com` : ''}` : null; // a member ID means nothing to a person
+  return { slack: Boolean(c.slackUrl), teams: Boolean(c.teamsUrl), signing: Boolean(c.signingSecret), inbound, slackUserId, linked, suggested };
 }
 
 // Save or clear each field; an empty string clears it. A newly saved webhook gets one test line.
@@ -78,7 +81,7 @@ export async function pairSlack({ accountId, name, slackUserId, appName = '' }) 
   const previous = await kvs.get(reverseKey(accountId));
   if (previous) await kvs.delete(pairKey(previous));
   let id = (slackUserId ?? '').trim().toUpperCase();
-  if (!id) { await kvs.delete(reverseKey(accountId)); return { slackUserId: null }; }
+  if (!id) { await kvs.delete(reverseKey(accountId)); await kvs.delete(workspaceKey(accountId)); return { slackUserId: null }; }
   let pending = null;
   if (id.length === 6 && !SLACK_ID.test(id)) {
     const issued = await kvs.get(codeKey(id));
@@ -87,12 +90,19 @@ export async function pairSlack({ accountId, name, slackUserId, appName = '' }) 
     id = issued.slackUserId;
     pending = issued.pending ?? null;
   } else if (!SLACK_ID.test(id)) return { error: '6-character code or member ID' };
+  await kvs.delete(workspaceKey(accountId)); // a new link learns its workspace again, from the code or the next /decided
+  if (pending?.teamDomain) await rememberWorkspace(accountId, pending.teamDomain);
   await kvs.set(pairKey(id), { accountId, name });
   await kvs.set(reverseKey(accountId), id);
   if (appName) await writeSharedPair(accountId, { slackUserId: id, from: appName });
   return pending ? { slackUserId: id, pending } : { slackUserId: id };
 }
 export const pairedAccount = (slackUserId) => kvs.get(pairKey(slackUserId));
+// The workspace a linked person writes from, as Slack names it in every signed request (team_domain).
+export async function rememberWorkspace(accountId, teamDomain) {
+  if (!accountId || !/^[\w-]+$/.test(teamDomain ?? '')) return;
+  if ((await kvs.get(workspaceKey(accountId))) !== teamDomain) await kvs.set(workspaceKey(accountId), teamDomain);
+}
 
 // Post one line everywhere that is set. Slack gets <url|label> links and optional blocks; Teams gets markdown.
 export async function notify(text, { blocks, skipSlack = false } = {}) {

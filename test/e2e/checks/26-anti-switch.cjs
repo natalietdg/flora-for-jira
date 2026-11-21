@@ -53,7 +53,7 @@ module.exports = [
     const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('button', { hasText: 'Download CSV' }).click()]);
     t.expect(dl.suggestedFilename() === 'flora-decisions_2026-11-01_to_2026-11-30.csv', 'file name', dl.suggestedFilename());
     const [cover, header, ...rows] = fs.readFileSync(await dl.path(), 'utf8').split('\r\n');
-    t.expect(/^# Flora decision register · range 2026-11-01 to 2026-11-30 · generated \S+ · by Mei · 3 rows · chain verified · 4 records · sha256 of the rows below [0-9a-f]{64}$/.test(cover), 'cover line', cover);
+    t.expect(/^# Flora decision register · range 2026-11-01 to 2026-11-30 · generated \S+ · by Mei · 3 rows · chain verified · 4 edits · sha256 of the rows below [0-9a-f]{64}$/.test(cover), 'cover line', cover);
     t.expect(header.startsWith('Issue,Issue type,') && rows.length === 3, 'header and rows', [header, rows.length]);
     const crypto = require('crypto');
     const hash = crypto.createHash('sha256').update([header, ...rows].join('\r\n')).digest('hex');

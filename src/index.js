@@ -6,10 +6,10 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockerCleared, digestSignature, digestText, glanceStatus, historyLine, holderOf, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, reviewRow, rootBlockers, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, waitingOn } from './states.js';
-import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHORS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
+import { ALERT_MARK, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockerCleared, blockerText, digestSignature, digestText, glanceStatus, historyLine, holderOf, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn } from './states.js';
+import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
-import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
+import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
 // A full overlay comes back to the panel as an error line instead of a failed call.
@@ -243,8 +243,13 @@ async function refreshIndex(issueKey, comments, overlay, client = api.asUser()) 
 }
 resolver.define('discussion', async ({ payload }) => {
   const { issueKey } = payload;
-  const [comments, overlay, me, issue] = await Promise.all([readComments(issueKey), readOverlay(issueKey), currentUser(), readSummary(issueKey)]);
-  const [focus, policyFlags, { records, chain }] = await Promise.all([readFocus(me.accountId), readPolicyFlags(issueKey), ledgerState(issueKey), refreshIndex(issueKey, comments, overlay)]);
+  // One wave: only the focus (needs who) and the index refresh (needs the comments) wait on another read.
+  const reading = Promise.all([readComments(issueKey), readOverlay(issueKey)]);
+  const who = currentUser();
+  const [[comments, overlay], me, issue, focus, policyFlags, { records, chain }] = await Promise.all([
+    reading, who, readSummary(issueKey), who.then((m) => readFocus(m.accountId)), readPolicyFlags(issueKey), ledgerState(issueKey),
+    reading.then(([c, o]) => refreshIndex(issueKey, c, o)),
+  ]);
   const ledger = { records: records.map(({ prev, hash, ...r }) => r), chain, differs: mirrorDiffers(overlay.history, records) };
   return { comments, overlay, me, summary: issue.summary, project: issue.project, status: issue.status, focus, policyFlags: currentPolicyFlags(policyFlags), ledger };
 });
@@ -322,6 +327,15 @@ export async function glanceStatusOf(payload) {
   const issue = res.ok ? await res.json() : {};
   return { status: glanceStatus({ next: issue.properties?.[INDEX_PROPERTY]?.next ?? '', blockers: blockersOf(issue).map((b) => b.key) }) };
 }
+// What the glance opens: the next step, what blocks it and the counts, from the same single read. The panel holds the rest.
+resolver.define('glanceView', async ({ payload }) => {
+  const { issueKey } = payload;
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=issuelinks&properties=${INDEX_PROPERTY}`);
+  if (!res.ok) return { error: `Jira ${res.status} reading ${issueKey}` };
+  const issue = await res.json();
+  const index = issue.properties?.[INDEX_PROPERTY] ?? {};
+  return { next: stepSentence(index.next ?? ''), blockers: blockersOf(issue).map((b) => ({ key: b.key, summary: b.summary, status: b.status })), open: index.open ?? 0, decided: index.decided ?? 0 };
+});
 
 // Concluded: one comment in the person's own name saying what was done, the result and the impact, written the way
 // markOwn writes a state: the bold label line, then Result and Impact as lines of their own.
@@ -344,7 +358,7 @@ resolver.define('conclude', async ({ payload }) => {
 const WAITING_JQL = '(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND statusCategory != Done ORDER BY updated DESC';
 const linksOf = (issue) => (issue.fields?.issuelinks ?? []).map((link) => {
   const other = link.outwardIssue ?? link.inwardIssue;
-  return { key: other?.key, summary: other?.fields?.summary ?? '', relation: link.outwardIssue ? link.type?.outward : link.type?.inward, category: other?.fields?.status?.statusCategory?.key ?? null, type: other?.fields?.issuetype?.name ?? null };
+  return { key: other?.key, summary: other?.fields?.summary ?? '', relation: link.outwardIssue ? link.type?.outward : link.type?.inward, status: other?.fields?.status?.name ?? null, category: other?.fields?.status?.statusCategory?.key ?? null, type: other?.fields?.issuetype?.name ?? null };
 }).filter((l) => l.key);
 // Who made each link and when, from the changelog Jira returns with the search: the one date a link row can carry.
 const linkLogOf = (issue) => (issue.changelog?.histories ?? []).flatMap((h) => (h.items ?? [])
@@ -388,8 +402,9 @@ resolver.define('concludedWeek', async () => {
 const MINE_OPEN_JQL = '(assignee = currentUser() OR reporter = currentUser()) AND statusCategory != Done ORDER BY updated DESC';
 const blockersOf = (issue) => linksOf(issue).filter((l) => /blocked by/i.test(l.relation ?? '') && l.category !== 'done');
 async function acrossMyIssues(read = commentReader(), loaded = null) {
-  const { issues, error } = await searchAll(MINE_OPEN_JQL, 'summary,issuelinks,issuetype,updated', { properties: `${PROPERTY},flora-states,${POLICY_FLAGS}` });
+  const { issues, error } = await searchAll(MINE_OPEN_JQL, 'summary,issuelinks,issuetype,updated', { properties: `${PROPERTY},flora-states,${POLICY_FLAGS}`, expand: 'changelog' });
   if (error) return { rows: [], error: `${error} searching your issues` };
+  const chains = new Map(issues.map((issue) => [issue.key, blockersOf(issue).map((b) => b.key)]));
   const perIssue = await Promise.all(issues.map(async (issue) => {
     try {
       const overlay = overlayOf(issue);
@@ -398,9 +413,16 @@ async function acrossMyIssues(read = commentReader(), loaded = null) {
       const s = statesOf(comments, overlay);
       const blockers = blockersOf(issue);
       const item = (id, kind, c, rank, waitingOn = null) => ({ ref: `${issue.key}|${id}`, issueKey: issue.key, summary: issue.fields?.summary ?? '', kind, text: firstLine(c.text), who: c.author, since: c.created, rank, waitingOn });
+      // A Jira link heads the issue with the same words as Team ("blocked by KAN-8 · root PAY-398"), over its Next step
+      // or, with none, its summary; dated from the link. A Blocked comment's own wording folds under it.
+      const keys = blockers.map((b) => b.key);
+      const log = linkLogOf(issue).filter((l) => keys.includes(l.key)).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))[0];
+      const held = s.next ?? { id: 'summary', text: issue.fields?.summary ?? issue.key, author: 'Jira link', created: null };
+      const linkItem = keys.length ? { ...item(`${s.next ? 'next' : 'link'}:${held.id}`, 'Waiting', { ...held, author: log?.by ?? held.author, created: log?.at ?? held.created }, 0, blockerText(keys, rootOf(issue.key, chains))), linked: true } : null;
       return [
+        ...(linkItem ? [linkItem] : []),
         ...s.blocked.map((b) => ({ ...item(`blocked:${b.id}`, 'Blocked', b, 0), names: namedKeys(b.text, issue.key) })),
-        ...(s.next ? [blockers.length ? item(`next:${s.next.id}`, 'Waiting', s.next, 0, blockers[0].key) : item(`next:${s.next.id}`, 'Next', s.next, 1)] : []),
+        ...(s.next && !linkItem ? [item(`next:${s.next.id}`, 'Next', s.next, 1)] : []),
         ...s.open.map((o) => item(`open:${o.id}`, 'Open question', o, 2)),
       ];
     } catch { return []; }
@@ -462,11 +484,14 @@ async function stuckReport(projects, { client = api.asUser(), meId = null } = {}
       return { project: issue.fields?.project?.key ?? '', key: issue.key, summary: issue.fields?.summary ?? '', assignee: issue.fields?.assignee?.displayName ?? 'unassigned',
         blockedBy: blockers.length ? blockers.map((b) => b.key) : namedKeys(stuck.text, issue.key),
         next: s.next ? firstLine(s.next.text) : null, why: blockers.length ? `blocked by ${blockers.map((b) => b.key).join(', ')}` : firstLine(stuck.text),
-        since: (blockers.length ? linkedAt : null) ?? (stuck ?? s.next)?.created ?? null, stuckText: blockers.length ? null : stuck.text };
+        since: (blockers.length ? linkedAt : null) ?? (stuck ?? s.next)?.created ?? null, stuckText: blockers.length ? null : stuck.text, linked: blockers.length > 0 };
     } catch { return null; }
   }))).filter(Boolean);
   const done = await doneAmong(found.flatMap((r) => namedKeys(r.stuckText, r.key)), client);
-  const rows = found.filter((r) => !r.stuckText || !blockerCleared(r.stuckText, (k) => done.has(k), r.key)).map(({ stuckText, ...row }) => row);
+  const kept = found.filter((r) => !r.stuckText || !blockerCleared(r.stuckText, (k) => done.has(k), r.key));
+  const chains = new Map(kept.map((r) => [r.key, r.blockedBy]));
+  // A linked row says the same line as Your list: the direct blocker, and the root when the chain runs further.
+  const rows = kept.map(({ stuckText, linked, ...row }) => (linked ? { ...row, why: blockerText(row.blockedBy, rootOf(row.key, chains)) } : row));
   // The issue at the root of each chain: who must act on it (the reviewer while in review) and how long it has been in
   // its status, from the changelog. One read per root.
   const run = limiter();
@@ -518,7 +543,10 @@ export async function backfillAnchored(client = api.asApp()) {
     const { issues, error } = await searchAll(jql, 'summary', { properties: `${PROPERTY},${INDEX_PROPERTY}`, cap, client });
     if (error) return { refreshed, done: false, error };
     for (const issue of issues) {
-      if (issue.properties?.[INDEX_PROPERTY]?.anchored !== undefined) continue;
+      // Refreshed when the count is missing, or says 0 while the overlay holds anchors (an index written before them).
+      const anchored = issue.properties?.[INDEX_PROPERTY]?.anchored;
+      const hasAnchors = Object.values(overlayOf(issue).anchors ?? {}).some((a) => a?.items?.length);
+      if (anchored !== undefined && !(hasAnchors && !anchored)) continue;
       await refreshIndex(issue.key, await readComments(issue.key, client), overlayOf(issue), client);
       refreshed += 1;
     }
@@ -621,8 +649,8 @@ async function changedUnderYou(me, loaded, read) {
         items.push({ id: `anchor:${issue.key}:${d.id}:${hit.commentId}`, kind: 'anchor', key: issue.key, text: firstLine(d.text), evidence: anchorEvidence(hit), url: hit.pr?.url ?? null, at: hit.at, clear: { action: 'stillHolds', issueKey: issue.key, decidedId: d.id, upTo: hit.at } });
       }
     }
-    for (const f of currentPolicyFlags(issue.properties?.[POLICY_FLAGS]?.flags ?? [])) {
-      if (f.confirmedBy || f.changedBy || f.state === 'cancelled') continue;
+    for (const f of latestPageFlags(currentPolicyFlags(issue.properties?.[POLICY_FLAGS]?.flags ?? []))) {
+      if (f.confirmedBy || f.changedBy) continue;
       items.push({ id: `page:${issue.key}:${f.pageId}:${f.version}`, kind: 'page', key: issue.key, text: `“${pageTitleOf(f)}” is now version ${f.version}`, evidence: `${f.mergedBy ?? f.by ?? 'Policy Approvals'} · ${f.effectiveDate ? `effective ${f.effectiveDate}` : 'published'}`, url: null, at: f.at, clear: { action: 'policyComplies', issueKey: issue.key, pageId: f.pageId, version: f.version } });
     }
     const type = issue.fields?.issuetype?.name ?? '';
@@ -798,8 +826,8 @@ resolver.define('decisionRegister', async ({ payload }) => {
       chains.push({ key: issue.key, ...chain });
       const historyOf = (id) => { const kept = records.filter((r) => r.commentId === id); return kept.length ? kept : overlay.history?.[id] ?? []; };
       return statesOf(await read(issue.key), overlay).decided.map((d) => ({
-        key: issue.key, issueType: issue.fields?.issuetype?.name ?? '', summary: issue.fields?.summary ?? '', project: issue.fields?.project?.key ?? '', text: decisionText(d.text), who: d.author, recordedBy: d.taggedBy ?? d.author, at: d.created,
-        history: historyOf(d.id).map(historyLine).join('; '),
+        key: issue.key, issueType: issue.fields?.issuetype?.name ?? '', summary: issue.fields?.summary ?? '', project: issue.fields?.project?.key ?? '', text: decisionText(d.text), who: recorderOf(d, overlay), recordedBy: d.taggedBy ?? recorderOf(d, overlay), at: d.created,
+        history: historyOf(d.id).map(historyLine).join('; '), edits: records.filter((r) => r.commentId === d.id).length,
         because: clauseOf(d.text, 'because'), notTaken: clauseOf(d.text, 'not taken'), settles: d.settles ? firstLine(d.settles.text) : '', source: overlay.sources?.[d.id]?.url ?? '',
       }));
     } catch { return []; }
@@ -1010,6 +1038,8 @@ resolver.define('seedSample', async ({ payload }) => {
     if (decidedId) { overlay.touches[decidedId] = { keys: [dependent], by: me.displayName, at }; overlay.owners[decidedId] = { accountId: me.accountId, name: me.displayName, by: me.displayName, at }; overlay.anchors = { [decidedId]: { items: SAMPLE_ANCHORS, by: me.displayName, at } }; }
     await writeOverlay(key, overlay);
     await refreshIndex(key, await readComments(key), overlay); // floraTouches finds the decision before anyone opens it
+    // Posted after the anchor is saved, so the comment trigger reads the anchored overlay and the panel shows Anchor changed.
+    await post(route`/rest/api/3/issue/${key}/comment`, { body: commentBody(SAMPLE_ANCHOR_FOLLOWUP) });
     // The unmarked thread: plain comments, no labels, no overlay.
     const unmarked = await issue(UNMARKED_SUMMARY, { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A sample thread nobody has marked yet. Created by Flora.' }] }] });
     for (const text of sampleUnmarked()) {
@@ -1042,6 +1072,7 @@ export async function slackEvents(request) {
     const where = home ? `<${home}|My focus → Channels>` : 'Jira → Apps → My focus → Channels';
     return slackResponse(`Not linked yet · code *${code}* · 15 min\nPaste it under ${where}; ${pending.issueKey} then posts.`);
   }
+  await rememberWorkspace(person.accountId, form.team_domain);
   const done = await recordFromSlack(person, pending);
   return done.error ? slackResponse(done.error) : slackResponse(done.line, true);
 }

@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, anchorHits, anchorVerb, blockerCleared, changedList, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { STATE_WORDS, anchorHits, anchorVerb, blockerCleared, chainLine, changedList, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
 import { SAMPLE_CONCLUDED_TEXT, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -47,7 +47,7 @@ let inOrder = false;
 let waiting: WaitingRow[] | null = null; // null until the My focus page or the day modal has asked
 let concludedWeek: ConcludedRow[] = [];
 // Across your issues: every Next, Open and Blocked on your open issues, ranked; and the team's stuck next steps.
-interface AcrossRow { ref: string; issueKey: string; summary: string; kind: 'Blocked' | 'Waiting' | 'Next' | 'Open question'; text: string; who: string; since: string; rank: number; waitingOn: string | null }
+interface AcrossRow { ref: string; issueKey: string; summary: string; kind: 'Blocked' | 'Waiting' | 'Next' | 'Open question'; text: string; who: string; since: string; rank: number; waitingOn: string | null; linked?: boolean } // Waiting: waitingOn is the blocker line
 interface TeamRow { project: string; key: string; summary: string; assignee: string; next: string | null; why: string; since: string | null; blockedBy?: string[] }
 interface TeamRoot { key: string; summary: string; status: string; owner: string; role?: 'reviewer' | 'assignee'; since: string | null; holding: string[] }
 let across: AcrossRow[] | null = null;
@@ -79,7 +79,7 @@ const BLOCKING = /^is blocked by$/i;
 
 // The demo's ranked list and team view, consistent with the demo thread: Mei owns PAY-412, Arjun owns PAY-431.
 const sampleAcross = (): AcrossRow[] => [
-  { ref: 'PAY-412|next:c8', issueKey: 'PAY-412', summary: 'Payout retry rollout', kind: 'Waiting', text: 'Roll the flag to 10% in production, after PAY-431 lands.', who: 'Mei', since: '2026-11-11T09:00:00.000Z', rank: 0, waitingOn: 'PAY-431' },
+  { ref: 'PAY-412|next:c8', issueKey: 'PAY-412', summary: 'Payout retry rollout', kind: 'Waiting', text: 'Roll the flag to 10% in production, after PAY-431 lands.', who: 'Mei', since: '2026-11-11T09:00:00.000Z', rank: 0, waitingOn: 'blocked by PAY-431', linked: true },
   { ref: 'PAY-405|next:c3', issueKey: 'PAY-405', summary: 'Partner rate-limit numbers', kind: 'Next', text: 'Send the partner the new rate-limit numbers.', who: 'Dana', since: '2026-11-06T09:00:00.000Z', rank: 1, waitingOn: null },
   { ref: 'PAY-412|open:c6', issueKey: 'PAY-412', summary: 'Payout retry rollout', kind: 'Open question', text: 'When do we roll to production?', who: 'Sam', since: '2026-11-10T11:00:00.000Z', rank: 2, waitingOn: null },
   { ref: 'PAY-427|open:c2', issueKey: 'PAY-427', summary: 'Alerts when retries run out', kind: 'Open question', text: 'Who gets paged when a payout runs out of retries?', who: 'Priya', since: '2026-11-09T10:00:00.000Z', rank: 2, waitingOn: null },
@@ -87,7 +87,7 @@ const sampleAcross = (): AcrossRow[] => [
 const sampleTeam = (): { projects: string[]; rows: TeamRow[] } => ({ projects: ['PAY', 'RISK', 'LEDG', 'APP'], rows: [
   { project: 'PAY', key: 'PAY-412', summary: 'Payout retry rollout', assignee: 'Mei', next: 'Roll the flag to 10% in production, after PAY-431 lands.', why: 'blocked by PAY-431', since: '2026-11-11T09:00:00.000Z', blockedBy: ['PAY-431'] },
   { project: 'PAY', key: 'PAY-433', summary: 'Payout retry dashboard', assignee: 'Arjun', next: null, why: 'On PAY-412, the retry flag must be on in production first.', since: '2026-11-05T08:00:00.000Z', blockedBy: ['PAY-412'] },
-  { project: 'PAY', key: 'PAY-418', summary: 'Payout report for finance', assignee: 'Arjun', next: null, why: 'blocked by PAY-412', since: '2026-11-10T14:00:00.000Z', blockedBy: ['PAY-412'] },
+  { project: 'PAY', key: 'PAY-418', summary: 'Payout report for finance', assignee: 'Arjun', next: null, why: 'blocked by PAY-412 · root PAY-431', since: '2026-11-10T14:00:00.000Z', blockedBy: ['PAY-412'] },
   { project: 'RISK', key: 'RISK-77', summary: 'Chargeback rules for retried payouts', assignee: 'Lena', next: 'Ship the rule after legal signs off.', why: 'Waiting on the legal review of the hold period.', since: '2026-11-08T10:00:00.000Z', blockedBy: [] },
   { project: 'LEDG', key: 'LEDG-203', summary: 'One ledger entry per retry', assignee: 'Omar', next: 'Write the backfill for old retries.', why: 'blocked by RISK-77', since: '2026-11-09T09:00:00.000Z', blockedBy: ['RISK-77'] },
 ] });
@@ -147,6 +147,7 @@ async function load(): Promise<void> {
     // ?demo=done: the issue is Done with no conclusion yet, so the Concluded form shows. ?demo=concluded: the card.
     const which = params.get('demo');
     across = sampleAcross(); team = demoTeam(savedDemoTeam()); changed = { items: sampleChanged(), cleared: {}, scans: new URLSearchParams(location.search).has('scan') ? [{ project: 'PAY', checked: 50, total: 63 }] : [] }; reviews = { rows: sampleReviews() };
+    if (which === 'glance') { panel.replaceChildren(glanceView(sampleGlance())); return; }
     if (which === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     const done: Status = { name: 'Done', category: 'done' };
     const concludedComment: Comment = { id: 'c9', author: 'Mei', authorId: 'mei', created: '2026-11-14T10:00:00.000Z', markdown: '**Concluded:** payout retries on in production at 10%.\n\nResult: 0 double payouts in the first 1,000 retries.\n\nImpact: PAY-433 and PAY-418 can start.' };
@@ -164,12 +165,30 @@ async function load(): Promise<void> {
   siteUrl = context.siteUrl ?? '';
   if (context.extension?.type === 'jira:adminPage') { adminOnly = true; panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
   issueKey = context.extension?.issue?.key ?? '';
+  if (context.extension?.type === 'jira:issueGlance') { panel.replaceChildren(glanceView((await invoke('glanceView', { issueKey })) as GlanceData)); return; }
   projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
   const modal = (context as { extension?: { modal?: { focusModal?: boolean; issueKey?: string; projectKey?: string } } }).extension?.modal;
   if (modal?.focusModal) { inModal = true; modalMode = 'lanes'; issueKey = modal.issueKey ?? ''; projectKey = modal.projectKey ?? ''; if (issueKey) { [, waiting] = await Promise.all([reload(), loadWaiting()]); render(); } else await loadFocusPage(); return; }
   if (!issueKey) { await loadFocusPage(); return; }
   await reload();
   restoreView();
+}
+
+// The glance view: the next step, what blocks it and the counts. Compact on purpose; the Flora panel holds the discussion.
+interface GlanceData { next: string; blockers: { key: string; summary: string; status: string | null }[]; open: number; decided: number; error?: string }
+const sampleGlance = (): GlanceData => ({ next: 'Roll the flag to 10% in production once PAY-431 is merged, Mei owns it.', blockers: [{ key: 'PAY-431', summary: 'Webhook retries', status: 'In review' }], open: 1, decided: 2 });
+function glanceView(g: GlanceData): HTMLElement {
+  const box = el('section', 'glance-view');
+  if (g.error) { box.append(el('p', 'small error', g.error)); return box; }
+  box.append(el('p', 'label', 'Next step'), el('p', 'glance-next', g.next || 'No next step yet. Mark one in the Flora panel.'));
+  if (g.blockers.length) {
+    box.append(el('p', 'label', 'Blocked by'));
+    for (const b of g.blockers) { const p = el('p', 'small'); p.append(issueLink(b.key), document.createTextNode(` · ${[b.summary, b.status].filter(Boolean).join(' · ')}`)); box.append(p); }
+  }
+  const counts = [g.open ? `${g.open} open question${g.open === 1 ? '' : 's'}` : '', g.decided ? `${g.decided} decided` : ''].filter(Boolean).join(' · ');
+  if (counts) box.append(el('p', 'small muted glance-counts', counts));
+  box.append(el('p', 'small muted', 'The full discussion is in the Flora panel on this issue.'));
+  return box;
 }
 
 // Related issues load after the first paint; the panel never waits on them.
@@ -945,7 +964,7 @@ function teamSection(): HTMLElement {
   return box;
 }
 // The decision register: every Decided in your projects, filtered by project and date, one CSV away. Read on first open.
-interface DecisionRow { key: string; issueType: string; summary: string; project: string; text: string; who: string; recordedBy?: string; at: string; because: string; notTaken: string; settles: string; source: string; history: string }
+interface DecisionRow { key: string; issueType: string; summary: string; project: string; text: string; who: string; recordedBy?: string; at: string; because: string; notTaken: string; settles: string; source: string; history: string; edits?: number }
 let register: { projects: string[]; rows: DecisionRow[]; error?: string; chain?: Chain } | null = null;
 let registerOpen = false;
 // The filter is kept per viewer across reloads, so a cut is never silently replaced by all time.
@@ -953,9 +972,9 @@ const REGISTER_FILTER_KEY = 'flora:register-filter';
 const registerFilter: { project: string; from: string; to: string } = (() => { try { return { project: '', from: '', to: '', ...JSON.parse(localStorage.getItem(REGISTER_FILTER_KEY) ?? '{}') }; } catch { return { project: '', from: '', to: '' }; } })();
 const keepRegisterFilter = (): void => { try { localStorage.setItem(REGISTER_FILTER_KEY, JSON.stringify(registerFilter)); } catch { /* private mode */ } };
 const sampleDecisions = (): DecisionRow[] => [
-  { key: 'PAY-412', summary: 'Payout retry rollout', project: 'PAY', text: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it', who: 'Arjun', recordedBy: 'Arjun', at: '2026-11-04T10:05:00.000Z', because: 'the partner allows 10 requests a second per key, so 3 is safe for both paths', notTaken: '5 retries, a separate webhook budget', settles: 'do webhook retries share this budget?', source: 'https://paymentsteam.slack.com/archives/C01PAY/p1793786700000100', issueType: 'Story', history: '' },
+  { key: 'PAY-412', summary: 'Payout retry rollout', project: 'PAY', text: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it', who: 'Arjun', recordedBy: 'Arjun', at: '2026-11-04T10:05:00.000Z', because: 'the partner allows 10 requests a second per key, so 3 is safe for both paths', notTaken: '5 retries, a separate webhook budget', settles: 'do webhook retries share this budget?', source: 'https://paymentsteam.slack.com/archives/C01PAY/p1793786700000100', issueType: 'Story', history: '', edits: 3 },
   { key: 'PAY-420', summary: 'Sandbox partner timeouts', project: 'PAY', text: 'Sandbox goes through the same client', who: 'Mei', recordedBy: 'Mei', at: '2026-11-12T16:30:00.000Z', because: '', notTaken: 'a separate sandbox client', settles: '', source: '', issueType: 'Bug', history: '' },
-  { key: 'RISK-77', summary: 'Chargeback rules for retried payouts', project: 'RISK', text: 'Hold refunds 7 days', who: 'Lena', recordedBy: 'Dana', at: '2026-11-08T10:00:00.000Z', because: 'chargebacks land inside the hold', notTaken: 'a 3-day hold', settles: '', source: '', issueType: 'Incident', history: 'Owner · Lena · 2026-11-09 08:00 · none → Lena' },
+  { key: 'RISK-77', summary: 'Chargeback rules for retried payouts', project: 'RISK', text: 'Hold refunds 7 days', who: 'Lena', recordedBy: 'Dana', at: '2026-11-08T10:00:00.000Z', because: 'chargebacks land inside the hold', notTaken: 'a 3-day hold', settles: '', source: '', issueType: 'Incident', history: 'Owner · Lena · 2026-11-09 08:00 · none → Lena', edits: 1 },
 ];
 async function loadRegister(): Promise<void> {
   // The demo's ledger chain: verified, or broken at a record with ?tamper=1, the way a rewritten store would read.
@@ -968,7 +987,7 @@ async function downloadCsv(rows: DecisionRow[]): Promise<void> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
   const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
   const generatedAt = new Date().toISOString();
-  const cover = registerCover({ from: registerFilter.from, to: registerFilter.to, generatedAt, by: discussion?.me.displayName ?? 'unknown', rows: rows.length, sha256, chain: register?.chain ?? null });
+  const cover = registerCover({ from: registerFilter.from, to: registerFilter.to, generatedAt, by: discussion?.me.displayName ?? 'unknown', rows: rows.length, edits: rows.reduce((n, r) => n + (r.edits ?? 0), 0), sha256, chain: register?.chain ?? null });
   const blob = new Blob([`${cover}\r\n${body}`], { type: 'text/csv;charset=utf-8' });
   const a = el('a'); a.href = URL.createObjectURL(blob); a.download = registerFileName({ from: registerFilter.from, to: registerFilter.to, today: generatedAt.slice(0, 10) });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -994,12 +1013,9 @@ function registerSection(): HTMLElement {
   csv.addEventListener('click', () => void downloadCsv(rows));
   filters.append(project, date('from', 'From'), date('to', 'To'), csv);
   box.append(filters);
-  // The ledger behind the register: verified as a hash chain, or the record where it broke.
+  // The ledger behind the register: verified for the decisions shown, with their edit count, or the record where it broke.
   const chain = register.chain;
-  if (chain) {
-    const at = chain.brokenAt && typeof chain.brokenAt === 'object' ? `${chain.brokenAt.key} record ${chain.brokenAt.index + 1}` : `record ${Number(chain.brokenAt ?? 0) + 1}`;
-    box.append(chain.ok ? el('p', 'small muted chain-line', `Edit history chain verified · ${chain.records} record${chain.records === 1 ? '' : 's'}`) : el('p', 'small error chain-line', `Edit history chain broken at ${at} · a stored edit was changed outside Flora`));
-  }
+  if (chain) box.append(el('p', `small chain-line ${chain.ok ? 'muted' : 'error'}`, chainLine(chain, rows)));
   if (registerFilter.project || registerFilter.from || registerFilter.to) box.append(el('p', 'small muted', `Kept from your last visit · ${registerFilter.project || 'all projects'} · ${registerFilter.from || 'start'} to ${registerFilter.to || 'today'}`));
   if (!rows.length) { box.append(el('p', 'small muted', 'No decisions match')); return box; }
   for (const r of rows) {
@@ -1657,7 +1673,7 @@ function section(name: string, count?: number): HTMLElement {
 let siteUrl = ''; // https://site.atlassian.net, for the links in Slack posts
 // Channels, two halves. Site half (admin page only): the Slack and Teams webhooks and the Slack signing secret.
 // Person half (board / My focus): link my Slack with the code Slack gave me. Nothing about who-is-who is inferred.
-interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null; suggested?: { slackUserId: string; from: string } | null }
+interface ChannelSettings { slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null; linked?: string | null; suggested?: { slackUserId: string; from: string } | null }
 const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
 const linkButton = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 function channelsAdmin(): HTMLElement {
@@ -1697,18 +1713,18 @@ function channelsAdmin(): HTMLElement {
 function channelsMine(): HTMLElement {
   const block = el('div', 'card slack');
   block.append(el('p', 'label', 'Channels'));
-  const status = el('p', 'small', demo() ? 'Linked as U02ABCDEF' : 'Checking…');
+  const status = el('p', 'small', demo() ? 'Linked to Slack · paymentsteam.slack.com' : 'Checking…');
   status.setAttribute('aria-live', 'polite');
   const code = field('Slack code or member ID', 'text'); code.title = 'Slack profile → ⋯ → Copy member ID';
   const found = el('p', 'small'); found.hidden = true;
   const show = (s: ChannelSettings): void => {
-    status.textContent = s.slackUserId ? `Linked as ${s.slackUserId}` : 'Not linked';
+    status.textContent = s.slackUserId ? (s.linked ?? 'Linked to Slack') : 'Not linked';
     found.replaceChildren(); found.hidden = !s.suggested;
     if (s.suggested) {
       const use = el('button', 'link', 'Use it'); use.type = 'button';
       const id = s.suggested.slackUserId;
       use.addEventListener('click', () => { void (async () => { const r = (await invoke('pairSlack', { slackUserId: id })) as { error?: string }; if (r.error) status.textContent = r.error; await refresh(); })(); });
-      found.append(document.createTextNode(`Found your Slack link from ${s.suggested.from}: ${id} · `), use);
+      found.append(document.createTextNode(`Found your Slack link from ${s.suggested.from} · `), use);
     }
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
