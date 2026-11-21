@@ -837,8 +837,9 @@ resolver.define('decisionRegister', async ({ payload }) => {
   return { projects, rows: perIssue.flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), more, chain };
 });
 // "Because: …" and "Not taken: …" read from a decision's text, as the panel reads them; the decision is what is left.
-const clauseOf = (text, name) => new RegExp(`\\b${name}:\\s*(.+?)\\s*(?=\\b(?:because|not taken):|$)`, 'is').exec(text ?? '')?.[1]?.trim().replace(/\.$/, '') ?? '';
-const decisionText = (text) => firstLine((text ?? '').replace(/\b(because|not taken):\s*.+?(?=\b(?:because|not taken):|$)/gis, '').trim()).replace(/\.$/, '');
+// A clause ends at the next clause or the paragraph break, so "Recorded from Slack by …" stays out of it.
+const clauseOf = (text, name) => new RegExp(`\\b${name}:\\s*(.+?)\\s*(?=\\b(?:because|not taken):|\\n\\s*\\n|$)`, 'is').exec(text ?? '')?.[1]?.trim().replace(/\.$/, '') ?? '';
+const decisionText = (text) => firstLine((text ?? '').replace(/\b(because|not taken):\s*.+?(?=\b(?:because|not taken):|\n\s*\n|$)/gis, '').trim()).replace(/\.$/, '');
 
 // Explicit pick: this Decided settles that Open question.
 resolver.define('settle', async ({ payload }) => {

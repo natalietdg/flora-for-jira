@@ -108,9 +108,16 @@ describe('the register counts what it shows and names the person', () => {
     const { rows, chain } = await call('decisionRegister', { projects: ['KAN'] });
     const slack = rows.find((r) => r.text.startsWith('ship Friday'));
     expect([slack.who, slack.recordedBy]).toEqual(['Dana', 'Dana']);
+    expect(slack.because).toBe('the fix landed'); // stops at the paragraph break, before "Recorded from Slack by Dana"
     expect(rows.map((r) => r.who)).not.toContain('Petal for Jira');
     expect(states.chainLine(chain, rows)).toBe('Edit history chain verified · 2 decisions · 1 edit');
     expect(states.chainLine(chain, [slack])).toBe('Edit history chain verified · 1 decision · 0 edits');
+  });
+  it('a Slack decision\'s Not taken stops at its paragraph, not at the end of the comment', async () => {
+    jira.comments['KAN-9'] = [app('c5', 14, '**Decided:** ship Friday. Not taken: wait for Monday.\n\nRecorded from Slack by Dana.')];
+    jira.search = () => [{ key: 'KAN-9', fields: { summary: 'Retry', project: { key: 'KAN' }, issuetype: { name: 'Task' } }, properties: {} }];
+    const { rows: [row] } = await call('decisionRegister', { projects: ['KAN'] });
+    expect([row.text, row.notTaken]).toEqual(['ship Friday', 'wait for Monday']);
   });
 });
 
