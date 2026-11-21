@@ -99,11 +99,21 @@ export function waitingOn(me, issues) {
   return [...rows.values()].sort((a, b) => age(a) - age(b));
 }
 
-// An across row's label: its kind, or for a Jira-linked blocker the blocker line ("Blocked by KAN-8 · root PAY-398").
-const acrossLabel = (r) => (r.kind === 'Waiting' ? `${(r.waitingOn ?? 'blocked').charAt(0).toUpperCase()}${(r.waitingOn ?? 'blocked').slice(1)}` : r.kind);
+// An across row's label and text. A Jira-linked blocker reads as the blocker line ("Blocked by KAN-8 · root PAY-398");
+// a Blocked comment that names issues reads "Blocked on PAY-398" (on: the comment's word, by: a Jira link), and its
+// text drops the leading "on PAY-398," it would otherwise repeat.
+const capital = (s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
+function acrossView(r) {
+  if (r.kind === 'Waiting') return { label: capital(r.waitingOn ?? 'blocked'), text: r.text };
+  if (r.kind !== 'Blocked') return { label: r.kind, text: r.text };
+  const named = [...new Set(r.text?.match(ISSUE_KEY) ?? [])].filter((k) => k !== r.issueKey);
+  if (!named.length) return { label: 'Blocked', text: r.text };
+  const rest = r.text.replace(/^\s*on\s+[A-Z][A-Z0-9]{1,9}-\d{1,6}(?:\s*(?:,|and)\s*[A-Z][A-Z0-9]{1,9}-\d{1,6})*\s*[,:]?\s*/, '');
+  return { label: `Blocked on ${named.join(', ')}`, text: rest ? capital(rest) : r.text };
+}
 const FOCUS_LZ = { Blocked: 'blocked', Waiting: 'blocked', Next: 'next', 'Open question': 'open' };
 // An across row as a focus chip: the same label and text Your list shows.
-export const focusItemOf = (r) => ({ ref: r.ref, issueKey: r.issueKey, kind: acrossLabel(r), text: r.text, who: r.who, lz: FOCUS_LZ[r.kind] ?? 'next' });
+export const focusItemOf = (r) => { const v = acrossView(r); return { ref: r.ref, issueKey: r.issueKey, kind: v.label, text: v.text, who: r.who, lz: FOCUS_LZ[r.kind] ?? 'next' }; };
 // Placed chips keep the text they had when placed; on read they take the live row with the same ref, and a placed next
 // step takes its issue's current one. Anything with no live row stays as the person placed it.
 export function refreshLanes(focus, across = []) {
@@ -128,7 +138,7 @@ const WAITING_GROUP = { blocker: 0, link: 0, owner: 1, slack: 3 };
 const WAITING_LABEL = { blocker: 'Your issue blocks this', link: 'Your issue blocks this', owner: 'Yours to do', slack: 'Link to question' };
 export function myList(across = [], waiting = []) {
   const items = [
-    ...across.map((r) => ({ key: r.issueKey, summary: r.summary, label: acrossLabel(r), text: r.text, who: r.who, since: r.since, group: ACROSS_GROUP[r.kind] ?? 1, linked: Boolean(r.linked) })),
+    ...across.map((r) => ({ key: r.issueKey, summary: r.summary, ...acrossView(r), who: r.who, since: r.since, group: ACROSS_GROUP[r.kind] ?? 1, linked: Boolean(r.linked) })),
     ...waiting.map((r) => ({ key: r.key, summary: r.summary, label: WAITING_LABEL[r.kind], text: r.line, who: r.by ?? 'Jira link', since: r.since, group: WAITING_GROUP[r.kind] ?? 1 })),
   ];
   const age = (i) => (i.since ? Date.parse(i.since) : Infinity);
@@ -270,8 +280,22 @@ export const alertKey = (a) => `alert:${a.issueKey}:${a.decidedId}:${a.holdsUpTo
 // Changed under you: at most five things that moved under the person's work, each with its evidence, oldest first in
 // a fixed order (a decision to review, an anchor touched, a page changed, a follow-up gone quiet). The rest are counted.
 const CHANGED_ORDER = { review: 0, anchor: 1, page: 2, followup: 3 };
+// A decision shows once however many hits it has: its latest, with "· N earlier". Ids are anchor:ISSUE:DECISION:….
+// Putting away that row puts away the decision; Still holds clears every hit up to it.
+function foldAnchors(items) {
+  const latest = new Map();
+  const count = new Map();
+  for (const i of items) {
+    if (i.kind !== 'anchor') continue;
+    const group = i.id.split(':').slice(0, 3).join(':');
+    count.set(group, (count.get(group) ?? 0) + 1);
+    if (!latest.has(group) || Date.parse(i.at ?? '') > Date.parse(latest.get(group).at ?? '')) latest.set(group, i);
+  }
+  const folded = [...latest.entries()].map(([group, i]) => (count.get(group) > 1 ? { ...i, evidence: `${i.evidence} · ${count.get(group) - 1} earlier` } : i));
+  return [...items.filter((i) => i.kind !== 'anchor'), ...folded];
+}
 export function changedList(items, cleared = {}, limit = 5) {
-  const open = items.filter((i) => !cleared[i.id]);
+  const open = foldAnchors(items).filter((i) => !cleared[i.id]);
   const age = (i) => (i.at ? Date.parse(i.at) : Infinity);
   open.sort((a, b) => (CHANGED_ORDER[a.kind] ?? 9) - (CHANGED_ORDER[b.kind] ?? 9) || age(a) - age(b));
   return { shown: open.slice(0, limit), more: Math.max(0, open.length - limit) };

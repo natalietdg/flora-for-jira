@@ -25,7 +25,7 @@ module.exports = [
     await t.expectText('.anchor-hit', ['ANCHOR CHANGED', 'PR #231 changed MAX_RETRIES']);
     await t.expectNoText('.anchor-hit', 'NEEDS REVIEW');
     await page.goto(`${ctx.base}?demo=focus${ctx.theme === 'dark' ? '&theme=dark' : ''}`);
-    await t.expectText('section.changed .changed-row:has-text("PR #231")', 'ANCHOR CHANGED');
+    await t.expectText('section.changed .changed-row:has-text("PR #236")', ['ANCHOR CHANGED', '· 1 earlier']); // round 11: one row per decision, its latest hit
   } },
   { name: 'r10-ux-01 an anchor named without a PR reads named, not changed', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
     await page.locator('.card-decided').first().hover();

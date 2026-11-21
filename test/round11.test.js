@@ -257,3 +257,21 @@ describe('a seed cut off after its picks were saved', () => {
     expect(result.key).not.toBe('KAN-15'); // the next press makes a new sample
   });
 });
+
+// Live: KAN-15 showed two ANCHOR CHANGED rows for one decision, and Your list mixed "BLOCKED BY KAN-3" with "BLOCKED · on PAY-398, …".
+describe('one row per decision, one blocked label style', () => {
+  it('folds a decision\'s anchor hits into its latest, counting the earlier ones', () => {
+    const hit = (id, evidence, at) => ({ id, kind: 'anchor', key: 'KAN-15', text: 'max 3 retries', evidence, url: null, at, clear: { action: 'stillHolds' } });
+    const page = { id: 'page:KAN-15:77:6', kind: 'page', key: 'KAN-15', text: 'v6', evidence: '', url: null, at: '2026-11-10T00:00:00Z', clear: {} };
+    const { shown, more } = states.changedList([hit('anchor:KAN-15:c5:c38', 'PR #231 changed MAX_RETRIES', '2026-11-20T00:00:00Z'), hit('anchor:KAN-15:c5:KAN-3:c2', 'KAN-3 · PR #236 changed MAX_RETRIES', '2026-11-21T00:00:00Z'), page]);
+    expect(shown.map((i) => `${i.kind}:${i.evidence}`)).toEqual(['anchor:KAN-3 · PR #236 changed MAX_RETRIES · 1 earlier', 'page:']);
+    expect(more).toBe(0);
+    expect(states.changedList([hit('anchor:KAN-15:c5:c38', 'x', '2026-11-20T00:00:00Z'), hit('anchor:KAN-15:c5:c40', 'y', '2026-11-21T00:00:00Z')], { 'anchor:KAN-15:c5:c40': { reason: 'fine' } }).shown).toEqual([]); // put away is the whole decision
+  });
+  it('a Blocked comment that names an issue reads "Blocked on PAY-398", its wording without the repeated "on PAY-398,"', () => {
+    const row = (text) => states.myList([{ ref: 'KAN-7|blocked:c9', issueKey: 'KAN-7', summary: 'Retry', kind: 'Blocked', text, who: 'Natalie', since: '2026-11-14T00:00:00Z' }])[0];
+    expect([row('on PAY-398, we need the idempotency keys before any retry is safe.').label, row('on PAY-398, we need the idempotency keys before any retry is safe.').text]).toEqual(['Blocked on PAY-398', 'We need the idempotency keys before any retry is safe.']);
+    expect([row('waiting on legal sign-off').label, row('waiting on legal sign-off').text]).toEqual(['Blocked', 'waiting on legal sign-off']);
+    expect(row('on KAN-7 and PAY-398: keys first').label).toBe('Blocked on PAY-398'); // its own key is not a blocker
+  });
+});

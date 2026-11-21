@@ -1090,7 +1090,7 @@ function anchorHitBox(item: Stated, hits: ReturnType<typeof decisionHits>): HTML
   const line = el('p', 'small');
   line.append(lozenge('Anchor changed', 'warn'), ' '); // the same word My focus uses for this rule
   if (last.pr?.url) { const a = el('a', 'row-link', last.pr.label); a.href = last.pr.url; a.target = '_blank'; a.rel = 'noopener'; line.append(a); } else line.append(last.pr?.label ?? `${last.by}'s comment`);
-  line.append(` ${anchorVerb(last)} ${last.anchors.join(', ')} · ${when(last.at)}${hits.length > 1 ? ` · +${hits.length - 1} more` : ''}`);
+  line.append(` ${anchorVerb(last)} ${last.anchors.join(', ')} · ${when(last.at)}${hits.length > 1 ? ` · ${hits.length - 1} earlier` : ''}`); // as My focus says it
   const holds = el('button', 'link', 'Still holds'); holds.type = 'button';
   holds.addEventListener('click', () => void stillHolds(item.id, last.at));
   box.append(line, holds);
