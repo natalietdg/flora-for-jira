@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockerCleared, blockerText, clauseOf, digestSignature, digestText, glanceStatus, historyLine, holderOf, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClauses } from './states.js';
+import { ALERT_MARK, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClauses } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
@@ -584,16 +584,16 @@ export async function morningDigest() {
 // The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
 // My focus on day one: the Next, Open and Blocked items on issues you are assigned or reported, not yet placed.
 // Still nothing inferred: each item is a state a person wrote; the page only gathers them for you to place.
-const LZ = { Blocked: 'blocked', Waiting: 'blocked', Next: 'next', 'Open question': 'open' };
 resolver.define('myFocus', async ({ context }) => {
   const me = await currentUser();
   const read = commentReader();
   const loaded = [];
-  const [focus, { rows: across, error: acrossError }, waiting] = await Promise.all([readFocus(me.accountId), acrossMyIssues(read, loaded), waitingRows(me, read)]);
+  const [stored, { rows: across, error: acrossError }, waiting] = await Promise.all([readFocus(me.accountId), acrossMyIssues(read, loaded), waitingRows(me, read)]);
+  const focus = refreshLanes(stored, across); // placed chips read as Your list does now, not as when they were placed
   const [changed, reviews, prs] = await Promise.all([changedUnderYou(me, loaded, read), reviewerFields().then((fields) => reviewsFor(me, fields)), prReviews(me, context?.cloudId, loaded)]);
   if (prs.length) reviews.rows = [...prs, ...reviews.rows].slice(0, 5);
   const placed = new Set([...focus.lanes.today, ...focus.lanes.tomorrow, ...focus.lanes.later].map((i) => i.ref));
-  const candidates = across.filter((i) => !placed.has(i.ref)).map((i) => ({ ref: i.ref, issueKey: i.issueKey, kind: i.kind, text: i.text, who: i.who, lz: LZ[i.kind] ?? 'next' }));
+  const candidates = across.filter((i) => !placed.has(i.ref)).map(focusItemOf);
   return { me, focus, candidates, across, acrossError, waiting: waiting.rows, waitingError: waiting.error, changed, reviews };
 });
 
@@ -1005,50 +1005,104 @@ resolver.define('askOwner', async ({ payload }) => {
 });
 
 // One click from the panel's empty state: a sample issue with its forty-comment thread, a dependent issue that
-// blocks it, and the picks already made (the decision settles the question, touches the dependent), so the first
-// screen is the hero, a decision with its question, and a Needs review flag, not an empty "Mark as".
-resolver.define('seedSample', async ({ payload }) => {
-  const { projectKey } = payload;
+// blocks it, and the picks already made (the decision settles the question, touches the dependent, rests on an anchor),
+// so the first screen is the hero, a decision with its question, and a Needs review flag, not an empty "Mark as".
+// Built in steps: each call stops starting work after SEED_BUDGET_MS, well inside Forge's 25 s, and the panel calls again.
+// Each step reads from Jira where the sample stands, so a step that timed out, or a seed cut off before steps existed,
+// is finished rather than started again.
+const SEED_BUDGET_MS = 12000;
+const DEPENDENT_SUMMARY = 'Webhook retries';
+const seedKey = (projectKey) => `seed:${projectKey}`; // → { dependent, key, unmarked } while a seed is unfinished
+const SEED_TOTAL = 3 + sampleComments().length + 2 + 1 + sampleUnmarked().length; // issues and link, thread, picks and follow-up, unmarked issue and its thread
+const plainDoc = (text) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+// A sample an earlier seed left half made in the last two days: the newest one, when it has no picks saved or lacks the
+// follow-up comment that ends the thread; and the dependent it links to (or, before the link, the issue created just before it).
+async function partialSample(projectKey) {
+  const { issues } = await searchAll(`project = "${projectKey}" AND summary ~ "\\"${SAMPLE_SUMMARY}\\"" AND created >= -2d ORDER BY created DESC`, 'summary,issuelinks', { cap: 5 });
+  const partial = issues.find((i) => i.fields?.summary === SAMPLE_SUMMARY);
+  if (!partial) return null;
+  if (partial.properties?.[PROPERTY] && (await readComments(partial.key)).some((c) => c.markdown.includes(SAMPLE_ANCHOR_FOLLOWUP))) return null; // finished
+  let dependent = linksOf(partial).find((l) => /blocked by/i.test(l.relation ?? '') && l.summary === DEPENDENT_SUMMARY)?.key ?? null;
+  if (!dependent) {
+    const before = `${projectKey}-${Number(partial.key.split('-')[1]) - 1}`;
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${before}?fields=summary`);
+    if (res.ok && (await res.json()).fields?.summary === DEPENDENT_SUMMARY) dependent = before;
+  }
+  return { key: partial.key, dependent };
+}
+async function seedStep(projectKey) {
+  const started = Date.now();
+  const inTime = () => Date.now() - started < SEED_BUDGET_MS;
   const me = await currentUser();
   // Routes are literal templates: Forge refuses a path assembled from a variable that contains a slash.
-  const post = (url, body) => api.asUser().requestJira(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const issue = async (summary, description) => {
-    const res = await post(route`/rest/api/3/issue`, { fields: { project: { key: projectKey }, summary, description, issuetype: { name: 'Task' } } });
-    if (!res.ok) throw new Error(`Jira ${res.status} creating “${summary}”`);
-    return (await res.json()).key;
+  const post = async (url, body, what) => {
+    const res = await api.asUser().requestJira(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(`Jira ${res.status} ${what}`);
+    return res; // a link comes back 201 with an empty body, so only a create reads it
   };
-  try {
-    // The dependent first, so its last update is older than the decision that touches it.
-    const dependent = await issue('Webhook retries', { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Retry webhook deliveries with the same budget as payouts. Created by Flora as sample affected work.' }] }] });
-    const key = await issue(SAMPLE_SUMMARY, SAMPLE_DESCRIPTION);
-    // Jira reads a Blocks link as 'inward blocks outward': the dependent is inward, so the sample 'is blocked by' it.
-    await post(route`/rest/api/3/issueLink`, { type: { name: 'Blocks' }, inwardIssue: { key: dependent }, outwardIssue: { key } });
-    let openId = null, decidedId = null;
-    for (const comment of sampleComments(dependent)) {
-      const res = await post(route`/rest/api/3/issue/${key}/comment`, { body: commentBody(comment.text) });
-      if (!res.ok) return { error: `Jira ${res.status} adding a comment to ${key}`, key };
-      const { id } = await res.json();
-      if (!openId && /^\*\*Open/.test(comment.text)) openId = id;
-      if (!decidedId && /^\*\*Decided/.test(comment.text)) decidedId = id;
-    }
+  const create = async (summary, description) => (await (await post(route`/rest/api/3/issue`, { fields: { project: { key: projectKey }, summary, description, issuetype: { name: 'Task' } } }, `creating “${summary}”`)).json()).key;
+  const job = (await kvs.get(seedKey(projectKey))) ?? (await partialSample(projectKey)) ?? {};
+  const save = () => kvs.set(seedKey(projectKey), job);
+  let done = 0;
+  const more = () => ({ more: true, key: job.key ?? null, progress: { done, total: SEED_TOTAL } });
+  // The dependent first, so its last update is older than the decision that touches it.
+  if (!job.dependent) { job.dependent = await create(DEPENDENT_SUMMARY, plainDoc('Retry webhook deliveries with the same budget as payouts. Created by Flora as sample affected work.')); await save(); }
+  done += 1;
+  if (!job.key) { job.key = await create(SAMPLE_SUMMARY, SAMPLE_DESCRIPTION); await save(); }
+  done += 1;
+  const { key, dependent } = job;
+  const self = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=issuelinks`);
+  // Jira reads a Blocks link as 'inward blocks outward': the dependent is inward, so the sample 'is blocked by' it.
+  if (!linksOf(self.ok ? await self.json() : {}).some((l) => l.key === dependent)) await post(route`/rest/api/3/issueLink`, { type: { name: 'Blocks' }, inwardIssue: { key: dependent }, outwardIssue: { key } }, `linking ${key} to ${dependent}`);
+  done += 1;
+  // The thread goes on from the comments already there, in order, so a cut-off seed never repeats one.
+  const thread = sampleComments(dependent);
+  let comments = await readComments(key);
+  done += Math.min(comments.length, thread.length);
+  for (let i = comments.length; i < thread.length; i += 1) {
+    if (!inTime()) return more();
+    await post(route`/rest/api/3/issue/${key}/comment`, { body: commentBody(thread[i].text) }, `adding a comment to ${key}`);
+    done += 1;
+  }
+  if (!inTime()) return more();
+  if (!Object.keys((await readOverlay(key)).anchors ?? {}).length) {
+    comments = await readComments(key);
+    const first = (state) => comments.find((c) => ownState(c.markdown).state === state)?.id ?? null;
+    const openId = first('open'), decidedId = first('decided');
     const at = new Date().toISOString();
     const overlay = { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} };
     if (decidedId && openId) overlay.settles[decidedId] = openId;
     if (decidedId) { overlay.touches[decidedId] = { keys: [dependent], by: me.displayName, at }; overlay.owners[decidedId] = { accountId: me.accountId, name: me.displayName, by: me.displayName, at }; overlay.anchors = { [decidedId]: { items: SAMPLE_ANCHORS, by: me.displayName, at } }; }
     await writeOverlay(key, overlay);
-    await refreshIndex(key, await readComments(key), overlay); // floraTouches finds the decision before anyone opens it
-    // Posted after the anchor is saved, so the comment trigger reads the anchored overlay and the panel shows Anchor changed.
-    await post(route`/rest/api/3/issue/${key}/comment`, { body: commentBody(SAMPLE_ANCHOR_FOLLOWUP) });
-    // The unmarked thread: plain comments, no labels, no overlay.
-    const unmarked = await issue(UNMARKED_SUMMARY, { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A sample thread nobody has marked yet. Created by Flora.' }] }] });
-    for (const text of sampleUnmarked()) {
-      const res = await post(route`/rest/api/3/issue/${unmarked}/comment`, { body: commentBody(text) });
-      if (!res.ok) return { error: `Jira ${res.status} adding a comment to ${unmarked}`, key, dependent, unmarked };
-    }
-    return { key, dependent, unmarked };
-  } catch (e) {
-    return { error: e.message };
+    await refreshIndex(key, comments, overlay); // floraTouches finds the decision before anyone opens it
   }
+  done += 1;
+  // Posted after the anchor is saved, so the comment trigger reads the anchored overlay and the panel shows Anchor changed.
+  if (!comments.some((c) => c.markdown.includes(SAMPLE_ANCHOR_FOLLOWUP))) {
+    if (!inTime()) return more();
+    await post(route`/rest/api/3/issue/${key}/comment`, { body: commentBody(SAMPLE_ANCHOR_FOLLOWUP) }, `adding a comment to ${key}`);
+  }
+  done += 1;
+  // The unmarked thread: plain comments, no labels, no overlay.
+  if (!job.unmarked) {
+    if (!inTime()) return more();
+    job.unmarked = await create(UNMARKED_SUMMARY, plainDoc('A sample thread nobody has marked yet. Created by Flora.'));
+    await save();
+  }
+  done += 1;
+  const plainThread = sampleUnmarked();
+  const already = (await readComments(job.unmarked)).length;
+  done += Math.min(already, plainThread.length);
+  for (let i = already; i < plainThread.length; i += 1) {
+    if (!inTime()) return more();
+    await post(route`/rest/api/3/issue/${job.unmarked}/comment`, { body: commentBody(plainThread[i]) }, `adding a comment to ${job.unmarked}`);
+    done += 1;
+  }
+  await kvs.delete(seedKey(projectKey));
+  return { key, dependent, unmarked: job.unmarked, progress: { done, total: SEED_TOTAL } };
+}
+resolver.define('seedSample', async ({ payload }) => {
+  try { return await seedStep(payload.projectKey); } catch (e) { return { error: e.message }; }
 });
 
 export const handler = resolver.getDefinitions();
@@ -1142,10 +1196,10 @@ export async function recordDecision(payload) {
 // The Rovo action and MCP tool: "what is my focus today", as the person placed it. Empty lanes stay empty.
 export async function getMyFocus() {
   const me = await currentUser();
-  const focus = await readFocus(me.accountId);
   const lane = (items) => items.map((i) => `${i.issueKey}: ${i.kind} · ${i.text}`);
   // The same merged list the My focus page shows (myList over across and waiting), so Rovo and the page never disagree.
-  const [across, waiting] = await Promise.all([acrossMyIssues(), waitingRows(me)]);
+  const [stored, across, waiting] = await Promise.all([readFocus(me.accountId), acrossMyIssues(), waitingRows(me)]);
+  const focus = refreshLanes(stored, across.rows);
   const yourList = myList(across.rows, waiting.rows).map((i) => `${i.key}: ${i.label} · ${i.text}${i.more ? ` (+${i.more} more: ${i.others.map((o) => `${o.label} · ${o.text}`).join('; ')})` : ''}`);
   const errors = [across.error, waiting.error].filter(Boolean);
   return { setOn: focus.date, today: lane(focus.lanes.today), tomorrow: lane(focus.lanes.tomorrow), later: lane(focus.lanes.later), yourList, ...(errors.length ? { error: errors.join(' · ') } : {}) };

@@ -7,16 +7,27 @@ export const secrets = {};
 export const T = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00.000+0000`;
 export const adf = (text) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 export const jira = { properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [] };
-const FRESH = () => ({ properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], me: null, keepPosts: false, calls: [], created: 0 });
+const FRESH = () => ({ properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], me: null, keepPosts: false, calls: [], created: 0, clock: 0, latency: 0 });
 const respond = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // `calls` logs each request as it starts and each comment read as it finishes, so a test can see what ran in parallel.
 export const requestJira = vi.fn(async (path, init = {}) => {
   jira.calls.push(`${init.method ?? 'GET'} ${path}`);
+  jira.clock += jira.latency; // a fake clock: each Jira call costs `latency` ms, for tests of the 25 s limit
   await tick();
   if (path.startsWith('/rest/api/3/myself')) return jira.me ? respond(200, jira.me) : respond(404, {});
-  if (init.method === 'POST' && /^\/rest\/api\/3\/issue(\?|$)/.test(path)) { const project = JSON.parse(init.body).fields.project.key; jira.created += 1; return respond(201, { key: `${project}-${jira.created}` }); }
-  if (path.startsWith('/rest/api/3/issueLink')) return respond(201, {});
+  if (init.method === 'POST' && /^\/rest\/api\/3\/issue(\?|$)/.test(path)) {
+    const { project, summary } = JSON.parse(init.body).fields;
+    jira.created += 1;
+    const key = `${project.key}-${jira.created}`;
+    jira.issues[key] = { key, fields: { summary, issuelinks: [] } };
+    return respond(201, { key });
+  }
+  if (path.startsWith('/rest/api/3/issueLink')) {
+    const { inwardIssue, outwardIssue } = JSON.parse(init.body); // Blocks: the outward issue is blocked by the inward one
+    jira.issues[outwardIssue.key]?.fields.issuelinks.push({ type: { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' }, inwardIssue: { key: inwardIssue.key, fields: { summary: jira.issues[inwardIssue.key]?.fields.summary ?? '', status: { statusCategory: { key: 'new' } } } } });
+    return { ok: true, status: 201, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } }; // Jira sends no body
+  }
   const prop = /\/rest\/api\/3\/issue\/([^/?]+)\/properties\/([^/?]+)/.exec(path);
   if (prop) {
     const [, key, name] = prop;

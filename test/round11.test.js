@@ -1,5 +1,5 @@
 // Round 11: findings from the live dev site on 2026-11-21. Each block was written before its fix and run red first.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { T, adf, comment, jira, resetFake } from './fake-forge.js';
 
 vi.mock('@forge/api', async () => (await import('./fake-forge.js')).forgeApi);
@@ -9,6 +9,7 @@ const states = await import('../src/states.js');
 const { adfToMarkdown } = await import('../src/adf.js');
 const { appendLedger } = await import('../src/ledger.js');
 const channels = await import('../src/channels.js');
+const { commentBody, sampleComments, sampleUnmarked, SAMPLE_SUMMARY } = await import('../src/sample.js');
 
 const call = (functionKey, payload = {}, context = {}) => handler({ call: { functionKey, payload }, context });
 const NAT = { accountId: 'nat', displayName: 'Natalie' };
@@ -174,5 +175,85 @@ describe('one clause reader for the register and the panel', () => {
   });
   it('leaves the decision and the paragraphs after it when the clauses are taken out', () => {
     expect(states.withoutClauses(slack)).toBe('ship Friday.\n\nRecorded from Slack by Dana.');
+  });
+});
+
+// A chip placed in Today keeps the text it had when placed: KAN-9's said "once PAY-431 is merged" after the thread moved on.
+describe('placed focus items follow the live list', () => {
+  const live = [{ ref: 'KAN-9|next:c2', issueKey: 'KAN-9', kind: 'Waiting', waitingOn: 'blocked by KAN-8', text: 'roll the flag to 10% once KAN-8 is merged', who: 'Natalie' }];
+  const stale = { ref: 'KAN-9|next:c1', issueKey: 'KAN-9', kind: 'Next', text: 'roll the flag to 10% once PAY-431 is merged', who: 'Natalie', lz: 'next' };
+  const focus = (items) => ({ date: '2026-11-21', expanded: true, lanes: { today: items, tomorrow: [], later: [] } });
+  it('a placed Next takes its issue\'s live next step and blocker line; anything else stays as placed', () => {
+    const other = { ref: 'KAN-3|open:c9', issueKey: 'KAN-3', kind: 'Open question', text: 'which budget?', who: 'Sam', lz: 'open' };
+    expect(states.refreshLanes(focus([stale, other]), live).lanes.today).toEqual([
+      { ref: 'KAN-9|next:c2', issueKey: 'KAN-9', kind: 'Blocked by KAN-8', text: 'roll the flag to 10% once KAN-8 is merged', who: 'Natalie', lz: 'blocked' },
+      other,
+    ]);
+  });
+  it('Rovo\'s "what is my focus today" reads the refreshed lane', async () => {
+    jira.comments['KAN-9'] = [comment('c1', 'nat', 'Natalie', 4, '**Next:** roll the flag to 10% once PAY-431 is merged'), comment('c2', 'nat', 'Natalie', 14, '**Next:** roll the flag to 10% once KAN-8 is merged')];
+    jira.search = () => [{ key: 'KAN-9', fields: { summary: 'Retry', issuelinks: [blockedBy('KAN-8')], status: { name: 'To Do', statusCategory: { key: 'new' } } }, properties: {} }];
+    await (await import('./fake-forge.js')).store.set('focus:nat', focus([stale]));
+    expect((await getMyFocus()).today).toEqual(['KAN-9: Blocked by KAN-8 · roll the flag to 10% once KAN-8 is merged']);
+  });
+});
+
+// "Create sample issue" timed out at Forge's 25 s limit and left KAN-14 and KAN-15 half made.
+describe('the sample seed fits the time limit and finishes a partial sample', () => {
+  const LIMIT = 20000; // well inside Forge's 25 s
+  const seedUntilDone = async () => {
+    const calls = [];
+    for (let n = 0; n < 20; n += 1) {
+      const start = jira.clock;
+      const result = await call('seedSample', { projectKey: 'KAN' });
+      calls.push(jira.clock - start);
+      if (result.error) throw new Error(result.error);
+      if (!result.more) return { result, calls };
+    }
+    throw new Error('seed never finished');
+  };
+  const thread = (key) => jira.comments[key].map((c) => adfToMarkdown(c.body));
+  beforeEach(() => { jira.keepPosts = true; jira.latency = 500; vi.spyOn(Date, 'now').mockImplementation(() => Date.parse('2026-11-21T12:00:00.000Z') + jira.clock); });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('builds the sample in steps that each stay well under 25 s, and the result is whole', async () => {
+    const { result, calls } = await seedUntilDone();
+    expect(Math.max(...calls)).toBeLessThan(LIMIT);
+    expect(thread(result.key)).toHaveLength(41);
+    expect(Object.values(jira.properties[`${result.key}/petal-overlay`].anchors)[0].items).toEqual(['MAX_RETRIES']);
+    expect(thread(result.unmarked)).toHaveLength(sampleUnmarked().length);
+    expect(jira.created).toBe(3);
+  });
+
+  it('finishes a sample a timed-out seed left behind, with no duplicate issues or comments', async () => {
+    const posted = sampleComments('KAN-14').slice(0, 12);
+    jira.issues['KAN-14'] = { key: 'KAN-14', fields: { summary: 'Webhook retries', issuelinks: [] } };
+    jira.issues['KAN-15'] = { key: 'KAN-15', fields: { summary: SAMPLE_SUMMARY, issuelinks: [] } };
+    jira.comments['KAN-15'] = posted.map((c, i) => ({ id: `old${i}`, author: { ...NAT, accountType: 'atlassian' }, created: c.at, body: commentBody(c.text) }));
+    jira.created = 15;
+    jira.search = (jql) => (jql.includes(SAMPLE_SUMMARY) ? [{ key: 'KAN-15', fields: jira.issues['KAN-15'].fields, properties: {} }] : []);
+    const { result } = await seedUntilDone();
+    expect([result.key, result.dependent]).toEqual(['KAN-15', 'KAN-14']);
+    expect(thread('KAN-15').slice(0, 40)).toEqual(sampleComments('KAN-14').map((c) => adfToMarkdown(commentBody(c.text))));
+    expect(thread('KAN-15')).toHaveLength(41);
+    expect(jira.issues['KAN-15'].fields.issuelinks.map((l) => l.inwardIssue.key)).toEqual(['KAN-14']);
+    expect(Object.values(jira.issues).filter((i) => i.fields.summary === SAMPLE_SUMMARY)).toHaveLength(1);
+  });
+});
+describe('a seed cut off after its picks were saved', () => {
+  afterEach(() => vi.restoreAllMocks());
+  it('is finished too, and a finished sample is left alone', async () => {
+    jira.keepPosts = true;
+    jira.issues['KAN-14'] = { key: 'KAN-14', fields: { summary: 'Webhook retries', issuelinks: [] } };
+    jira.issues['KAN-15'] = { key: 'KAN-15', fields: { summary: SAMPLE_SUMMARY, issuelinks: [] } };
+    jira.comments['KAN-15'] = sampleComments('KAN-14').map((c, i) => ({ id: `old${i}`, author: { ...NAT, accountType: 'atlassian' }, created: c.at, body: commentBody(c.text) }));
+    jira.properties['KAN-15/petal-overlay'] = { anchors: { old5: { items: ['MAX_RETRIES'] } } };
+    jira.created = 15;
+    jira.search = (jql) => (jql.includes(SAMPLE_SUMMARY) ? [{ key: 'KAN-15', fields: jira.issues['KAN-15'].fields, properties: { 'petal-overlay': jira.properties['KAN-15/petal-overlay'] } }] : []);
+    let result = { more: true };
+    for (let n = 0; n < 5 && result.more; n += 1) result = await call('seedSample', { projectKey: 'KAN' });
+    expect([result.key, jira.comments['KAN-15'].length, jira.created]).toEqual(['KAN-15', 41, 16]); // only the unmarked sample is new
+    result = await call('seedSample', { projectKey: 'KAN' });
+    expect(result.key).not.toBe('KAN-15'); // the next press makes a new sample
   });
 });

@@ -99,6 +99,27 @@ export function waitingOn(me, issues) {
   return [...rows.values()].sort((a, b) => age(a) - age(b));
 }
 
+// An across row's label: its kind, or for a Jira-linked blocker the blocker line ("Blocked by KAN-8 · root PAY-398").
+const acrossLabel = (r) => (r.kind === 'Waiting' ? `${(r.waitingOn ?? 'blocked').charAt(0).toUpperCase()}${(r.waitingOn ?? 'blocked').slice(1)}` : r.kind);
+const FOCUS_LZ = { Blocked: 'blocked', Waiting: 'blocked', Next: 'next', 'Open question': 'open' };
+// An across row as a focus chip: the same label and text Your list shows.
+export const focusItemOf = (r) => ({ ref: r.ref, issueKey: r.issueKey, kind: acrossLabel(r), text: r.text, who: r.who, lz: FOCUS_LZ[r.kind] ?? 'next' });
+// Placed chips keep the text they had when placed; on read they take the live row with the same ref, and a placed next
+// step takes its issue's current one. Anything with no live row stays as the person placed it.
+export function refreshLanes(focus, across = []) {
+  const byRef = new Map(across.map((r) => [r.ref, r]));
+  const nextOf = new Map(across.filter((r) => r.ref.includes('|next:')).map((r) => [r.issueKey, r]));
+  const lanes = {};
+  for (const [lane, items] of Object.entries(focus.lanes)) {
+    const seen = new Set();
+    lanes[lane] = items.map((item) => {
+      const live = byRef.get(item.ref) ?? (item.ref?.includes('|next:') ? nextOf.get(item.issueKey) : null);
+      return live ? focusItemOf(live) : item;
+    }).filter((item) => !seen.has(item.ref) && seen.add(item.ref));
+  }
+  return { ...focus, lanes };
+}
+
 // Your list: the across items (Blocked, Waiting, Next, Open question) and the waiting rows (blocker, link, owner, slack)
 // as one ranking. Fixed rule: stuck, then yours to do, then open questions, then decisions to link; oldest first in each.
 // Each issue shows once, as its highest-ranked item, with the others folded under it. Only the first row is red, and only when stuck.
@@ -107,7 +128,7 @@ const WAITING_GROUP = { blocker: 0, link: 0, owner: 1, slack: 3 };
 const WAITING_LABEL = { blocker: 'Your issue blocks this', link: 'Your issue blocks this', owner: 'Yours to do', slack: 'Link to question' };
 export function myList(across = [], waiting = []) {
   const items = [
-    ...across.map((r) => ({ key: r.issueKey, summary: r.summary, label: r.kind === 'Waiting' ? `${(r.waitingOn ?? 'blocked').charAt(0).toUpperCase()}${(r.waitingOn ?? 'blocked').slice(1)}` : r.kind, text: r.text, who: r.who, since: r.since, group: ACROSS_GROUP[r.kind] ?? 1, linked: Boolean(r.linked) })),
+    ...across.map((r) => ({ key: r.issueKey, summary: r.summary, label: acrossLabel(r), text: r.text, who: r.who, since: r.since, group: ACROSS_GROUP[r.kind] ?? 1, linked: Boolean(r.linked) })),
     ...waiting.map((r) => ({ key: r.key, summary: r.summary, label: WAITING_LABEL[r.kind], text: r.line, who: r.by ?? 'Jira link', since: r.since, group: WAITING_GROUP[r.kind] ?? 1 })),
   ];
   const age = (i) => (i.since ? Date.parse(i.since) : Infinity);

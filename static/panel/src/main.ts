@@ -1845,11 +1845,25 @@ function paint(): void {
     parts.push(el('p', 'muted', 'No comments yet'));
     const seed = el('button', 'button', 'Create sample issue');
     seed.type = 'button';
+    // The seed runs in steps that each fit Forge's time limit; the panel asks for the next until it is done. A step that
+    // fails or times out is asked again, since each step resumes from what is already in Jira.
     seed.addEventListener('click', async () => {
       seed.disabled = true;
       seed.textContent = 'Creating…';
-      const result = (await invoke('seedSample', { projectKey })) as { key?: string; dependent?: string; unmarked?: string; error?: string };
-      if (result.error || !result.key) { seed.textContent = result.error ?? 'Not created'; return; }
+      type SeedResult = { key?: string; dependent?: string; unmarked?: string; error?: string; more?: boolean; progress?: { done: number; total: number } };
+      let result: SeedResult = {};
+      for (let step = 0, fails = 0; step < 30; step += 1) {
+        try { result = (await invoke('seedSample', { projectKey })) as SeedResult; } catch { result = { error: 'Flora took too long' }; }
+        if (result.error) {
+          fails += 1;
+          if (fails < 3) { seed.textContent = 'Still creating… trying again'; continue; }
+          seed.textContent = `${result.error} · press to resume`; seed.disabled = false; return;
+        }
+        fails = 0;
+        if (!result.more) break;
+        if (result.progress) seed.textContent = `Creating… ${result.progress.done} of ${result.progress.total}`;
+      }
+      if (result.more || !result.key) { seed.textContent = 'Not finished · press to resume'; seed.disabled = false; return; }
       const created = el('p', 'muted'); created.append('Created ', issueLink(result.key), ' (marked)');
       if (result.unmarked) created.append(' and ', issueLink(result.unmarked), ' (unmarked)');
       seed.replaceWith(created);
