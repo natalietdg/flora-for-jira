@@ -285,6 +285,13 @@ export function chainLine(chain, rows) {
   const edits = rows.reduce((n, r) => n + (r.edits ?? 0), 0);
   return `Edit history chain verified · ${rows.length} decision${rows.length === 1 ? '' : 's'} · ${edits} edit${edits === 1 ? '' : 's'}`;
 }
+// "Because: …" and "Not taken: …" in a decision's text, read the same way by the register and the panel. A clause ends at
+// the next clause or the paragraph break, so "Recorded from Slack by …" stays out of it.
+const CLAUSE_END = '(?=\\b(?:because|not taken):|\\n\\s*\\n|$)';
+/** @param {string} text @param {'because' | 'not taken'} name */
+export const clauseOf = (text, name) => new RegExp(`\\b${name}:\\s*(.+?)\\s*${CLAUSE_END}`, 'is').exec(text ?? '')?.[1]?.trim().replace(/\.$/, '') ?? '';
+/** @param {string} text */
+export const withoutClauses = (text) => (text ?? '').replace(new RegExp(`\\s*\\b(?:because|not taken):\\s*.+?${CLAUSE_END}`, 'gis'), '').trim();
 // Who recorded a decision: the person, never the app. A Slack decision is posted by the app and names its recorder in
 // its last line; failing that, the decision's owner.
 const RECORDED_FROM_SLACK = /Recorded from Slack by (.+?)\.?\s*$/;

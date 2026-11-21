@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, anchorHits, anchorVerb, blockerCleared, chainLine, changedList, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { STATE_WORDS, anchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
 import { SAMPLE_CONCLUDED_TEXT, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -67,13 +67,11 @@ const initials = (name: string): string => name.split(/\s+/).map((w) => w[0] ?? 
 const ISSUE_KEY = /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g;
 const keysIn = (text: string): string[] => [...new Set(text.match(ISSUE_KEY) ?? [])].filter((k) => k !== issueKey);
 // "Not taken: …" is the one convention read from a decision's text: the options it ruled out, as the author wrote them.
-const NOT_TAKEN = /\bnot taken:\s*(.+?)\s*(?=\bbecause:|$)/is;
-const ruledOut = (text: string): string | null => NOT_TAKEN.exec(text)?.[1]?.trim().replace(/\.$/, '') ?? null;
-const withoutRuledOut = (text: string): string => text.replace(NOT_TAKEN, '').trim();
+const ruledOut = (text: string): string | null => clauseOf(text, 'not taken') || null;
 // "Because: …" is the other convention: why the chosen option won, as the author wrote it.
-const BECAUSE = /\bbecause:\s*(.+?)\s*(?=\bnot taken:|$)/is;
-const reasonOf = (text: string): string | null => BECAUSE.exec(text)?.[1]?.trim().replace(/\.$/, '') ?? null;
-const withoutReason = (text: string): string => withoutRuledOut(text).replace(BECAUSE, '').trim();
+// Both are read by the register's own reader (states.js), which stops at a paragraph break.
+const reasonOf = (text: string): string | null => clauseOf(text, 'because') || null;
+const withoutReason = (text: string): string => withoutClauses(text);
 // A precondition is shown only from a Jira link that says this issue is blocked; never from the wording of a comment.
 const BLOCKING = /^is blocked by$/i;
 

@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockerCleared, blockerText, digestSignature, digestText, glanceStatus, historyLine, holderOf, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn } from './states.js';
+import { ALERT_MARK, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockerCleared, blockerText, clauseOf, digestSignature, digestText, glanceStatus, historyLine, holderOf, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClauses } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
@@ -836,10 +836,8 @@ resolver.define('decisionRegister', async ({ payload }) => {
   const chain = { ok: !broken, records: chains.reduce((n, c) => n + c.records, 0), brokenAt: broken ? { key: broken.key, index: broken.brokenAt } : null };
   return { projects, rows: perIssue.flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), more, chain };
 });
-// "Because: …" and "Not taken: …" read from a decision's text, as the panel reads them; the decision is what is left.
-// A clause ends at the next clause or the paragraph break, so "Recorded from Slack by …" stays out of it.
-const clauseOf = (text, name) => new RegExp(`\\b${name}:\\s*(.+?)\\s*(?=\\b(?:because|not taken):|\\n\\s*\\n|$)`, 'is').exec(text ?? '')?.[1]?.trim().replace(/\.$/, '') ?? '';
-const decisionText = (text) => firstLine((text ?? '').replace(/\b(because|not taken):\s*.+?(?=\b(?:because|not taken):|\n\s*\n|$)/gis, '').trim()).replace(/\.$/, '');
+// The decision is what is left once its Because and Not taken are read out (clauseOf, shared with the panel).
+const decisionText = (text) => firstLine(withoutClauses(text)).replace(/\.$/, '');
 
 // Explicit pick: this Decided settles that Open question.
 resolver.define('settle', async ({ payload }) => {

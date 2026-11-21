@@ -165,3 +165,14 @@ describe('the discussion loads in one wave', () => {
     expect(flags).toBeLessThan(jira.calls.indexOf('read comments KAN-9'));
   });
 });
+
+// The panel's decision cards read Because and Not taken with their own patterns, which ran on into "Recorded from Slack by".
+describe('one clause reader for the register and the panel', () => {
+  const slack = 'ship Friday. Because: the fix landed. Not taken: wait for Monday.\n\nRecorded from Slack by Dana.';
+  it('reads each clause up to the next clause or the paragraph break', () => {
+    expect([states.clauseOf(slack, 'because'), states.clauseOf(slack, 'not taken'), states.clauseOf('ship it', 'because')]).toEqual(['the fix landed', 'wait for Monday', '']);
+  });
+  it('leaves the decision and the paragraphs after it when the clauses are taken out', () => {
+    expect(states.withoutClauses(slack)).toBe('ship Friday.\n\nRecorded from Slack by Dana.');
+  });
+});
