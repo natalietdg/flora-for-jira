@@ -185,6 +185,56 @@ export function guessable(markdown) {
   return !STATED.test(plain) && !/\?\s*$/.test(line) && !REPORTED.test(line) && !BLOCKER_LIKE.test(line) && !DECISION_LIKE.test(plain);
 }
 
+// A suggested answer for each open question: the decision or Next after it that shares the most words with it (two at
+// least), each used once. Only ever offered; a person presses Link as answer. Words compare on their first four letters.
+const STOP_WORDS = new Set('the a an and or of to in on at for is are be do does did we our us it its this that with by from as if just should would could can will what which who when how why not taken because get their own so than then'.split(' '));
+const wordsOf = (text) => new Set(((text ?? '').toLowerCase().match(/[a-z0-9%][a-z0-9%-]*/g) ?? [])
+  .filter((w) => w.length >= 2 && !STOP_WORDS.has(w)).map((w) => (/^\d/.test(w) ? w : w.slice(0, 4))));
+const shared = (a, b) => [...a].filter((w) => b.has(w)).length;
+const MIN_SHARED = 2;
+export function suggestAnswers(states) {
+  const candidates = [...states.decided.filter((d) => !d.settles), ...(states.next && !states.next.settles ? [states.next] : [])];
+  const pairs = states.open.flatMap((q) => candidates
+    .filter((c) => Date.parse(c.created) >= Date.parse(q.created))
+    .map((c) => ({ q, c, score: shared(wordsOf(q.text), wordsOf(c.text)), decided: c.state === 'decided' })))
+    .filter((p) => p.score >= MIN_SHARED)
+    .sort((a, b) => b.score - a.score || Number(b.decided) - Number(a.decided));
+  const offered = {};
+  const used = new Set();
+  for (const { q, c } of pairs) if (!offered[q.id] && !used.has(c.id)) { offered[q.id] = c; used.add(c.id); }
+  return offered;
+}
+
+// What blocks an issue, on every surface: its unfinished "is blocked by" links, then the issues its live Blocked
+// comments name that are not Done. Links carry `relation` (server) or `link` (panel).
+/** @param {{ self?: string | null, links?: any[], blocked?: { text: string }[], isDone?: (key: string) => boolean }} args */
+export function issueBlockers({ self = null, links = [], blocked = [], isDone = () => false }) {
+  const out = links.filter((l) => /^is blocked by$/i.test(l.relation ?? l.link ?? '') && l.category !== 'done')
+    .map((l) => ({ key: l.key, summary: l.summary ?? '', status: l.status ?? null, via: 'link' }));
+  const seen = new Set(out.map((b) => b.key));
+  for (const b of blocked) for (const key of b.text?.match(ISSUE_KEY) ?? []) {
+    if (key === self || seen.has(key) || isDone(key)) continue;
+    seen.add(key);
+    out.push({ key, summary: '', status: null, via: 'comment' });
+  }
+  return out;
+}
+// The issue keys a set of Blocked comments name, other than the issue's own.
+export const blockedKeys = (blocked, self = null) => [...new Set(blocked.flatMap((b) => b.text?.match(ISSUE_KEY) ?? []))].filter((k) => k !== self);
+
+// "5, and a separate webhook budget" is two options: split on commas and drop the joining "and" or "or".
+export const notTakenOptions = (text) => (text ?? '').split(/\s*,\s*/).map((o) => o.replace(/^(?:and|or)\s+/i, '').trim()).filter(Boolean);
+
+// A page change in words: a version scheduled for a later date "publishes on" it; only from that date is it "now".
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayMonthYear = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
+/** @param {{ state?: string, pageTitle?: string, title?: string, version: number, effectiveDate?: string | null }} flag @param {string} today YYYY-MM-DD */
+export function pageChangeText(flag, today) {
+  const title = flag.pageTitle ?? flag.title;
+  const later = flag.state === 'scheduled' && flag.effectiveDate && flag.effectiveDate > today;
+  return later ? `“${title}” version ${flag.version} publishes on ${dayMonthYear(flag.effectiveDate)}` : `“${title}” is now version ${flag.version}`;
+}
+
 // The collapsed strip: "3 decided · 2 open · 1 blocked · Next: ship behind flag".
 export function stripLine(states) {
   const parts = [];
@@ -294,8 +344,19 @@ function foldAnchors(items) {
   const folded = [...latest.entries()].map(([group, i]) => (count.get(group) > 1 ? { ...i, evidence: `${i.evidence} · ${count.get(group) - 1} earlier` } : i));
   return [...items.filter((i) => i.kind !== 'anchor'), ...folded];
 }
+// Rows that say the same thing from the same source (kind, text and evidence) become one row naming every issue;
+// `members` keeps each issue's own row, so putting the group away clears each one.
+function groupSame(items) {
+  const groups = new Map();
+  for (const i of items) {
+    const id = i.text == null ? `id|${i.id}` : `${i.kind}|${i.text}|${i.evidence}`;
+    const g = groups.get(id);
+    if (g) { g.keys.push(i.key); g.members.push(i); } else groups.set(id, { ...i, keys: [i.key], members: [i] });
+  }
+  return [...groups.values()];
+}
 export function changedList(items, cleared = {}, limit = 5) {
-  const open = foldAnchors(items).filter((i) => !cleared[i.id]);
+  const open = groupSame(foldAnchors(items).filter((i) => !cleared[i.id]));
   const age = (i) => (i.at ? Date.parse(i.at) : Infinity);
   open.sort((a, b) => (CHANGED_ORDER[a.kind] ?? 9) - (CHANGED_ORDER[b.kind] ?? 9) || age(a) - age(b));
   return { shown: open.slice(0, limit), more: Math.max(0, open.length - limit) };
@@ -318,7 +379,7 @@ export function decisionsCsv(rows) {
 export function stateIndex(states, overlay = null) {
   const latest = states.decided[states.decided.length - 1];
   const cut = (text) => oneLine(text).slice(0, 250);
-  return { decided: states.decided.length, open: states.open.length, blocked: states.blocked.length, next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(latest.text) : '', touches: [...new Set(Object.values(overlay?.touches ?? {}).flatMap((t) => t.keys ?? []))].slice(0, 20),
+  return { decided: states.decided.length, open: states.open.length, blocked: states.blocked.length, blockedOn: blockedKeys(states.blocked).slice(0, 10), next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(latest.text) : '', touches: [...new Set(Object.values(overlay?.touches ?? {}).flatMap((t) => t.keys ?? []))].slice(0, 20),
     anchored: states.decided.filter((d) => overlay?.anchors?.[d.id]?.items?.length).length }; // floraAnchored: the anchor check searches only these
 }
 

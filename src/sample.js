@@ -46,6 +46,9 @@ const THREAD = [
 ];
 
 export const SAMPLE_SUMMARY = 'Retry failed payouts automatically';
+// Which question each decision answers, as the seed saves it. The partner-reference question is answered only in an
+// unmarked reply, so it stays open.
+export const SAMPLE_ANSWERS = [['**Decided:** max 3 retries', '**Open:** do webhook retries'], ['**Decided:** start production at 10%', '**Open:** should prod start']];
 // What the first decision rests on; the hotfix comment near the end changes it, so a fresh site shows Anchor changed.
 export const SAMPLE_ANCHORS = ['MAX_RETRIES'];
 // Posted after the anchor is saved: a later change to what the decision rests on, so a fresh seed shows the flow.

@@ -85,7 +85,7 @@ describe('one blocker line on every surface', () => {
     myIssues();
     const { yourList } = await getMyFocus();
     const kan9 = yourList.find((l) => l.startsWith('KAN-9'));
-    expect(kan9).toMatch(/^KAN-9: Blocked by KAN-8 · root KAN-3 · roll the flag/);
+    expect(kan9).toMatch(/^KAN-9: Blocked by KAN-8, PAY-398 · root KAN-3 · roll the flag/); // round 12: the comment-named blocker joins the link's row
     expect(yourList.find((l) => l.startsWith('KAN-8'))).toMatch(/^KAN-8: Blocked by KAN-3 · Webhook retries/);
   });
   it('Team says the same words for the same issue', async () => {

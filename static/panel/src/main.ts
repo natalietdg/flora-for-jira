@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, anchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { STATE_WORDS, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, anchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
 import { SAMPLE_CONCLUDED_TEXT, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -74,6 +74,8 @@ const reasonOf = (text: string): string | null => clauseOf(text, 'because') || n
 const withoutReason = (text: string): string => withoutClauses(text);
 // A precondition is shown only from a Jira link that says this issue is blocked; never from the wording of a comment.
 const BLOCKING = /^is blocked by$/i;
+// What blocks this issue, by the rule the glance and My focus use: its links, then the issues its Blocked comments name.
+const blockersHere = (states: States): { key: string; via: string }[] => issueBlockers({ self: issueKey, links: [...related.values()], blocked: states.blocked, isDone: (k: string) => related.get(k)?.category === 'done' });
 
 // The demo's ranked list and team view, consistent with the demo thread: Mei owns PAY-412, Arjun owns PAY-431.
 const sampleAcross = (): AcrossRow[] => [
@@ -181,7 +183,7 @@ function glanceView(g: GlanceData): HTMLElement {
   box.append(el('p', 'label', 'Next step'), el('p', 'glance-next', g.next || 'No next step yet. Mark one in the Flora panel.'));
   if (g.blockers.length) {
     box.append(el('p', 'label', 'Blocked by'));
-    for (const b of g.blockers) { const p = el('p', 'small'); p.append(issueLink(b.key), document.createTextNode(` · ${[b.summary, b.status].filter(Boolean).join(' · ')}`)); box.append(p); }
+    for (const b of g.blockers) { const p = el('p', 'small'); p.append(issueLink(b.key), document.createTextNode(` · ${[b.summary, b.status].filter(Boolean).join(' · ') || 'named in a Blocked comment'}`)); box.append(p); }
   }
   const counts = [g.open ? `${g.open} open question${g.open === 1 ? '' : 's'}` : '', g.decided ? `${g.decided} decided` : ''].filter(Boolean).join(' · ');
   if (counts) box.append(el('p', 'small muted glance-counts', counts));
@@ -449,7 +451,7 @@ function clauseRows(item: Stated): RowSpec[] {
   };
   return [
     { tag: 'Why', value: why, empty: 'not yet', editor: mine && !why ? add('Because', 'e.g. partner allows 10 requests a second') : undefined },
-    { tag: 'Not taken', value: out ? out.replace(/,\s*/g, ' · ') : null, empty: 'not yet', editor: mine && !out ? add('Not taken', 'e.g. 5 retries · a separate webhook budget') : undefined },
+    { tag: 'Not taken', value: out ? (notTakenOptions(out) as string[]).join(' · ') : null, empty: 'not yet', editor: mine && !out ? add('Not taken', 'e.g. 5 retries · a separate webhook budget') : undefined },
   ];
 }
 function ownerRow(item: Stated): RowSpec {
@@ -550,12 +552,14 @@ function hero(next: Stated & { settles: Stated | null }, states: States): HTMLEl
   }
   left.append(foldedRows([ownerRow(next), answersRow(next, states)]));
   card.append(left);
-  const blockers = [...related.values()].filter((r) => BLOCKING.test(r.link ?? ''));
+  const blockers = blockersHere(states);
   if (blockers.length) {
     const right = el('div', 'hero-before');
     right.append(label('Waiting on'));
-    for (const b of blockers) {
+    for (const { key } of blockers) {
+      const b = related.get(key);
       const line = el('p', 'before-key');
+      if (!b) { line.append(issueLink(key), document.createTextNode(': named in a Blocked comment')); right.append(line); continue; }
       line.append(issueLink(b.key), document.createTextNode(`: ${b.status} · ${holderText(b.holder ?? b.owner ?? 'unassigned', b.holderRole)}`));
       right.append(line);
       // How long it has sat in its status, from the changelog; the last update moves on any comment or bot.
@@ -731,6 +735,7 @@ function waitingLane(rows: WaitingRow[] | null, inDayModal = false): HTMLElement
 }
 // Changed under you: up to five things that moved under your work, each with its evidence and one action that clears it.
 interface ChangedItem { id: string; kind: 'review' | 'anchor' | 'page' | 'followup'; key: string; text: string; evidence: string; url: string | null; at: string | null; clear: Record<string, unknown> & { action: string } }
+interface ChangedRow extends ChangedItem { keys: string[]; members: ChangedItem[] } // one row for every issue the same change reached
 interface AnchorScan { project: string; checked: number; total: number | null }
 let changed: { items: ChangedItem[]; cleared: Record<string, unknown>; scans?: AnchorScan[] } | null = null;
 const CHANGED_WORD: Record<ChangedItem['kind'], string> = { review: 'Needs review', anchor: 'Anchor changed', page: 'Page changed', followup: 'Follow-up quiet' };
@@ -739,9 +744,12 @@ const sampleChanged = (): ChangedItem[] => [
   { id: 'review:RISK-77:c2:PAY-405', kind: 'review', key: 'PAY-405', text: 'RISK-77 decided: hold refunds 7 days', evidence: 'Lena · 2026-11-08', url: null, at: '2026-11-08T10:00:00.000Z', clear: { action: 'review' } },
   { id: 'anchor:PAY-412:c4:c10', kind: 'anchor', key: 'PAY-412', text: 'One shared retry budget: max 3 retries', evidence: 'PR #231 changed MAX_RETRIES', url: 'https://github.com/acme/payouts/pull/231', at: '2026-11-15T22:40:00.000Z', clear: { action: 'stillHolds' } },
   { id: 'anchor:PAY-412:c4:INC-88:i1', kind: 'anchor', key: 'PAY-412', text: 'One shared retry budget: max 3 retries', evidence: 'INC-88 · PR #236 changed MAX_RETRIES', url: 'https://github.com/acme/payouts/pull/236', at: '2026-11-17T03:10:00.000Z', clear: { action: 'stillHolds' } },
-  { id: 'page:PAY-412:4210:4', kind: 'page', key: 'PAY-412', text: '“Runbook: payout retries” is now version 4', evidence: 'Dana · effective 2026-12-01', url: null, at: '2026-11-13T10:00:00.000Z', clear: { action: 'policyComplies' } },
+  // The same page change reached two issues: one row names both.
+  ...['PAY-412', 'PAY-440'].map((key): ChangedItem => ({ id: `page:${key}:4210:4`, kind: 'page', key, text: pageChangeText(samplePolicyFlags()[0]!, new Date().toISOString().slice(0, 10)), evidence: 'Dana · effective 2026-12-01', url: null, at: '2026-11-13T10:00:00.000Z', clear: { action: 'policyComplies' } })),
   { id: 'followup:PAY-377:c3', kind: 'followup', key: 'PAY-377', text: 'Add an alert when retries run out', evidence: 'Incident · no update for 21 days', url: null, at: '2026-10-28T09:00:00.000Z', clear: { action: 'dismiss' } },
 ];
+// A grouped row answers for each issue it names, one call per issue.
+async function clearRow(row: ChangedRow, reason = ''): Promise<void> { await Promise.all(row.members.map((m) => clearChanged(m, reason))); }
 async function clearChanged(item: ChangedItem, reason = ''): Promise<void> {
   if (!changed) return;
   changed.cleared[item.id] = { at: new Date().toISOString(), reason }; // gone from the lane at once; the answer is written behind it
@@ -756,7 +764,7 @@ async function clearChanged(item: ChangedItem, reason = ''): Promise<void> {
 }
 function changedSection(): HTMLElement | null {
   if (!changed) return null;
-  const { shown, more } = changedList(changed.items, changed.cleared) as { shown: ChangedItem[]; more: number };
+  const { shown, more } = changedList(changed.items, changed.cleared) as { shown: ChangedRow[]; more: number };
   const scans = changed.scans ?? [];
   if (!shown.length && !scans.length) return null;
   const box = el('section', 'waiting changed');
@@ -768,7 +776,10 @@ function changedSection(): HTMLElement | null {
   // One line per row: what, which issue, the evidence, and the one action. Dropping a follow-up asks why.
   for (const item of shown) {
     const row = el('div', 'changed-row kbd-row');
-    row.append(lozenge(CHANGED_WORD[item.kind], 'warn'), issueAnchor(item.key, 'key', item.key));
+    row.append(lozenge(CHANGED_WORD[item.kind], 'warn'));
+    const keys = el('span', 'changed-keys');
+    item.keys.forEach((k, n) => { if (n) keys.append(', '); keys.append(issueAnchor(k, 'key', k)); });
+    row.append(keys);
     const line = el('span', 'focus-text'); line.append(withKeys(item.text)); row.append(line);
     const evidence = el('span', 'small muted');
     if (item.url) { const a = el('a', 'row-link', item.evidence); a.href = item.url; a.target = '_blank'; a.rel = 'noopener'; evidence.append(a); } else evidence.append(item.evidence);
@@ -777,11 +788,11 @@ function changedSection(): HTMLElement | null {
     if (item.clear.action === 'dismiss') clear.addEventListener('click', () => {
       const form = el('span', 'drop-reason'); const why = el('input'); why.placeholder = 'Why, in one line'; why.setAttribute('aria-label', 'Why drop it');
       const drop = el('button', 'button', 'Drop'); drop.type = 'button';
-      const go = (): void => { if (!why.value.trim()) { why.focus(); flash('Say why, in one line', true); return; } void clearChanged(item, why.value.trim()); };
+      const go = (): void => { if (!why.value.trim()) { why.focus(); flash('Say why, in one line', true); return; } void clearRow(item, why.value.trim()); };
       drop.addEventListener('click', go); why.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
       form.append(why, drop); clear.replaceWith(form); why.focus();
     });
-    else clear.addEventListener('click', () => void clearChanged(item));
+    else clear.addEventListener('click', () => void clearRow(item));
     row.append(clear);
     box.append(row);
   }
@@ -1158,19 +1169,19 @@ function decidedCard(item: Stated & { settles: Stated | null }, states: States):
   return card;
 }
 
-// Still unresolved: an open question with its owner and, as a possible answer, the Next step that came after it.
+// Still unresolved: an open question with its owner and, as a possible answer, the later decision or Next that fits it.
 function openCard(item: Stated, states: States): HTMLElement {
   const card = el('article', 'card card-open');
   card.append(controlHead(item));
   card.append(el('h3', 'card-title', firstLine(item.text)));
   card.append(el('p', 'small', item.taggedBy ? `Tagged by ${item.taggedBy}` : `${item.author} asked`));
-  const next = states.next && states.next.created > item.created ? states.next : null;
+  const next = (suggestAnswers(states) as Record<string, Stated>)[item.id] ?? null;
   let answer: HTMLElement | null = null;
   if (next) {
     answer = el('span');
     const link = el('button', 'link', 'Link as answer'); link.type = 'button';
     link.addEventListener('click', () => void settle(next.id, item.id));
-    answer.append(quoteBy(next), ' · ', link);
+    answer.append(quoteBy({ ...next, text: withoutReason(next.text) }), ' · ', link); // the decision, without its Because and Not taken
   }
   const answers: RowSpec | null = next || states.decided.length ? { tag: 'Answers', value: answer, empty: 'none', editor: states.decided.length ? (close) => {
     const pick = el('select', 'pick');
@@ -1208,7 +1219,7 @@ function deliveryCard(states: States): HTMLElement {
     list.append(row);
   }
   if (states.next) {
-    const blockers = [...related.values()].filter((r) => BLOCKING.test(r.link ?? ''));
+    const blockers = blockersHere(states);
     const row = el('li', 'tl tl-next');
     row.append(el('span', 'tl-mark', '◷'), el('p', 'tl-text', `Next: ${firstLine(states.next.text).replace(/\.$/, '')}`));
     const owner = decisionOwner(states.next)?.name ?? states.next.author; // the Owner pick wins over who typed it
@@ -1715,8 +1726,11 @@ function channelsMine(): HTMLElement {
   status.setAttribute('aria-live', 'polite');
   const code = field('Slack code or member ID', 'text'); code.title = 'Slack profile → ⋯ → Copy member ID';
   const found = el('p', 'small'); found.hidden = true;
+  // Linked shows Unlink me; not linked shows the code field and Link.
+  const setLinked = (linked: boolean): void => { for (const n of [code, link]) n.style.display = linked ? 'none' : ''; unlink.style.display = linked ? '' : 'none'; }; // .link sets display, so hidden alone would lose
   const show = (s: ChannelSettings): void => {
     status.textContent = s.slackUserId ? (s.linked ?? 'Linked to Slack') : 'Not linked';
+    setLinked(Boolean(s.slackUserId));
     found.replaceChildren(); found.hidden = !s.suggested;
     if (s.suggested) {
       const use = el('button', 'link', 'Use it'); use.type = 'button';
@@ -1727,7 +1741,7 @@ function channelsMine(): HTMLElement {
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
   const link = linkButton('Link', async () => {
-    if (demo()) { status.textContent = 'Linked.'; return; }
+    if (demo()) { status.textContent = 'Linked.'; setLinked(true); return; }
     if (!code.value.trim()) return;
     const r = (await invoke('pairSlack', { slackUserId: code.value.trim() })) as { error?: string; replayed?: string };
     if (r.error) { status.textContent = r.error; return; }
@@ -1735,7 +1749,8 @@ function channelsMine(): HTMLElement {
     await refresh();
     if (r.replayed) status.textContent = `${r.replayed} ${status.textContent}`;
   });
-  const unlink = linkButton('Unlink me', async () => { if (demo()) { status.textContent = 'Not linked'; return; } await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
+  const unlink = linkButton('Unlink me', async () => { if (demo()) { status.textContent = 'Not linked'; setLinked(false); return; } await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
+  setLinked(demo()); // the demo opens linked; live opens on Link until the settings answer
   const row = el('div', 'row'); row.append(link, unlink);
   block.append(status, found, code, row, el('p', 'small muted', `/decided ${issueKey || `${team?.projects[0] ?? 'KEY'}-1`} what was decided`));
   void refresh();

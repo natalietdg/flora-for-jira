@@ -7,14 +7,15 @@ export const secrets = {};
 export const T = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00.000+0000`;
 export const adf = (text) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 export const jira = { properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [] };
-const FRESH = () => ({ properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], me: null, keepPosts: false, calls: [], created: 0, clock: 0, latency: 0 });
+const FRESH = () => ({ properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], me: null, keepPosts: false, calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
 const respond = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // `calls` logs each request as it starts and each comment read as it finishes, so a test can see what ran in parallel.
 export const requestJira = vi.fn(async (path, init = {}) => {
-  jira.calls.push(`${init.method ?? 'GET'} ${path}`);
+  jira.calls.push(`${init.method ?? 'GET'} ${path}${jira.delayMs ? ` @${Math.round((Date.now() - (jira.t0 ??= Date.now())) / jira.delayMs)}` : ''}`);
   jira.clock += jira.latency; // a fake clock: each Jira call costs `latency` ms, for tests of the 25 s limit
   await tick();
+  if (jira.delayMs) await new Promise((r) => setTimeout(r, jira.delayMs)); // real wall time per call, for profiling waves
   if (path.startsWith('/rest/api/3/myself')) return jira.me ? respond(200, jira.me) : respond(404, {});
   if (init.method === 'POST' && /^\/rest\/api\/3\/issue(\?|$)/.test(path)) {
     const { project, summary } = JSON.parse(init.body).fields;
