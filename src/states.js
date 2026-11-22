@@ -46,6 +46,7 @@ export function statesOf(comments, overlay = { tags: {}, settles: {} }) {
     next,
     nextAll, // every comment marked Next, for the thread list; only the latest leads
     concluded: group('concluded'),
+    notAnswers: overlay.notAnswers ?? {}, // "Not this" on a likely answer
     unmarked: all.filter((c) => !c.state).length,
     total: all.length,
   };
@@ -192,17 +193,46 @@ const wordsOf = (text) => new Set(((text ?? '').toLowerCase().match(/[a-z0-9%][a
   .filter((w) => w.length >= 2 && !STOP_WORDS.has(w)).map((w) => (/^\d/.test(w) ? w : w.slice(0, 4))));
 const shared = (a, b) => [...a].filter((w) => b.has(w)).length;
 const MIN_SHARED = 2;
-export function suggestAnswers(states) {
+// Likely answered: a later Decided sharing three words or more with the question. It is not counted as open until a
+// person links it or presses Not this; the link stays the truth.
+const LIKELY_SHARED = 3;
+const dismissed = (states, q, c) => states.notAnswers?.[q.id]?.id === c.id;
+function answerPairs(states) {
   const candidates = [...states.decided.filter((d) => !d.settles), ...(states.next && !states.next.settles ? [states.next] : [])];
   const pairs = states.open.flatMap((q) => candidates
-    .filter((c) => Date.parse(c.created) >= Date.parse(q.created))
+    .filter((c) => Date.parse(c.created) >= Date.parse(q.created) && !dismissed(states, q, c))
     .map((c) => ({ q, c, score: shared(wordsOf(q.text), wordsOf(c.text)), decided: c.state === 'decided' })))
     .filter((p) => p.score >= MIN_SHARED)
     .sort((a, b) => b.score - a.score || Number(b.decided) - Number(a.decided));
-  const offered = {};
+  const kept = [];
+  const asked = new Set();
   const used = new Set();
-  for (const { q, c } of pairs) if (!offered[q.id] && !used.has(c.id)) { offered[q.id] = c; used.add(c.id); }
-  return offered;
+  for (const p of pairs) if (!asked.has(p.q.id) && !used.has(p.c.id)) { kept.push(p); asked.add(p.q.id); used.add(p.c.id); }
+  return kept;
+}
+export function suggestAnswers(states) {
+  return Object.fromEntries(answerPairs(states).map(({ q, c }) => [q.id, c]));
+}
+export function likelyAnswers(states) {
+  return Object.fromEntries(answerPairs(states).filter((p) => p.decided && p.score >= LIKELY_SHARED).map(({ q, c }) => [q.id, c]));
+}
+// "N open questions": the open ones, less those likely answered.
+export const openCount = (states) => states.open.length - Object.keys(likelyAnswers(states)).length;
+
+// The owner a comment names in its own words: "Mei owns it" or "owner: Dana Lee". Shown as from the comment, never saved.
+const OWNS_IT = /(?:^|[\s,;(])([A-Z][a-z'-]+(?: [A-Z][a-z'-]+)?) owns it\b/;
+const OWNER_COLON = /\b[Oo]wner:\s*([A-Z][a-z'-]+(?: [A-Z][a-z'-]+)?)/;
+export const ownerInText = (text) => OWNS_IT.exec(text ?? '')?.[1] ?? OWNER_COLON.exec(text ?? '')?.[1] ?? null;
+
+// How long an issue has waited on its blockers, read alike by the panel and My focus: from its first blocker link,
+// else the first Blocked comment naming a blocker, else its Next.
+/** @param {{ blockers: { key: string }[], linkLog?: { key: string, at: string | null }[], blocked?: { text: string, created: string }[], next?: { created: string } | null }} args */
+export function blockedSince({ blockers, linkLog = [], blocked = [], next = null }) {
+  const keys = new Set(blockers.map((b) => b.key));
+  const linkAt = linkLog.filter((l) => keys.has(l.key) && l.at).map((l) => l.at).sort()[0];
+  if (linkAt) return linkAt;
+  const naming = blocked.filter((b) => (b.text?.match(ISSUE_KEY) ?? []).some((k) => keys.has(k))).map((b) => b.created).sort()[0];
+  return naming ?? next?.created ?? null;
 }
 
 // What blocks an issue, on every surface: its unfinished "is blocked by" links, then the issues its live Blocked
@@ -344,14 +374,22 @@ function foldAnchors(items) {
   const folded = [...latest.entries()].map(([group, i]) => (count.get(group) > 1 ? { ...i, evidence: `${i.evidence} · ${count.get(group) - 1} earlier` } : i));
   return [...items.filter((i) => i.kind !== 'anchor'), ...folded];
 }
-// Rows that say the same thing from the same source (kind, text and evidence) become one row naming every issue;
-// `members` keeps each issue's own row, so putting the group away clears each one.
+// Rows that say the same thing from the same source (kind, text and evidence) become one row naming every issue, and
+// so do rows about the same decision (a Needs review and an Anchor changed); `members` keeps each issue's own row, so
+// putting the group away clears each one.
 function groupSame(items) {
   const groups = new Map();
   for (const i of items) {
-    const id = i.text == null ? `id|${i.id}` : `${i.kind}|${i.text}|${i.evidence}`;
+    const id = i.decision ? `decision|${i.decision}` : i.text == null ? `id|${i.id}` : `${i.kind}|${i.text}|${i.evidence}`;
     const g = groups.get(id);
-    if (g) { g.keys.push(i.key); g.members.push(i); } else groups.set(id, { ...i, keys: [i.key], members: [i] });
+    if (!g) { groups.set(id, { ...i, keys: [i.key], kinds: [i.kind], members: [i] }); continue; }
+    g.members.push(i);
+    if (!g.keys.includes(i.key)) g.keys.push(i.key);
+    if (!g.kinds.includes(i.kind)) g.kinds.push(i.kind);
+    g.evidence = [...new Set(g.members.map((m) => m.evidence).filter(Boolean))].join(' · ');
+    if (g.kind === 'review' && i.kind !== 'review') { g.text = i.text; g.clear = i.clear; } // the decision itself, not "KAN-15 decided: …"; Still holds answers both
+    g.url ??= i.url;
+    if (Date.parse(i.at ?? '') > Date.parse(g.at ?? '')) g.at = i.at; // a group ranks by its newest event
   }
   return [...groups.values()];
 }
@@ -380,7 +418,8 @@ export function stateIndex(states, overlay = null) {
   const latest = states.decided[states.decided.length - 1];
   const cut = (text) => oneLine(text).slice(0, 250);
   return { decided: states.decided.length, open: states.open.length, blocked: states.blocked.length, blockedOn: blockedKeys(states.blocked).slice(0, 10), next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(latest.text) : '', touches: [...new Set(Object.values(overlay?.touches ?? {}).flatMap((t) => t.keys ?? []))].slice(0, 20),
-    anchored: states.decided.filter((d) => overlay?.anchors?.[d.id]?.items?.length).length }; // floraAnchored: the anchor check searches only these
+    anchored: states.decided.filter((d) => overlay?.anchors?.[d.id]?.items?.length).length, // floraAnchored: the anchor check searches only these
+    ...(openCount(states) < states.open.length ? { likely: states.open.length - openCount(states) } : {}) }; // the glance counts open less likely
 }
 
 // The register's chain line counts the decisions it shows and the edits recorded on them, so it matches the header.

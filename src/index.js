@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClauses } from './states.js';
+import { ALERT_MARK, blockedSince, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClauses } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
@@ -136,11 +136,13 @@ function mentionIds(node, found = new Set()) {
   return [...found];
 }
 
+// The issue's head: summary, project, status, its links and who set them when, so the first paint knows its blockers.
 async function readSummary(issueKey) {
-  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,project,status`);
-  if (!res.ok) return { summary: issueKey, project: '', status: null };
-  const { fields = {} } = await res.json();
-  return { summary: fields.summary ?? issueKey, project: fields.project?.name ?? '', status: fields.status ? { name: fields.status.name, category: fields.status.statusCategory?.key ?? null } : null };
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,project,status,issuelinks&expand=changelog`);
+  if (!res.ok) return { summary: issueKey, project: '', status: null, links: [], linkLog: [] };
+  const issue = await res.json();
+  const fields = issue.fields ?? {};
+  return { summary: fields.summary ?? issueKey, project: fields.project?.name ?? '', status: fields.status ? { name: fields.status.name, category: fields.status.statusCategory?.key ?? null } : null, links: linksOf(issue), linkLog: linkLogOf(issue) };
 }
 
 async function readOverlay(issueKey, client = api.asUser()) {
@@ -246,12 +248,19 @@ resolver.define('discussion', async ({ payload }) => {
   // One wave: only the focus (needs who) and the index refresh (needs the comments) wait on another read.
   const reading = Promise.all([readComments(issueKey), readOverlay(issueKey)]);
   const who = currentUser();
-  const [[comments, overlay], me, issue, focus, policyFlags, { records, chain }] = await Promise.all([
-    reading, who, readSummary(issueKey), who.then((m) => readFocus(m.accountId)), readPolicyFlags(issueKey), ledgerState(issueKey),
+  const head = readSummary(issueKey);
+  // Every blocker at once, links and Blocked comments together, aged by the rule My focus uses (blockedSince).
+  const blocking = Promise.all([reading, head]).then(async ([[c, o], h]) => {
+    const s = statesOf(c, o);
+    const blockers = await blockersWithBriefs(issueKey, h.links, s.blocked, api.asUser());
+    return { blockers, blockedSince: blockers.length ? blockedSince({ blockers, linkLog: h.linkLog, blocked: s.blocked, next: s.next }) : null };
+  });
+  const [[comments, overlay], me, issue, focus, policyFlags, { records, chain }, { blockers, blockedSince: since }] = await Promise.all([
+    reading, who, head, who.then((m) => readFocus(m.accountId)), readPolicyFlags(issueKey), ledgerState(issueKey), blocking,
     reading.then(([c, o]) => refreshIndex(issueKey, c, o)),
   ]);
   const ledger = { records: records.map(({ prev, hash, ...r }) => r), chain, differs: mirrorDiffers(overlay.history, records) };
-  return { comments, overlay, me, summary: issue.summary, project: issue.project, status: issue.status, focus, policyFlags: currentPolicyFlags(policyFlags), ledger };
+  return { comments, overlay, me, summary: issue.summary, project: issue.project, status: issue.status, links: issue.links, blockers, blockedSince: since, focus, policyFlags: currentPolicyFlags(policyFlags), ledger };
 });
 
 // Index on write: a comment or an issue edit refreshes flora-states as the app, so JQL, the register and every
@@ -334,9 +343,13 @@ async function glanceBlockers(issue, client) {
   const index = issue.properties?.[INDEX_PROPERTY] ?? {};
   let blocked = (index.blockedOn ?? []).map((key) => ({ text: key }));
   if (!index.blockedOn && index.blocked) blocked = statesOf(await readComments(issue.key, client), await readOverlay(issue.key, client)).blocked;
-  const linked = new Set(blockersOf(issue).map((b) => b.key));
-  const named = await briefsOf(blockedKeys(blocked, issue.key).filter((k) => !linked.has(k)), client);
-  return issueBlockers({ self: issue.key, links: linksOf(issue), blocked, isDone: (k) => named.get(k)?.category === 'done' })
+  return blockersWithBriefs(issue.key, linksOf(issue), blocked, client);
+}
+// The shared rule (issueBlockers) with each comment-named key read once: a Done one drops, the rest get summary and status.
+async function blockersWithBriefs(self, links, blocked, client) {
+  const linked = new Set(links.filter((l) => /^is blocked by$/i.test(l.relation ?? '') && l.category !== 'done').map((l) => l.key)); // a Done link's key is still read, so a comment naming it drops
+  const named = await briefsOf(blockedKeys(blocked, self).filter((k) => !linked.has(k)), client);
+  return issueBlockers({ self, links, blocked, isDone: (k) => named.get(k)?.category === 'done' })
     .map((b) => (b.via === 'comment' && named.has(b.key) ? { ...b, summary: named.get(b.key).summary, status: named.get(b.key).status } : b));
 }
 // What the glance opens: the next step, what blocks it and the counts, from the same single read. The panel holds the rest.
@@ -347,7 +360,7 @@ resolver.define('glanceView', async ({ payload }) => {
   const issue = { key: issueKey, ...(await res.json()) };
   const index = issue.properties?.[INDEX_PROPERTY] ?? {};
   const blockers = await glanceBlockers(issue, api.asUser());
-  return { next: stepSentence(index.next ?? ''), blockers: blockers.map((b) => ({ key: b.key, summary: b.summary, status: b.status })), open: index.open ?? 0, decided: index.decided ?? 0 };
+  return { next: stepSentence(index.next ?? ''), blockers: blockers.map((b) => ({ key: b.key, summary: b.summary, status: b.status })), open: (index.open ?? 0) - (index.likely ?? 0), decided: index.decided ?? 0 };
 });
 
 // Concluded: one comment in the person's own name saying what was done, the result and the impact, written the way
@@ -378,15 +391,17 @@ const linkLogOf = (issue) => (issue.changelog?.histories ?? []).flatMap((h) => (
   .filter((item) => item.field === 'Link' && item.toString)
   .map((item) => ({ key: /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/.exec(item.toString)?.[0], by: h.author?.displayName ?? null, at: h.created }))
   .filter((l) => l.key));
-async function waitingRows(me, read = commentReader()) {
+// `me` may be a promise: the search uses currentUser() in JQL, so it starts before we know who is asking.
+// With a `cap`, only the first `cap` issues have their comments read; link rows come from every issue.
+async function waitingRows(me, read = commentReader(), cap = Infinity) {
   const { issues, error } = await searchAll(WAITING_JQL, 'summary,status,assignee,issuelinks', { properties: `${PROPERTY},flora-states`, expand: 'changelog' });
   if (error) return { rows: [], error: `${error} searching your issues` };
-  const loaded = await Promise.all(issues.map(async (issue) => {
+  const loaded = await Promise.all(issues.map(async (issue, i) => {
     try {
-      return { ...brief(issue), links: linksOf(issue), linkLog: linkLogOf(issue), comments: nothingMarked(issue) ? [] : await read(issue.key), overlay: overlayOf(issue) };
+      return { ...brief(issue), links: linksOf(issue), linkLog: linkLogOf(issue), comments: nothingMarked(issue) || i >= cap ? [] : await read(issue.key), overlay: overlayOf(issue) };
     } catch { return null; }
   }));
-  return { rows: waitingOn(me.accountId, loaded.filter(Boolean)) };
+  return { rows: waitingOn((await me).accountId, loaded.filter(Boolean)) };
 }
 resolver.define('waitingOn', async () => waitingRows(await currentUser()));
 
@@ -414,20 +429,26 @@ resolver.define('concludedWeek', async () => {
 // Each item is a state a person wrote; the rank is the rule, not a judgement.
 const MINE_OPEN_JQL = '(assignee = currentUser() OR reporter = currentUser()) AND statusCategory != Done ORDER BY updated DESC';
 const blockersOf = (issue) => linksOf(issue).filter((l) => /blocked by/i.test(l.relation ?? '') && l.category !== 'done');
-async function acrossMyIssues(read = commentReader(), loaded = null, commentsRead = () => {}) {
-  const { issues, error } = await searchAll(MINE_OPEN_JQL, 'summary,issuelinks,issuetype,updated', { properties: `${PROPERTY},flora-states,${POLICY_FLAGS}`, expand: 'changelog' });
+const searchMine = () => searchAll(MINE_OPEN_JQL, 'summary,issuelinks,issuetype,updated', { properties: `${PROPERTY},flora-states,${POLICY_FLAGS}`, expand: 'changelog' });
+// `cap` reads the first issues only (the rows the page shows first); `pending` says how many wait for the second call.
+// Each Blocked comment's keys are read as soon as its issue's comments are in, not after every issue's.
+async function acrossMyIssues(read = commentReader(), loaded = null, commentsRead = () => {}, { searched = searchMine(), cap = Infinity, briefs = briefCache() } = {}) {
+  const { issues: all, error } = await searched;
   if (error) { commentsRead(); return { rows: [], error: `${error} searching your issues` }; }
-  const chains = new Map(issues.map((issue) => [issue.key, blockersOf(issue).map((b) => b.key)]));
+  const issues = all.slice(0, cap);
+  const chains = new Map(all.map((issue) => [issue.key, blockersOf(issue).map((b) => b.key)]));
   const read1 = await Promise.all(issues.map(async (issue) => {
     try {
       const overlay = overlayOf(issue);
       const comments = nothingMarked(issue) && !Object.keys(overlay.tags).length ? [] : await read(issue.key);
       loaded?.push({ issue, overlay, comments });
-      return { issue, s: statesOf(comments, overlay) };
+      const s = statesOf(comments, overlay);
+      for (const key of blockedKeys(s.blocked, issue.key)) briefs(key).catch(() => null);
+      return { issue, s };
     } catch { return null; }
   }));
   commentsRead(); // `loaded` is whole: Changed under you can start
-  const done = await doneAmong(read1.flatMap((r) => (r ? blockedKeys(r.s.blocked, r.issue.key) : [])));
+  const done = await doneAmong(read1.flatMap((r) => (r ? blockedKeys(r.s.blocked, r.issue.key) : [])), api.asUser(), briefs);
   const isDone = (k) => done.has(k);
   const perIssue = read1.filter(Boolean).map(({ issue, s }) => {
     try {
@@ -440,7 +461,8 @@ async function acrossMyIssues(read = commentReader(), loaded = null, commentsRea
       const linked = blockers.some((b) => b.via === 'link');
       const log = linkLogOf(issue).filter((l) => keys.includes(l.key)).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))[0];
       const held = s.next ?? { id: 'summary', text: issue.fields?.summary ?? issue.key, author: 'Jira link', created: null };
-      const linkItem = linked ? { ...item(`${s.next ? 'next' : 'link'}:${held.id}`, 'Waiting', { ...held, author: log?.by ?? held.author, created: log?.at ?? held.created }, 0, blockerText(keys, rootOf(issue.key, chains))), linked: true } : null;
+      const since = blockedSince({ blockers, linkLog: linkLogOf(issue), blocked: s.blocked, next: s.next }); // the panel's Waiting on reads the same
+      const linkItem = linked ? { ...item(`${s.next ? 'next' : 'link'}:${held.id}`, 'Waiting', { ...held, author: log?.by ?? held.author, created: since }, 0, blockerText(keys, rootOf(issue.key, chains))), linked: true } : null;
       return [
         ...(linkItem ? [linkItem] : []),
         ...s.blocked.map((b) => ({ ...item(`blocked:${b.id}`, 'Blocked', b, 0), names: namedKeys(b.text, issue.key) }))
@@ -452,22 +474,27 @@ async function acrossMyIssues(read = commentReader(), loaded = null, commentsRea
   });
   const items = perIssue.flat();
   const live = items.filter((i) => !i.names?.length || !i.names.every(isDone)).map(({ names, ...i }) => i);
-  return { rows: live.sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since)) };
+  return { rows: live.sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since)), pending: all.length - issues.length };
 }
 // The issue keys a Blocked comment names, other than its own issue; and which of a set of keys are Done, one read each.
 const namedKeys = (text, self) => [...new Set(text?.match(/\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g) ?? [])].filter((k) => k !== self);
-async function doneAmong(keys, client = api.asUser()) {
-  const found = await briefsOf(keys, client);
+async function doneAmong(keys, client = api.asUser(), cache = briefCache(client)) {
+  const found = await briefsOf(keys, client, cache);
   return new Set([...found.values()].filter((b) => b.category === 'done').map((b) => b.key));
 }
 // Summary and status of each key that exists, one read each; a key Jira does not know is left out.
-async function briefsOf(keys, client = api.asUser()) {
-  const run = limiter();
-  const found = await Promise.all([...new Set(keys)].map(async (key) => {
-    const r = await run(() => client.requestJira(route`/rest/api/3/issue/${key}?fields=summary,status`));
-    return r.ok ? brief({ key, ...(await r.json()) }) : null;
-  }));
+async function briefsOf(keys, client = api.asUser(), cache = briefCache(client)) {
+  const found = await Promise.all([...new Set(keys)].map(cache));
   return new Map(found.filter(Boolean).map((b) => [b.key, b]));
+}
+// One read per key per call, five at a time; asking again returns the same promise.
+function briefCache(client = api.asUser()) {
+  const run = limiter();
+  const seen = new Map();
+  return (key) => {
+    if (!seen.has(key)) seen.set(key, run(async () => { const r = await client.requestJira(route`/rest/api/3/issue/${key}?fields=summary,status`); return r.ok ? brief({ key, ...(await r.json()) }) : null; }));
+    return seen.get(key);
+  };
 }
 // Team view: open issues in up to four projects whose next step is stuck: a Blocked comment, or an unfinished
 // "is blocked by" link. One row per issue, oldest stuck first; only what people wrote and linked. A Blocked comment whose
@@ -613,25 +640,32 @@ export async function morningDigest() {
 // The My focus page and the Rovo action read the same record; the panel writes it on every drop or choice.
 // My focus on day one: the Next, Open and Blocked items on issues you are assigned or reported, not yet placed.
 // Still nothing inferred: each item is a state a person wrote; the page only gathers them for you to place.
-// Profiled at about ten waves of Jira calls; now every read starts as soon as what it needs is in: the searches do not
-// wait for who is asking, reviews do not wait for comments, and Changed under you starts once the comments are read.
+// Profiled at about ten waves of Jira calls, then five. Now the searches start at once (they use currentUser() in JQL),
+// the decisions-elsewhere search starts as soon as your issues are known, and a Blocked comment's keys are read as soon
+// as its issue is. `first` reads only the first FIRST_ROWS issues so the page paints, then the page asks for the rest.
 const FOCUS_READS = 10; // comment reads in flight at once
-resolver.define('myFocus', async ({ context }) => {
+const FIRST_ROWS = 8;
+resolver.define('myFocus', async ({ payload, context }) => {
+  const first = Boolean(payload?.first);
+  const cap = first ? FIRST_ROWS : Infinity;
   const who = currentUser();
   const read = commentReader(FOCUS_READS);
+  const briefs = briefCache();
   const loaded = [];
   let commentsRead;
   const loadedReady = new Promise((resolve) => { commentsRead = resolve; });
+  const searched = searchMine();
+  const sourcesP = searched.then(({ issues }) => touchSources(issues.slice(0, Math.min(cap, 40)).map((i) => i.key), read, first ? 5 : 20));
   const reviewsP = Promise.all([who, reviewerFields()]).then(([me, fields]) => reviewsFor(me, fields));
-  const changedP = Promise.all([who, loadedReady]).then(([me]) => Promise.all([changedUnderYou(me, loaded, read), prReviews(me, context?.cloudId, loaded)]));
-  for (const early of [reviewsP, changedP]) early.catch(() => {}); // still awaited below; this only stops an early failure counting as unhandled
-  const [me, stored, { rows: across, error: acrossError }, waiting] = await Promise.all([who, who.then((m) => readFocus(m.accountId)), acrossMyIssues(read, loaded, commentsRead), who.then((m) => waitingRows(m, read))]);
+  const changedP = Promise.all([who, loadedReady]).then(([me]) => Promise.all([changedUnderYou(me, loaded, read, sourcesP), prReviews(me, context?.cloudId, loaded)]));
+  for (const early of [reviewsP, changedP, sourcesP]) early.catch(() => {}); // still awaited below; this only stops an early failure counting as unhandled
+  const [me, stored, { rows: across, error: acrossError, pending = 0 }, waiting] = await Promise.all([who, who.then((m) => readFocus(m.accountId)), acrossMyIssues(read, loaded, commentsRead, { searched, cap, briefs }), waitingRows(who, read, cap)]);
   const focus = refreshLanes(stored, across); // placed chips read as Your list does now, not as when they were placed
   const [[changed, prs], reviews] = await Promise.all([changedP, reviewsP]);
   if (prs.length) reviews.rows = [...prs, ...reviews.rows].slice(0, 5);
   const placed = new Set([...focus.lanes.today, ...focus.lanes.tomorrow, ...focus.lanes.later].map((i) => i.ref));
   const candidates = across.filter((i) => !placed.has(i.ref)).map(focusItemOf);
-  return { me, focus, candidates, across, acrossError, waiting: waiting.rows, waitingError: waiting.error, changed, reviews };
+  return { me, focus, candidates, across, acrossError, waiting: waiting.rows, waitingError: waiting.error, changed, reviews, pending };
 });
 
 // Changed under you: what moved under the person's open issues since they last answered. Each item carries its
@@ -676,7 +710,7 @@ async function prReviews(me, cloudId, loaded) {
   return prReviewRows(issues, me);
 }
 const clearedKey = (accountId) => `changedCleared:${accountId}`;
-async function changedUnderYou(me, loaded, read) {
+async function changedUnderYou(me, loaded, read, sourcesP = Promise.resolve([])) {
   const items = [];
   const today = new Date().toISOString().slice(0, 10);
   const mine = new Map(loaded.map((l) => [l.issue.key, l]));
@@ -684,7 +718,7 @@ async function changedUnderYou(me, loaded, read) {
     const s = statesOf(comments, overlay);
     for (const d of s.decided) {
       for (const hit of anchorHits(d, overlay.anchors?.[d.id]?.items ?? [], comments, overlay.stillHolds?.[d.id])) {
-        items.push({ id: `anchor:${issue.key}:${d.id}:${hit.commentId}`, kind: 'anchor', key: issue.key, text: firstLine(d.text), evidence: anchorEvidence(hit), url: hit.pr?.url ?? null, at: hit.at, clear: { action: 'stillHolds', issueKey: issue.key, decidedId: d.id, upTo: hit.at } });
+        items.push({ id: `anchor:${issue.key}:${d.id}:${hit.commentId}`, kind: 'anchor', key: issue.key, decision: `${issue.key}:${d.id}`, text: firstLine(d.text), evidence: anchorEvidence(hit), url: hit.pr?.url ?? null, at: hit.at, clear: { action: 'stillHolds', issueKey: issue.key, decidedId: d.id, upTo: hit.at } });
       }
     }
     for (const f of latestPageFlags(currentPolicyFlags(issue.properties?.[POLICY_FLAGS]?.flags ?? []))) {
@@ -698,31 +732,32 @@ async function changedUnderYou(me, loaded, read) {
       items.push({ id: `followup:${issue.key}:${s.next.id}`, kind: 'followup', key: issue.key, text: firstLine(s.next.text), evidence: `${incident ? `Follow-up from ${incident.key}` : type} · no word from a person for ${quiet.quietDays} days`, url: null, at: s.next.created, clear: { action: 'dismiss' } });
     }
   }
-  // Decisions on other issues that name one of yours as affected: found through the flora-states index.
-  const keys = [...mine.keys()].slice(0, 40);
+  // Decisions on other issues that name one of yours as affected: found through the flora-states index (touchSources).
   const anchorsElsewhere = projectAnchorItems(loaded, read); // runs beside the touches search, not after it
   anchorsElsewhere.catch(() => {}); // awaited below; stops a failure before then counting as unhandled
-  if (keys.length) {
-    const jql = `${keys.map((k) => `floraTouches = "${k}"`).join(' OR ')} ORDER BY updated DESC`;
-    const { issues: sources } = await searchAll(jql, 'summary', { cap: 20 });
-    await Promise.all(sources.map(async (source) => {
-      try {
-        const overlay = overlayOf(source);
-        const s = statesOf(await read(source.key), overlay);
-        for (const d of s.decided) for (const key of overlay.touches?.[d.id]?.keys ?? []) {
-          const dependent = mine.get(key);
-          if (!dependent) continue;
-          if (!needsReview(d, { answers: answersOf(dependent.comments, dependent.overlay) }, overlay.reviews?.[key], source.key)) continue;
-          items.push({ id: `review:${source.key}:${d.id}:${key}`, kind: 'review', key, text: `${source.key} decided: ${firstLine(d.text)}`, evidence: `${d.author} · ${d.created.slice(0, 10)}`, url: null, at: d.created, clear: { action: 'review', issueKey: source.key, dependentKey: key, sourceId: d.id } });
-        }
-      } catch { /* a source we cannot read is skipped */ }
-    }));
+  for (const { source, overlay, s } of await sourcesP) {
+    for (const d of s.decided) for (const key of overlay.touches?.[d.id]?.keys ?? []) {
+      const dependent = mine.get(key);
+      if (!dependent) continue;
+      if (!needsReview(d, { answers: answersOf(dependent.comments, dependent.overlay) }, overlay.reviews?.[key], source.key)) continue;
+      items.push({ id: `review:${source.key}:${d.id}:${key}`, kind: 'review', key, decision: `${source.key}:${d.id}`, text: `${source.key} decided: ${firstLine(d.text)}`, evidence: `${d.author} · ${d.created.slice(0, 10)}`, url: null, at: d.created, clear: { action: 'review', issueKey: source.key, dependentKey: key, sourceId: d.id } });
+    }
   }
   items.push(...(await anchorsElsewhere));
   const cleared = (await kvs.get(clearedKey(me.accountId))) ?? {};
   const projects = [...new Set(loaded.map((l) => l.issue.key.split('-')[0]))].slice(0, 8);
   const scans = (await Promise.all(projects.map(async (project) => ({ project, ...((await kvs.get(scanKey(project))) ?? {}) })))).filter((s) => s.checked);
   return { items, cleared, scans };
+}
+// The issues whose decisions name one of `keys` as affected (floraTouches), each read once, with its states.
+async function touchSources(keys, read, cap) {
+  if (!keys.length) return [];
+  const jql = `${keys.map((k) => `floraTouches = "${k}"`).join(' OR ')} ORDER BY updated DESC`;
+  const { issues } = await searchAll(jql, 'summary', { cap });
+  const found = await Promise.all(issues.slice(0, cap).map(async (source) => {
+    try { const overlay = overlayOf(source); return { source, overlay, s: statesOf(await read(source.key), overlay) }; } catch { return null; } // a source we cannot read is skipped
+  }));
+  return found.filter(Boolean);
 }
 // Anchors watched across each project: one JQL per project finds issues whose comments may name an anchor, then the
 // same whole-token rule decides. The JQL term is the anchor's longest plain token; Jira's text search only narrows.
@@ -742,7 +777,7 @@ async function projectAnchorItems(loaded, read) {
     const { issues } = await searchAll(jql, 'summary', { cap: 20 });
     const others = (await Promise.all(issues.map(async (i) => { try { return { key: i.key, comments: await read(i.key) }; } catch { return null; } }))).filter(Boolean);
     for (const w of list) for (const hit of projectAnchorHits(w.d, w.anchors, others, w.holds)) {
-      items.push({ id: `anchor:${w.issue.key}:${w.d.id}:${hit.key}:${hit.commentId}`, kind: 'anchor', key: w.issue.key, text: firstLine(w.d.text), evidence: `${hit.key} · ${anchorEvidence(hit)}`, url: hit.pr?.url ?? null, at: hit.at, clear: { action: 'stillHolds', issueKey: w.issue.key, decidedId: w.d.id, upTo: hit.at } });
+      items.push({ id: `anchor:${w.issue.key}:${w.d.id}:${hit.key}:${hit.commentId}`, kind: 'anchor', key: w.issue.key, decision: `${w.issue.key}:${w.d.id}`, text: firstLine(w.d.text), evidence: `${hit.key} · ${anchorEvidence(hit)}`, url: hit.pr?.url ?? null, at: hit.at, clear: { action: 'stillHolds', issueKey: w.issue.key, decidedId: w.d.id, upTo: hit.at } });
     }
   }));
   return items;
@@ -888,6 +923,21 @@ resolver.define('settle', async ({ payload }) => {
   if (openId) overlay.settles[decidedId] = openId;
   else delete overlay.settles[decidedId];
   await saveOverlay(issueKey, overlay, pending);
+  await refreshIndex(issueKey, await readComments(issueKey), overlay); // the glance's open count follows the link
+  return { overlay };
+});
+// Not this: the likely answer offered for an open question is not its answer, so the question counts as open again.
+resolver.define('notAnswer', async ({ payload }) => {
+  const { issueKey, openId, candidateId } = payload;
+  const [me, overlay] = await Promise.all([currentUser(), readOverlay(issueKey)]);
+  const at = new Date().toISOString();
+  const pending = [];
+  overlay.notAnswers ??= {};
+  remember(overlay, pending, openId, 'Not the answer', overlay.notAnswers[openId]?.id, candidateId || null, me.displayName, at);
+  if (candidateId) overlay.notAnswers[openId] = { id: candidateId, by: me.displayName, at };
+  else delete overlay.notAnswers[openId];
+  await saveOverlay(issueKey, overlay, pending);
+  await refreshIndex(issueKey, await readComments(issueKey), overlay);
   return { overlay };
 });
 
@@ -1112,6 +1162,10 @@ async function seedStep(projectKey) {
     const at = new Date().toISOString();
     const overlay = { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} };
     for (const [decided, open] of SAMPLE_ANSWERS) { const d = idOf(decided), o = idOf(open); if (d && o) overlay.settles[d] = o; }
+    // The Next names its owner in words ("Mei owns it"); the sample's people have no Jira account, so the pick is a name.
+    const next = statesOf(comments, overlay).next;
+    const named = next ? ownerInText(next.text) : null;
+    if (named) overlay.owners[next.id] = { accountId: null, name: named, by: me.displayName, at };
     if (decidedId) { overlay.touches[decidedId] = { keys: [dependent], by: me.displayName, at }; overlay.owners[decidedId] = { accountId: me.accountId, name: me.displayName, by: me.displayName, at }; overlay.anchors = { [decidedId]: { items: SAMPLE_ANCHORS, by: me.displayName, at } }; }
     await writeOverlay(key, overlay);
     await refreshIndex(key, comments, overlay); // floraTouches finds the decision before anyone opens it

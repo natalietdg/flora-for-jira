@@ -8,7 +8,7 @@ const THREAD = [
   'Partner docs say 10 requests a second per key, so 3 should be fine.',
   '**Open:** do webhook retries share this budget or get their own?',
   'Good question, the webhook path is a different queue today.',
-  '**Decided:** max 3 retries, exponential backoff starting at 2s, and webhook retries share the same budget. Not taken: 5, and a separate webhook budget.',
+  '**Decided:** max 3 retries, exponential backoff starting at 2s, and webhook retries share the same budget. Not taken: 5 retries, and a separate webhook budget.',
   'Does this cover the sandbox partner too? Their timeouts are weird.',
   'Sandbox goes through the same client, so yes.',
   '**Blocked:** on PAY-398, we need the idempotency keys before any retry is safe.',
@@ -116,5 +116,5 @@ export function commentBody(text) {
 
 export const SAMPLE_DESCRIPTION = {
   version: 1, type: 'doc',
-  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A sample issue created by Flora. Its forty comments are a realistic thread: a few carry states, most do not. Open the Discussion as states panel.' }] }],
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A sample issue created by Flora. Its forty comments are a realistic thread: a few carry states, most do not. Open the Flora panel.' }] }],
 };

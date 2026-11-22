@@ -99,6 +99,7 @@ Policy review, the sister entry in the Business Teams track, is pull requests fo
 
 ## Links
 
+- Price: TBD (Natalie) · placeholder, no price is decided yet; the Marketplace listing needs one
 - Video: <video URL>
 - Demo site, no Jira needed: <demo site URL>
 - Atlassian Community thread: <Community thread URL>

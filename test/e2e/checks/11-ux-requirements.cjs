@@ -19,7 +19,8 @@ module.exports = [
     route: '?demo', viewport: DESK,
     run: async (page, t) => {
       const text = await t.expectText('.hero-before', 'PAY-431: In review · you, as reviewer');
-      t.expect(/In review \d+ days?/.test(text), 'hero shows time in status (round 9: from the changelog, not updated)', text);
+      // Round 13 replaced the per-blocker status age with the issue's waiting age, read as My focus reads it.
+      t.expect(/waiting \d+ days?/.test(text), 'hero shows how long the issue has waited, as My focus does', text);
     },
   },
   {

@@ -1,6 +1,7 @@
 // My focus took about 15 s on the dev site ("Reading the discussion…"). Each Jira call here takes 40 ms of real time,
 // so wall time over 40 ms is the number of waves of calls the page waits through. Before round 12: 23 calls in about
-// ten waves. After: the same 23 calls in about five.
+// ten waves. After: the same 23 calls in about five. Round 13: the full read in 3 waves (4 before, by the @n stamps),
+// and the first paint in 3 waves on 8 comment reads and 15 calls.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { comment, jira, resetFake } from './fake-forge.js';
 import { sampleComments } from '../src/sample.js';
@@ -11,6 +12,8 @@ const { handler } = await import('../src/index.js');
 const call = (functionKey, payload = {}) => handler({ call: { functionKey, payload }, context: {} });
 
 const DELAY = 40;
+// The wave each call started in, from the fake's @n stamp: steadier than wall time when other test files run beside it.
+const wavesOf = (calls) => 1 + Math.max(...calls.map((c) => Number(/@(\d+)$/.exec(c)?.[1] ?? 0)));
 const ISSUES = 16; // the dev site: KAN-1 to KAN-16, seven of them forty-comment samples
 beforeEach(() => {
   resetFake();
@@ -27,12 +30,23 @@ beforeEach(() => {
 
 describe('My focus loads in a few waves', () => {
   it('counts the calls and the waves', async () => {
-    const started = Date.now();
     await call('myFocus');
-    const waves = Math.round((Date.now() - started) / DELAY);
+    const waves = wavesOf(jira.calls);
     const reads = jira.calls.filter((c) => c.startsWith('GET')).length;
     if (process.env.WAVES) console.log(jira.calls.join('\n')); // each call with the wave it started in
     console.log(`myFocus · ${reads} GET calls · ${jira.calls.filter((c) => c.startsWith('read comments')).length} comment reads · ~${waves} waves`);
-    expect(waves).toBeLessThanOrEqual(7);
+    expect(waves).toBeLessThanOrEqual(4);
+  });
+  // Round 13: still 10 to 12 s live. The first call reads only the issues the page shows first and says how many wait;
+  // the page paints, then asks for the rest.
+  it('the first paint reads the first rows only, in fewer waves', async () => {
+    const first = await call('myFocus', { first: true });
+    const waves = wavesOf(jira.calls);
+    const reads = jira.calls.filter((c) => c.startsWith('read comments')).length;
+    if (process.env.WAVES) console.log(jira.calls.join('\n'));
+    console.log(`myFocus first paint · ${jira.calls.filter((c) => c.startsWith('GET')).length} GET calls · ${reads} comment reads · ~${waves} waves · ${first.pending} issues after paint`);
+    expect(first.pending).toBe(ISSUES - 8);
+    expect(reads).toBeLessThanOrEqual(8);
+    expect(waves).toBeLessThanOrEqual(3);
   });
 });

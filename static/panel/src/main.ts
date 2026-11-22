@@ -2,14 +2,14 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, anchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
-import { SAMPLE_CONCLUDED_TEXT, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
+import { STATE_WORDS, blockedSince, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, anchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { SAMPLE_ANSWERS, SAMPLE_ANCHORS, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_CONCLUDED_TEXT, SAMPLE_SUMMARY, sampleComments, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
 const ALL_STATES: State[] = ['open', 'blocked', 'decided', 'done', 'next', 'concluded'];
 interface Comment { id: string; author: string; authorId: string | null; created: string; markdown: string }
 interface Stated extends Comment { state: State | null; text: string; taggedBy: string | null; settles?: Stated | null }
-interface Overlay { tags: Record<string, { label: State; by: string; at: string; reason?: string; notTaken?: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string; reason?: string }>; owners: Record<string, { accountId: string; name: string; by: string; at: string }>; touches: Record<string, { keys: string[]; pages?: TouchedPage[]; by: string; at: string }>; sources: Record<string, { url: string; by: string; at: string }>; anchors?: Record<string, { items: string[]; by: string; at: string }>; stillHolds?: Record<string, { upTo: string; by: string; at: string; reason?: string }>; supersededBy?: Record<string, { key: string; commentId: string | null; by: string; at: string }>; history?: Record<string, HistoryEntry[]> }
+interface Overlay { tags: Record<string, { label: State; by: string; at: string; reason?: string; notTaken?: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string; reason?: string }>; owners: Record<string, { accountId: string | null; name: string; by: string; at: string }>; notAnswers?: Record<string, { id: string; by: string; at: string }>; touches: Record<string, { keys: string[]; pages?: TouchedPage[]; by: string; at: string }>; sources: Record<string, { url: string; by: string; at: string }>; anchors?: Record<string, { items: string[]; by: string; at: string }>; stillHolds?: Record<string, { upTo: string; by: string; at: string; reason?: string }>; supersededBy?: Record<string, { key: string; commentId: string | null; by: string; at: string }>; history?: Record<string, HistoryEntry[]> }
 interface HistoryEntry { field: string; old: unknown; new: unknown; by: string; at: string }
 interface FocusItem { ref: string; issueKey: string; kind: string; text: string; who: string; lz: string }
 interface Lanes { today: FocusItem[]; tomorrow: FocusItem[]; later: FocusItem[] }
@@ -22,7 +22,7 @@ interface PolicyFlag { pageId: string; title: string; pageTitle?: string; versio
 interface Status { name: string; category: 'new' | 'indeterminate' | 'done' | null }
 interface Ledger { records: (HistoryEntry & { commentId: string })[]; chain?: Chain; differs?: boolean }
 interface Chain { ok: boolean; records: number; brokenAt: number | { key: string; index: number } | null }
-interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; status?: Status | null; focus?: Focus; policyFlags?: PolicyFlag[]; candidates?: FocusItem[]; ledger?: Ledger }
+interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; status?: Status | null; focus?: Focus; policyFlags?: PolicyFlag[]; candidates?: FocusItem[]; ledger?: Ledger; blockers?: { key: string; summary: string; status: string | null; via: string }[]; blockedSince?: string | null }
 interface States { superseded?: (Stated & { supersededBy: { key: string; commentId: string | null; by: string; at: string } })[]; nextAll?: Stated[]; open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; concluded: Stated[]; unmarked: number; total: number }
 // Waiting on you: one row per thing that waits for this person, each behind a comment someone wrote or a link someone set.
 interface WaitingRow { key: string; summary: string; kind: 'owner' | 'blocker' | 'link' | 'slack'; line: string; by: string | null; since: string | null }
@@ -75,7 +75,10 @@ const withoutReason = (text: string): string => withoutClauses(text);
 // A precondition is shown only from a Jira link that says this issue is blocked; never from the wording of a comment.
 const BLOCKING = /^is blocked by$/i;
 // What blocks this issue, by the rule the glance and My focus use: its links, then the issues its Blocked comments name.
-const blockersHere = (states: States): { key: string; via: string }[] => issueBlockers({ self: issueKey, links: [...related.values()], blocked: states.blocked, isDone: (k: string) => related.get(k)?.category === 'done' });
+// The panel read returns the list (discussion.blockers), so links and Blocked comments paint together; the demo works it out.
+const blockersHere = (states: States): { key: string; via: string }[] => discussion?.blockers ?? issueBlockers({ self: issueKey, links: [...related.values()], blocked: states.blocked, isDone: (k: string) => related.get(k)?.category === 'done' });
+// How long this issue has waited on them, by the rule My focus uses, so both say the same number of days.
+const waitingSince = (states: States): string | null => discussion?.blockedSince !== undefined ? discussion.blockedSince : blockedSince({ blockers: blockersHere(states), linkLog: [], blocked: states.blocked, next: states.next });
 
 // The demo's ranked list and team view, consistent with the demo thread: Mei owns PAY-412, Arjun owns PAY-431.
 const sampleAcross = (): AcrossRow[] => [
@@ -130,6 +133,23 @@ const DEMO_RELATED: Related[] = [
   { key: 'PAY-440', summary: 'Runbook: payout retries', status: 'To do', category: 'new', owner: null, ownerId: null, updated: '2026-11-02T09:00:00.000Z', link: 'relates to' },
 ];
 
+// ?demo=kan15: the seeded sample as the dev site's KAN-15 had it in round 13: one answer linked, the 10% question not,
+// no owner picked on the Next. The blockers come with the panel read and the related read lands later, as live.
+function showKan15(): void {
+  const thread: Comment[] = sampleComments('PAY-431').map((c, i) => ({ id: `c${i}`, author: c.author, authorId: c.author.toLowerCase(), created: c.at, markdown: c.text }));
+  thread.push({ id: 'c40', author: 'Dana', authorId: 'dana', created: '2026-11-12T09:00:00.000Z', markdown: SAMPLE_ANCHOR_FOLLOWUP });
+  const idOf = (start: string): string => thread.find((c) => c.markdown.startsWith(start))?.id ?? '';
+  const [decided, open] = SAMPLE_ANSWERS[0]!;
+  const firstDecided = idOf(decided);
+  const at = '2026-11-12T08:00:00.000Z';
+  discussion = { ...DEMO, summary: SAMPLE_SUMMARY, comments: thread, policyFlags: [],
+    overlay: { tags: {}, settles: { [firstDecided]: idOf(open) }, reviews: {}, owners: { [firstDecided]: { accountId: 'mei', name: 'Mei', by: 'Mei', at } }, touches: {}, sources: {}, anchors: { [firstDecided]: { items: SAMPLE_ANCHORS, by: 'Mei', at } } },
+    blockers: [{ key: 'PAY-431', summary: 'Webhook retries', status: 'In review', via: 'link' }, { key: 'PAY-398', summary: '', status: null, via: 'comment' }], blockedSince: '2026-11-05T08:00:00.000Z' };
+  related = new Map();
+  render();
+  setTimeout(() => { related = new Map(DEMO_RELATED.filter((r) => r.key === 'PAY-431').map((r) => [r.key, r])); render(); }, 400);
+}
+
 async function load(): Promise<void> {
   const params = new URLSearchParams(location.search);
   // Published as a Claude artifact: a global marks demo mode and the hash picks the view (#working, #unmarked).
@@ -151,6 +171,7 @@ async function load(): Promise<void> {
     if (which === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     const done: Status = { name: 'Done', category: 'done' };
     const concludedComment: Comment = { id: 'c9', author: 'Mei', authorId: 'mei', created: '2026-11-14T10:00:00.000Z', markdown: '**Concluded:** payout retries on in production at 10%.\n\nResult: 0 double payouts in the first 1,000 retries.\n\nImpact: PAY-433 and PAY-418 can start.' };
+    if (which === 'kan15') { showKan15(); return; }
     discussion = which === 'unlabelled'
       ? { ...DEMO, overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, comments: DEMO.comments.map((c) => ({ ...c, markdown: c.markdown.replace(/^\*\*[^*]+\*\*\s*/, '') })) }
       : which === 'done' ? { ...DEMO, status: done, comments: [...DEMO.comments] }
@@ -198,13 +219,22 @@ let adminOnly = false; // jira:adminPage: the site half of Channels, nothing els
 let waitingError = ''; // a failed search says so, rather than reading as "nothing is waiting"
 let acrossError = '';
 const loadWaiting = async (): Promise<WaitingRow[]> => { const r = (await invoke('waitingOn')) as { rows?: WaitingRow[]; error?: string }; waitingError = r.error ?? ''; return r.rows ?? []; };
+type FocusRead = { me: Discussion['me']; focus: Focus; candidates: FocusItem[]; across?: AcrossRow[]; acrossError?: string; waiting?: WaitingRow[]; waitingError?: string; changed?: { items: ChangedItem[]; cleared: Record<string, unknown> }; reviews?: { rows: ReviewRow[]; more?: number; error?: string }; pending?: number };
+let focusPending = 0; // issues My focus reads after the first paint
 async function loadFocusPage(): Promise<void> {
   focusOnly = true;
   void loadTeam(null);
-  const [mine, week] = await Promise.all([invoke('myFocus') as Promise<{ me: Discussion['me']; focus: Focus; candidates: FocusItem[]; across?: AcrossRow[]; acrossError?: string; waiting?: WaitingRow[]; waitingError?: string; changed?: { items: ChangedItem[]; cleared: Record<string, unknown> }; reviews?: { rows: ReviewRow[]; more?: number; error?: string } }>, invoke('concludedWeek') as Promise<{ rows?: ConcludedRow[] }>]);
+  // The first rows paint first; the rest of your issues are read straight after and the page repaints.
+  const [mine, week] = await Promise.all([invoke('myFocus', { first: true }) as Promise<FocusRead>, invoke('concludedWeek') as Promise<{ rows?: ConcludedRow[] }>]);
+  concludedWeek = week.rows ?? [];
+  showFocus(mine);
+  if (mine.pending) showFocus((await invoke('myFocus')) as FocusRead);
+}
+function showFocus(mine: FocusRead): void {
   const { me, focus, candidates } = mine;
+  focusPending = mine.pending ?? 0;
   across = mine.across ?? []; acrossError = mine.acrossError ?? '';
-  waiting = mine.waiting ?? []; waitingError = mine.waitingError ?? ''; concludedWeek = week.rows ?? [];
+  waiting = mine.waiting ?? []; waitingError = mine.waitingError ?? '';
   changed = mine.changed ?? { items: [], cleared: {} }; reviews = mine.reviews ?? { rows: [] };
   discussion = { comments: [], overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, me, summary: 'My focus', project: '', focus, candidates };
   render();
@@ -327,6 +357,12 @@ async function setSource(commentId: string, url: string): Promise<void> {
 async function settle(answerId: string, openId: string | null): Promise<void> {
   if (demo() && discussion) { rememberEdit(answerId, 'Answers', discussion.overlay.settles[answerId], openId); if (openId) discussion.overlay.settles[answerId] = openId; else delete discussion.overlay.settles[answerId]; render(); return; }
   applyOverlay((await invoke('settle', { issueKey, decidedId: answerId, openId })) as { overlay?: Overlay; error?: string });
+}
+
+// Not this: the likely answer is not the answer, so the question counts as open again.
+async function notAnswer(openId: string, candidateId: string): Promise<void> {
+  if (demo() && discussion) { rememberEdit(openId, 'Not the answer', discussion.overlay.notAnswers?.[openId]?.id, candidateId); (discussion.overlay.notAnswers ??= {})[openId] = { id: candidateId, by: discussion.me.displayName, at: new Date().toISOString() }; render(); return; }
+  applyOverlay((await invoke('notAnswer', { issueKey, openId, candidateId })) as { overlay?: Overlay; error?: string });
 }
 
 // Mark as on your own comment keeps the state beside the comment (the overlay), leaving the text as written.
@@ -457,7 +493,9 @@ function clauseRows(item: Stated): RowSpec[] {
 function ownerRow(item: Stated): RowSpec {
   const owner = decisionOwner(item);
   const changes = item.id ? historyOf(item.id, 'Owner') : '';
-  const value = owner?.name ? (() => { const v = el('span', undefined, owner.name); if (changes) v.title = changes; return v; })() : null;
+  const worded = owner ? null : (ownerInText(item.text) as string | null); // "Mei owns it" when nobody picked an owner
+  const value = owner?.name ? (() => { const v = el('span', undefined, owner.name); if (changes) v.title = changes; return v; })()
+    : worded ? (() => { const v = el('span', 'owner-worded'); v.append(worded, el('span', 'small muted', ' · from the comment')); return v; })() : null;
   return { tag: 'Owner', value, empty: 'not set', editor: (close) => { const pick = ownerPick(item); return editor(pick, () => saveOwner(item, pick.value, pick.selectedOptions[0]?.text ?? ''), close); } };
 }
 // Which open question a Decided or Next answers. No row when the thread has no open question and none is picked.
@@ -530,8 +568,6 @@ function withKeys(text: string): HTMLElement {
 let heroQOpen = false; // the open questions unfolded under the next step
 let moreOpen = false; // "More on this issue" unfolded
 let peekOpen = false; // the unresolved badge unfolded under the title
-const daysText = (iso: string): string => { const d = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86400000)); return `${d} day${d === 1 ? '' : 's'}`; };
-const ago = (iso: string): string => { const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return d < 1 ? 'today' : `${d} day${d === 1 ? '' : 's'} ago`; };
 function hero(next: Stated & { settles: Stated | null }, states: States): HTMLElement {
   const card = el('section', 'hero');
   const left = el('div', 'hero-main');
@@ -544,11 +580,12 @@ function hero(next: Stated & { settles: Stated | null }, states: States): HTMLEl
   left.append(meta);
   // How many open questions still wait, as a jump to them; the Answers row below carries the pick.
   // The open questions unfold in place under the next step; nothing scrolls.
-  if (!next.settles && states.open.length) {
-    const a = el('button', 'link hero-q small', `${states.open.length} open question${states.open.length === 1 ? '' : 's'} ${heroQOpen ? '⌄' : '›'}`); a.type = 'button'; a.setAttribute('aria-expanded', String(heroQOpen));
+  const stillOpen = stillOpenOf(states); // likely answered ones are not counted until linked or dismissed
+  if (!next.settles && stillOpen.length) {
+    const a = el('button', 'link hero-q small', `${stillOpen.length} open question${stillOpen.length === 1 ? '' : 's'} ${heroQOpen ? '⌄' : '›'}`); a.type = 'button'; a.setAttribute('aria-expanded', String(heroQOpen));
     a.addEventListener('click', () => { heroQOpen = !heroQOpen; saveView(); render(); });
     left.append(a);
-    if (heroQOpen) { const list = el('div', 'hero-qs'); for (const q of states.open) list.append(el('p', 'small', `${firstLine(q.text)} · ${q.author}`)); left.append(list); }
+    if (heroQOpen) { const list = el('div', 'hero-qs'); for (const q of stillOpen) list.append(el('p', 'small', `${firstLine(q.text)} · ${q.author}`)); left.append(list); }
   }
   left.append(foldedRows([ownerRow(next), answersRow(next, states)]));
   card.append(left);
@@ -556,16 +593,18 @@ function hero(next: Stated & { settles: Stated | null }, states: States): HTMLEl
   if (blockers.length) {
     const right = el('div', 'hero-before');
     right.append(label('Waiting on'));
-    for (const { key } of blockers) {
-      const b = related.get(key);
+    for (const blocker of blockers) {
+      const b = related.get(blocker.key);
+      const info = blocker as { key: string; via: string; summary?: string; status?: string | null };
       const line = el('p', 'before-key');
-      if (!b) { line.append(issueLink(key), document.createTextNode(': named in a Blocked comment')); right.append(line); continue; }
-      line.append(issueLink(b.key), document.createTextNode(`: ${b.status} · ${holderText(b.holder ?? b.owner ?? 'unassigned', b.holderRole)}`));
+      line.append(issueLink(blocker.key));
+      // Holder and status from the related read when it is in; until then the panel read's own status, never a gap.
+      if (b) line.append(document.createTextNode(`: ${b.status} · ${holderText(b.holder ?? b.owner ?? 'unassigned', b.holderRole)}`));
+      else line.append(document.createTextNode(info.status ? `: ${info.status}` : info.via === 'link' ? '' : ': named in a Blocked comment'));
       right.append(line);
-      // How long it has sat in its status, from the changelog; the last update moves on any comment or bot.
-      if (b.statusSince) right.append(el('p', 'small muted', `${b.status} ${daysText(b.statusSince)}`));
-      else if (b.updated) right.append(el('p', 'small muted', `Updated ${ago(b.updated)}`));
     }
+    // One age for the issue, from the rule My focus uses (blockedSince), so the two never disagree.
+    right.append(el('p', 'small muted hero-waiting', waitingFor(waitingSince(states))));
     card.append(right);
   }
   return card;
@@ -734,16 +773,18 @@ function waitingLane(rows: WaitingRow[] | null, inDayModal = false): HTMLElement
   return box;
 }
 // Changed under you: up to five things that moved under your work, each with its evidence and one action that clears it.
-interface ChangedItem { id: string; kind: 'review' | 'anchor' | 'page' | 'followup'; key: string; text: string; evidence: string; url: string | null; at: string | null; clear: Record<string, unknown> & { action: string } }
-interface ChangedRow extends ChangedItem { keys: string[]; members: ChangedItem[] } // one row for every issue the same change reached
+interface ChangedItem { id: string; kind: 'review' | 'anchor' | 'page' | 'followup'; key: string; decision?: string; text: string; evidence: string; url: string | null; at: string | null; clear: Record<string, unknown> & { action: string } }
+interface ChangedRow extends ChangedItem { keys: string[]; kinds: ChangedItem['kind'][]; members: ChangedItem[] } // one row for every issue the same change reached
 interface AnchorScan { project: string; checked: number; total: number | null }
 let changed: { items: ChangedItem[]; cleared: Record<string, unknown>; scans?: AnchorScan[] } | null = null;
 const CHANGED_WORD: Record<ChangedItem['kind'], string> = { review: 'Needs review', anchor: 'Anchor changed', page: 'Page changed', followup: 'Follow-up quiet' };
 const CLEAR_WORD: Record<string, string> = { review: 'Mark unaffected', stillHolds: 'Still holds', policyComplies: 'Still complies', dismiss: 'Drop it' };
 const sampleChanged = (): ChangedItem[] => [
   { id: 'review:RISK-77:c2:PAY-405', kind: 'review', key: 'PAY-405', text: 'RISK-77 decided: hold refunds 7 days', evidence: 'Lena · 2026-11-08', url: null, at: '2026-11-08T10:00:00.000Z', clear: { action: 'review' } },
-  { id: 'anchor:PAY-412:c4:c10', kind: 'anchor', key: 'PAY-412', text: 'One shared retry budget: max 3 retries', evidence: 'PR #231 changed MAX_RETRIES', url: 'https://github.com/acme/payouts/pull/231', at: '2026-11-15T22:40:00.000Z', clear: { action: 'stillHolds' } },
-  { id: 'anchor:PAY-412:c4:INC-88:i1', kind: 'anchor', key: 'PAY-412', text: 'One shared retry budget: max 3 retries', evidence: 'INC-88 · PR #236 changed MAX_RETRIES', url: 'https://github.com/acme/payouts/pull/236', at: '2026-11-17T03:10:00.000Z', clear: { action: 'stillHolds' } },
+  // The same decision also needs review on PAY-431: one row names both issues and both reasons.
+  { id: 'review:PAY-412:c4:PAY-431', kind: 'review', key: 'PAY-431', decision: 'PAY-412:c4', text: 'PAY-412 decided: One shared retry budget: max 3 retries', evidence: 'Arjun · 2026-11-04', url: null, at: '2026-11-04T10:05:00.000Z', clear: { action: 'review' } },
+  { id: 'anchor:PAY-412:c4:c10', kind: 'anchor', key: 'PAY-412', decision: 'PAY-412:c4', text: 'One shared retry budget: max 3 retries', evidence: 'PR #231 changed MAX_RETRIES', url: 'https://github.com/acme/payouts/pull/231', at: '2026-11-15T22:40:00.000Z', clear: { action: 'stillHolds' } },
+  { id: 'anchor:PAY-412:c4:INC-88:i1', kind: 'anchor', key: 'PAY-412', decision: 'PAY-412:c4', text: 'One shared retry budget: max 3 retries', evidence: 'INC-88 · PR #236 changed MAX_RETRIES', url: 'https://github.com/acme/payouts/pull/236', at: '2026-11-17T03:10:00.000Z', clear: { action: 'stillHolds' } },
   // The same page change reached two issues: one row names both.
   ...['PAY-412', 'PAY-440'].map((key): ChangedItem => ({ id: `page:${key}:4210:4`, kind: 'page', key, text: pageChangeText(samplePolicyFlags()[0]!, new Date().toISOString().slice(0, 10)), evidence: 'Dana · effective 2026-12-01', url: null, at: '2026-11-13T10:00:00.000Z', clear: { action: 'policyComplies' } })),
   { id: 'followup:PAY-377:c3', kind: 'followup', key: 'PAY-377', text: 'Add an alert when retries run out', evidence: 'Incident · no update for 21 days', url: null, at: '2026-10-28T09:00:00.000Z', clear: { action: 'dismiss' } },
@@ -776,7 +817,7 @@ function changedSection(): HTMLElement | null {
   // One line per row: what, which issue, the evidence, and the one action. Dropping a follow-up asks why.
   for (const item of shown) {
     const row = el('div', 'changed-row kbd-row');
-    row.append(lozenge(CHANGED_WORD[item.kind], 'warn'));
+    for (const kind of item.kinds) row.append(lozenge(CHANGED_WORD[kind], 'warn')); // one decision, every reason it is here
     const keys = el('span', 'changed-keys');
     item.keys.forEach((k, n) => { if (n) keys.append(', '); keys.append(issueAnchor(k, 'key', k)); });
     row.append(keys);
@@ -833,11 +874,12 @@ function listSection(): HTMLElement {
   const loading = across === null || waiting === null;
   const rows = loading ? [] : (myList(across ?? [], waiting ?? []) as ListRow[]);
   const head = el('div', 'section-head');
-  head.append(el('h2', undefined, 'Your list'), el('span', 'small', loading ? 'reading your issues…' : rows.length ? `${rows.length} · stuck first` : ''));
+  const status = loading ? 'reading your issues…' : [rows.length ? `${rows.length} · stuck first` : '', focusPending ? `reading ${focusPending} more issue${focusPending === 1 ? '' : 's'}…` : ''].filter(Boolean).join(' · ');
+  head.append(el('h2', undefined, 'Your list'), el('span', 'small', status));
   box.append(head);
   if (loading) return box;
   for (const error of [acrossError, waitingError].filter(Boolean)) box.append(el('p', 'small error', `${error} · reload to retry`));
-  if (!rows.length) { if (!acrossError && !waitingError) box.append(el('p', 'small muted', 'Nothing on your list')); return box; }
+  if (!rows.length) { if (!acrossError && !waitingError && !focusPending) box.append(el('p', 'small muted', 'Nothing on your list')); return box; }
   rows.forEach((r, k) => {
     const a = issueAnchor(r.key, `waiting-row kbd-row${r.red ? ' first' : ''}`);
     const top = el('p', 'focus-top');
@@ -1060,18 +1102,20 @@ function cardHead(kind: string, item: Comment, state: State): HTMLElement {
 }
 
 // Who owns a decision is set by a person, never read off who typed it. The pick saves on Save, not on change.
-const decisionOwner = (item: Stated): { accountId: string; name: string } | null => discussion?.overlay.owners?.[item.id] ?? null;
+const decisionOwner = (item: Stated): { accountId: string | null; name: string } | null => discussion?.overlay.owners?.[item.id] ?? null;
 function ownerPick(item: Stated): HTMLSelectElement {
   const pick = el('select', 'pick');
   pick.append(new Option('Not set', ''));
   const people = new Map<string, string>();
   for (const c of discussion?.comments ?? []) if (c.authorId) people.set(c.authorId, c.author);
   const current = decisionOwner(item);
+  if (current && !current.accountId) pick.append(new Option(`${current.name} · no Jira account`, KEEP_OWNER, false, true)); // a sample's named owner
   for (const [id, name] of people) pick.append(new Option(name, id, false, current?.accountId === id));
   return pick;
 }
+const KEEP_OWNER = '__keep';
 async function saveOwner(item: Stated, ownerId: string, name: string): Promise<void> {
-  if (!discussion) return;
+  if (!discussion || ownerId === KEEP_OWNER) { render(); return; }
   if (demo()) { rememberEdit(item.id, 'Owner', discussion.overlay.owners[item.id]?.name, ownerId ? name : null); if (ownerId) discussion.overlay.owners[item.id] = { accountId: ownerId, name, by: discussion.me.displayName, at: new Date().toISOString() }; else delete discussion.overlay.owners[item.id]; render(); return; }
   applyOverlay((await invoke('own', { issueKey, commentId: item.id, ownerId: ownerId || null, ownerName: name })) as { overlay?: Overlay; error?: string });
 }
@@ -1170,6 +1214,23 @@ function decidedCard(item: Stated & { settles: Stated | null }, states: States):
 }
 
 // Still unresolved: an open question with its owner and, as a possible answer, the later decision or Next that fits it.
+// The open questions still counted: those a later decision likely answers wait apart until linked or dismissed.
+const likelyOf = (states: States): Record<string, Stated> => likelyAnswers(states) as Record<string, Stated>;
+const stillOpenOf = (states: States): Stated[] => { const likely = likelyOf(states); return states.open.filter((q) => !likely[q.id]); };
+// Likely answered: one click links the decision as the answer; Not this puts the question back among the open ones.
+function likelyCard(item: Stated, answer: Stated): HTMLElement {
+  const card = el('article', 'card card-open card-likely');
+  card.append(controlHead(item));
+  card.append(el('h3', 'card-title', firstLine(item.text)));
+  const value = el('span');
+  const link = el('button', 'link', 'Link'); link.type = 'button';
+  link.addEventListener('click', () => void settle(answer.id, item.id));
+  const not = el('button', 'link', 'Not this'); not.type = 'button';
+  not.addEventListener('click', () => void notAnswer(item.id, answer.id));
+  value.append(quoteBy({ ...answer, text: withoutReason(answer.text) }), ' · ', link, ' · ', not);
+  card.append(foldedRows([{ tag: 'Likely answered by', value, empty: '' }]));
+  return card;
+}
 function openCard(item: Stated, states: States): HTMLElement {
   const card = el('article', 'card card-open');
   card.append(controlHead(item));
@@ -1222,7 +1283,7 @@ function deliveryCard(states: States): HTMLElement {
     const blockers = blockersHere(states);
     const row = el('li', 'tl tl-next');
     row.append(el('span', 'tl-mark', '◷'), el('p', 'tl-text', `Next: ${firstLine(states.next.text).replace(/\.$/, '')}`));
-    const owner = decisionOwner(states.next)?.name ?? states.next.author; // the Owner pick wins over who typed it
+    const owner = decisionOwner(states.next)?.name ?? (ownerInText(states.next.text) as string | null) ?? states.next.author; // the pick, then the comment's own words, then who typed it
     row.append(el('p', 'small', blockers.length ? `Blocked by ${blockers.map((b) => b.key).join(', ')} · ${owner}` : `${owner} owns it`));
     list.append(row);
   }
@@ -1617,7 +1678,7 @@ function dropBar(): HTMLElement {
 // A Blocked whose named issues are all Done is shown apart and not counted as unresolved.
 const blockerDone = (item: Stated): boolean => blockerCleared(item.text, (k: string) => related.get(k)?.category === 'done', issueKey);
 function header(states: States): HTMLElement[] {
-  const unresolved = states.open.length + states.blocked.filter((b) => !blockerDone(b)).length;
+  const unresolved = (openCount(states) as number) + states.blocked.filter((b) => !blockerDone(b)).length;
   const crumbs = el('p', 'crumbs', `${discussion?.project || projectKey} / Issue discussion`);
   const title = el('h1', 'title');
   title.append(el('span', undefined, discussion?.summary ?? issueKey));
@@ -1633,7 +1694,7 @@ function header(states: States): HTMLElement[] {
   // The badge unfolds the unresolved items right under the title; nothing scrolls.
   if (!unresolved || !peekOpen) return [crumbs, title, bar];
   const peek = el('div', 'unresolved-peek');
-  for (const q of states.open) { const p = el('p', 'small'); p.append(lozenge('Open', 'open'), ` ${firstLine(q.text)} · ${q.author}`); peek.append(p); }
+  for (const q of stillOpenOf(states)) { const p = el('p', 'small'); p.append(lozenge('Open', 'open'), ` ${firstLine(q.text)} · ${q.author}`); peek.append(p); }
   for (const b of states.blocked.filter((x) => !blockerDone(x))) { const p = el('p', 'small'); p.append(lozenge('Blocked', 'blocked'), ' '); p.append(withKeys(`${firstLine(b.text)} · ${b.author}`)); peek.append(p); }
   return [crumbs, title, peek, bar];
 }
@@ -1900,10 +1961,14 @@ function paint(): void {
     if (states.superseded?.length) main.append(...states.superseded.map(supersededCard));
     const stillBlocked = states.blocked.filter((b) => !blockerDone(b));
     const cleared = states.blocked.filter(blockerDone);
-    const unresolved = [...states.open, ...stillBlocked];
-    if (unresolved.length) { const head = section('Still unresolved', unresolved.length); head.id = 'unresolved'; main.append(head, ...states.open.map((item) => openCard(item, states)), ...stillBlocked.map((item) => blockedCard(item, states))); }
+    const stillOpen = stillOpenOf(states);
+    const likely = likelyOf(states);
+    const unresolved = [...stillOpen, ...stillBlocked];
+    if (unresolved.length) { const head = section('Still unresolved', unresolved.length); head.id = 'unresolved'; main.append(head, ...stillOpen.map((item) => openCard(item, states)), ...stillBlocked.map((item) => blockedCard(item, states))); }
+    const likelyOpen = states.open.filter((q) => likely[q.id]);
+    if (likelyOpen.length) main.append(section('Likely answered', likelyOpen.length), ...likelyOpen.map((q) => likelyCard(q, likely[q.id]!)));
     if (cleared.length) main.append(section('Blocker done', cleared.length), ...cleared.map((item) => blockedCard(item, states)));
-    if (!states.decided.length && !unresolved.length && !cleared.length) main.append(...unlabelled(states));
+    if (!states.decided.length && !unresolved.length && !likelyOpen.length && !cleared.length) main.append(...unlabelled(states));
     parts.push(main);
     // Everything else stays one click away, folded: the day, the page change, affected work, delivery.
     const more = el('details', 'more'); more.open = moreOpen;

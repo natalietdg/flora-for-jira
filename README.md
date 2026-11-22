@@ -6,6 +6,7 @@ The decision's owner gets one Jira @mention on the ticket, and no other until th
 
 Forge app for Jira Cloud. Working draft for Codegeist 2026, Software Teams track. The entry text is in `SUBMISSION.md`, the video plan in `DEMO-SCRIPT.md`, and `BUILD-PLAN.md` holds the decisions this was built from, the prior art checked on the Marketplace, what people complain about, and what is left out on purpose.
 
+- Price: TBD (Natalie) · placeholder, no price is decided yet; the Marketplace listing needs one
 - Demo site: <demo site URL>
 - Atlassian Community thread: <Community thread URL>
 - Judging in ten minutes, with exact Rovo prompts: [JUDGES.md](JUDGES.md)
