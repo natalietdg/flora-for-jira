@@ -33,7 +33,7 @@ module.exports.push(
   { name: 'r13-04 one decision in Changed under you is one row naming both issues and both reasons', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
     const row = 'section.changed .changed-row:has-text("One shared retry budget")';
     t.expect(await t.count(row) === 1, 'one row for the decision', await t.count(row));
-    await t.expectText(row, ['NEEDS REVIEW', 'ANCHOR CHANGED', 'PAY-431, PAY-412', 'Still holds']);
+    await t.expectText(row, ['NEEDS REVIEW', 'ANCHOR CHANGED', 'PAY-412, PAY-431', 'Still holds']);
     await t.expectNoText(row, 'PAY-412 decided:');
   } },
 );

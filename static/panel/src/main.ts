@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, blockedSince, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, anchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { STATE_WORDS, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, anchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
 import { SAMPLE_ANSWERS, SAMPLE_ANCHORS, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_CONCLUDED_TEXT, SAMPLE_SUMMARY, sampleComments, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -182,15 +182,15 @@ async function load(): Promise<void> {
   }
   // Follow the person's Jira theme: Jira sets the ADS token variables the stylesheet reads, light or dark.
   try { await (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.theme.enable(); } catch { /* older hosts: light fallbacks */ }
-  const context = (await view.getContext()) as { siteUrl?: string; extension?: { type?: string; issue?: { key?: string }; project?: { key?: string } } };
+  const context = (await view.getContext()) as { siteUrl?: string; accountId?: string; extension?: { type?: string; issue?: { key?: string }; project?: { key?: string } } };
   siteUrl = context.siteUrl ?? '';
   if (context.extension?.type === 'jira:adminPage') { adminOnly = true; panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
   issueKey = context.extension?.issue?.key ?? '';
   if (context.extension?.type === 'jira:issueGlance') { panel.replaceChildren(glanceView((await invoke('glanceView', { issueKey })) as GlanceData)); return; }
   projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
   const modal = (context as { extension?: { modal?: { focusModal?: boolean; issueKey?: string; projectKey?: string } } }).extension?.modal;
-  if (modal?.focusModal) { inModal = true; modalMode = 'lanes'; issueKey = modal.issueKey ?? ''; projectKey = modal.projectKey ?? ''; if (issueKey) { [, waiting] = await Promise.all([reload(), loadWaiting()]); render(); } else await loadFocusPage(); return; }
-  if (!issueKey) { await loadFocusPage(); return; }
+  if (modal?.focusModal) { inModal = true; modalMode = 'lanes'; issueKey = modal.issueKey ?? ''; projectKey = modal.projectKey ?? ''; if (issueKey) { [, waiting] = await Promise.all([reload(), loadWaiting()]); render(); } else await loadFocusPage(context.accountId); return; }
+  if (!issueKey) { await loadFocusPage(context.accountId); return; }
   await reload();
   restoreView();
 }
@@ -221,14 +221,21 @@ let acrossError = '';
 const loadWaiting = async (): Promise<WaitingRow[]> => { const r = (await invoke('waitingOn')) as { rows?: WaitingRow[]; error?: string }; waitingError = r.error ?? ''; return r.rows ?? []; };
 type FocusRead = { me: Discussion['me']; focus: Focus; candidates: FocusItem[]; across?: AcrossRow[]; acrossError?: string; waiting?: WaitingRow[]; waitingError?: string; changed?: { items: ChangedItem[]; cleared: Record<string, unknown> }; reviews?: { rows: ReviewRow[]; more?: number; error?: string }; pending?: number };
 let focusPending = 0; // issues My focus reads after the first paint
-async function loadFocusPage(): Promise<void> {
+const FOCUS_CACHE_KEY = 'flora-focus-last';
+let focusUpdating = false; // the list on screen is the last visit's while the fresh read runs
+async function loadFocusPage(accountId?: string): Promise<void> {
   focusOnly = true;
   void loadTeam(null);
-  // The first rows paint first; the rest of your issues are read straight after and the page repaints.
+  let raw: string | null = null; try { raw = localStorage.getItem(FOCUS_CACHE_KEY); } catch { /* private mode */ }
+  const last = focusFromCache(raw, accountId) as FocusRead | null;
+  if (last) { focusUpdating = true; showFocus(last); }
+  // Without a last visit the first rows paint first; with one, the full list replaces it in one step.
   const [mine, week] = await Promise.all([invoke('myFocus', { first: true }) as Promise<FocusRead>, invoke('concludedWeek') as Promise<{ rows?: ConcludedRow[] }>]);
   concludedWeek = week.rows ?? [];
-  showFocus(mine);
-  if (mine.pending) showFocus((await invoke('myFocus')) as FocusRead);
+  if (!last) showFocus(mine);
+  const full = mine.pending ? (await invoke('myFocus')) as FocusRead : mine;
+  focusUpdating = false; showFocus(full);
+  try { localStorage.setItem(FOCUS_CACHE_KEY, focusCacheEntry(full, accountId) as string); } catch { /* private mode or full */ }
 }
 function showFocus(mine: FocusRead): void {
   const { me, focus, candidates } = mine;
@@ -874,7 +881,7 @@ function listSection(): HTMLElement {
   const loading = across === null || waiting === null;
   const rows = loading ? [] : (myList(across ?? [], waiting ?? []) as ListRow[]);
   const head = el('div', 'section-head');
-  const status = loading ? 'reading your issues…' : [rows.length ? `${rows.length} · stuck first` : '', focusPending ? `reading ${focusPending} more issue${focusPending === 1 ? '' : 's'}…` : ''].filter(Boolean).join(' · ');
+  const status = loading ? 'reading your issues…' : [rows.length ? `${rows.length} · stuck first` : '', focusPending ? `reading ${focusPending} more issue${focusPending === 1 ? '' : 's'}…` : '', focusUpdating ? 'updating…' : ''].filter(Boolean).join(' · ');
   head.append(el('h2', undefined, 'Your list'), el('span', 'small', status));
   box.append(head);
   if (loading) return box;
@@ -1444,7 +1451,8 @@ function focusItems(states: States): FocusItem[] {
   const items: FocusItem[] = [];
   const ref = (id: string): string => `${issueKey}|${id}`;
   if (states.next) items.push({ ref: ref(`next:${states.next.id}`), issueKey, kind: 'Next', text: firstLine(states.next.text), who: states.next.author, lz: 'next' });
-  for (const o of states.open) items.push({ ref: ref(`open:${o.id}`), issueKey, kind: 'Open question', text: firstLine(o.text), who: o.author, lz: 'open' });
+  const likely = likelyOf(states);
+  for (const o of states.open.filter((x) => !likely[x.id])) items.push({ ref: ref(`open:${o.id}`), issueKey, kind: 'Open question', text: firstLine(o.text), who: o.author, lz: 'open' });
   for (const b of states.blocked.filter((x) => !blockerDone(x))) items.push({ ref: ref(`blocked:${b.id}`), issueKey, kind: 'Blocked', text: firstLine(b.text.replace(/^on\s+[A-Z][A-Z0-9]+-\d+,?\s*/i, '')), who: b.author, lz: 'blocked' });
   for (const issue of related.values()) {
     const decision = discussion ? (decisionFor(states, discussion.overlay, issue.key) as Stated | null) : null;

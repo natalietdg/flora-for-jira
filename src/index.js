@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, blockedSince, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClauses } from './states.js';
+import { ALERT_MARK, blockedSince, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClauses } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
@@ -454,6 +454,7 @@ async function acrossMyIssues(read = commentReader(), loaded = null, commentsRea
     try {
       // One blocker list (issueBlockers): with a Jira link, every blocker goes on the link's row, comment-named ones too.
       const blockers = issueBlockers({ self: issue.key, links: linksOf(issue), blocked: s.blocked, isDone });
+      const likely = likelyAnswers(s);
       const item = (id, kind, c, rank, waitingOn = null) => ({ ref: `${issue.key}|${id}`, issueKey: issue.key, summary: issue.fields?.summary ?? '', kind, text: firstLine(c.text), who: c.author, since: c.created, rank, waitingOn });
       // A Jira link heads the issue with the same words as Team ("blocked by KAN-8 · root PAY-398"), over its Next step
       // or, with none, its summary; dated from the link. A Blocked comment's own wording folds under it.
@@ -468,7 +469,7 @@ async function acrossMyIssues(read = commentReader(), loaded = null, commentsRea
         ...s.blocked.map((b) => ({ ...item(`blocked:${b.id}`, 'Blocked', b, 0), names: namedKeys(b.text, issue.key) }))
           .filter((b) => !(linkItem && b.names.length && b.names.every((k) => keys.includes(k) || isDone(k)))), // said on the link's row
         ...(s.next && !linkItem ? [item(`next:${s.next.id}`, 'Next', s.next, 1)] : []),
-        ...s.open.map((o) => item(`open:${o.id}`, 'Open question', o, 2)),
+        ...s.open.filter((o) => !likely[o.id]).map((o) => item(`open:${o.id}`, 'Open question', o, 2)), // the panel shows these as Likely answered
       ];
     } catch { return []; }
   });

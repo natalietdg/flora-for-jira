@@ -393,10 +393,24 @@ function groupSame(items) {
   }
   return [...groups.values()];
 }
+// My focus paints the last full read at once while the fresh one loads: the same person only, under a week old.
+const FOCUS_CACHE_MS = 7 * 864e5;
+export const focusCacheEntry = (read, accountId, now = Date.now()) => JSON.stringify({ accountId, at: new Date(now).toISOString(), read });
+export function focusFromCache(raw, accountId, now = Date.now()) {
+  try {
+    const entry = JSON.parse(raw ?? 'null');
+    const fresh = now - Date.parse(entry?.at) < FOCUS_CACHE_MS;
+    return entry && accountId && entry.accountId === accountId && fresh ? entry.read : null;
+  } catch { return null; }
+}
+
+// KAN-9 before KAN-12: project, then issue number.
+const byKey = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 export function changedList(items, cleared = {}, limit = 5) {
   const open = groupSame(foldAnchors(items).filter((i) => !cleared[i.id]));
+  for (const g of open) g.keys.sort(byKey); // issues arrive in any order; the row reads the same every load
   const age = (i) => (i.at ? Date.parse(i.at) : Infinity);
-  open.sort((a, b) => (CHANGED_ORDER[a.kind] ?? 9) - (CHANGED_ORDER[b.kind] ?? 9) || age(a) - age(b));
+  open.sort((a, b) => (CHANGED_ORDER[a.kind] ?? 9) - (CHANGED_ORDER[b.kind] ?? 9) || age(a) - age(b) || b.keys.length - a.keys.length || byKey(a.keys[0] ?? '', b.keys[0] ?? '') || a.id.localeCompare(b.id));
   return { shown: open.slice(0, limit), more: Math.max(0, open.length - limit) };
 }
 

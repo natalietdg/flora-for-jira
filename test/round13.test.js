@@ -146,3 +146,56 @@ describe('price placeholder', () => {
     for (const file of ['SUBMISSION.md', 'README.md']) expect(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')).toContain('Price: TBD (Natalie)');
   });
 });
+
+// Live 2026-11-23: "KAN-12, KAN-13" and "KAN-13, KAN-12" swapped between loads, since issues come back in any order.
+describe('Changed under you keeps one order however the issues arrive', () => {
+  const page = (key, at = '2026-11-20T10:00:00.000Z') => ({ id: `page:${key}:77:7`, kind: 'page', key, text: '“Runtime Fee policy” version 7 publishes on 1 Jan 2027', evidence: 'Natalie · approved', url: null, at });
+  it('names grouped issues in key order', () => {
+    const forward = states.changedList([page('KAN-12'), page('KAN-13')]).shown[0].keys;
+    const reverse = states.changedList([page('KAN-13'), page('KAN-12')]).shown[0].keys;
+    expect(reverse).toEqual(forward);
+    expect(forward).toEqual(['KAN-12', 'KAN-13']);
+  });
+  it('rows of the same kind and age keep the same order', () => {
+    const a = { ...page('KAN-2'), text: 'page A' }, b = { ...page('KAN-4'), id: 'page:KAN-4:78:2', text: 'page B' };
+    expect(states.changedList([b, a]).shown.map((i) => i.text)).toEqual(states.changedList([a, b]).shown.map((i) => i.text));
+  });
+});
+
+// Live 2026-11-23: KAN-7 and KAN-9 hold "Decided: start production at 10%" under "Open: should prod start at 10% or
+// 1%?", yet My focus still listed the question as an Open question card. The panel already shows it as likely answered.
+describe('My focus leaves out a question the issue shows as likely answered', () => {
+  const setUp = () => {
+    jira.comments['KAN-7'] = [
+      comment('c4', 'nat', 'Natalie', 14, '**Open:** should prod start at 10% or 1%?'),
+      comment('c6', 'nat', 'Natalie', 15, '**Decided:** start production at 10%. Not taken: 1%.'),
+      comment('c7', 'nat', 'Natalie', 15, '**Open:** does the retry report need the partner reference or just our id?'),
+    ];
+    const fields = { summary: 'Retry rollout', issuelinks: [], status: { name: 'To Do', statusCategory: { key: 'new' } } };
+    jira.issues['KAN-7'] = { key: 'KAN-7', fields, properties: {} };
+    jira.search = (jql) => (/statusCategory != Done/.test(jql) ? [{ key: 'KAN-7', fields, properties: {} }] : []);
+  };
+  it('lists only the question nothing answers', async () => {
+    setUp();
+    const { across } = await call('myFocus');
+    expect(across.filter((r) => r.kind === 'Open question').map((r) => r.text)).toEqual(['does the retry report need the partner reference or just our id?']);
+  });
+});
+
+// Live 2026-11-23: My focus took about 8.1 s cold and 4.4 s warm before showing anything. The last full read paints at
+// once while the fresh one loads, for the same person only, and never once it is a week old.
+describe('My focus paints the last visit while it reads', () => {
+  const read = { across: [{ ref: 'KAN-7|next:c7', kind: 'Next' }], pending: 0 };
+  const now = Date.parse('2026-11-23T10:00:00Z');
+  it('gives back the last read for the same person', () => {
+    expect(states.focusFromCache(states.focusCacheEntry(read, 'nat', now), 'nat', now + 3600e3)).toEqual(read);
+  });
+  it('never shows another person\'s list, a week-old list, or a broken entry', () => {
+    const entry = states.focusCacheEntry(read, 'nat', now);
+    expect(states.focusFromCache(entry, 'mei', now)).toBeNull();
+    expect(states.focusFromCache(entry, 'nat', now + 7 * 864e5)).toBeNull();
+    expect(states.focusFromCache(entry, undefined, now)).toBeNull();
+    expect(states.focusFromCache('{not json', 'nat', now)).toBeNull();
+    expect(states.focusFromCache(null, 'nat', now)).toBeNull();
+  });
+});
