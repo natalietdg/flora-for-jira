@@ -1108,7 +1108,8 @@ resolver.define('askOwner', async ({ payload }) => {
 const SEED_BUDGET_MS = 12000;
 const DEPENDENT_SUMMARY = 'Webhook retries';
 const seedKey = (projectKey) => `seed:${projectKey}`; // → { dependent, key, unmarked } while a seed is unfinished
-const SEED_TOTAL = 3 + sampleComments().length + 2 + 1 + sampleUnmarked().length; // issues and link, thread, picks and follow-up, unmarked issue and its thread
+const KEYS_SUMMARY = 'Idempotency keys';
+const SEED_TOTAL = 4 + sampleComments().length + 2 + 1 + sampleUnmarked().length; // issues and link, thread, picks and follow-up, unmarked issue and its thread
 const plainDoc = (text) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 // A sample an earlier seed left half made in the last two days: the newest one, when it has no picks saved or lacks the
 // follow-up comment that ends the thread; and the dependent it links to (or, before the link, the issue created just before it).
@@ -1116,14 +1117,25 @@ async function partialSample(projectKey) {
   const { issues } = await searchAll(`project = "${projectKey}" AND summary ~ "\\"${SAMPLE_SUMMARY}\\"" AND created >= -2d ORDER BY created DESC`, 'summary,issuelinks', { cap: 5 });
   const partial = issues.find((i) => i.fields?.summary === SAMPLE_SUMMARY);
   if (!partial) return null;
-  if (partial.properties?.[PROPERTY] && (await readComments(partial.key)).some((c) => c.markdown.includes(SAMPLE_ANCHOR_FOLLOWUP))) return null; // finished
-  let dependent = linksOf(partial).find((l) => /blocked by/i.test(l.relation ?? '') && l.summary === DEPENDENT_SUMMARY)?.key ?? null;
-  if (!dependent) {
-    const before = `${projectKey}-${Number(partial.key.split('-')[1]) - 1}`;
-    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${before}?fields=summary`);
-    if (res.ok && (await res.json()).fields?.summary === DEPENDENT_SUMMARY) dependent = before;
-  }
-  return { key: partial.key, dependent };
+  const posted = await readComments(partial.key);
+  if (partial.properties?.[PROPERTY] && posted.some((c) => c.markdown.includes(SAMPLE_ANCHOR_FOLLOWUP))) return null; // finished
+  const number = Number(partial.key.split('-')[1]);
+  const named = async (n, summary) => {
+    const key = `${projectKey}-${n}`;
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=summary`);
+    return res.ok && (await res.json()).fields?.summary === summary ? key : null;
+  };
+  const dependent = linksOf(partial).find((l) => /blocked by/i.test(l.relation ?? '') && l.summary === DEPENDENT_SUMMARY)?.key
+    ?? (await named(number - 2, DEPENDENT_SUMMARY)) ?? (await named(number - 1, DEPENDENT_SUMMARY));
+  // The key the posted half of the thread already names wins, so one thread never names two keys.
+  const keys = posted.map((c) => c.markdown.match(/\*\*Blocked:\*\* on ([A-Z][A-Z0-9]{1,9}-\d+)/)?.[1]).find(Boolean) ?? (await named(number - 1, KEYS_SUMMARY));
+  return { key: partial.key, dependent, keys };
+}
+// Moves an issue through the workflow's first transition into a Done status; a workflow without one leaves it as it is.
+async function moveToDone(issueKey) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/transitions`);
+  const toDone = res.ok ? ((await res.json()).transitions ?? []).find((t) => t.to?.statusCategory?.key === 'done') : null;
+  if (toDone) await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/transitions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ transition: { id: toDone.id } }) });
 }
 async function seedStep(projectKey) {
   const started = Date.now();
@@ -1143,15 +1155,18 @@ async function seedStep(projectKey) {
   // The dependent first, so its last update is older than the decision that touches it.
   if (!job.dependent) { job.dependent = await create(DEPENDENT_SUMMARY, plainDoc('Retry webhook deliveries with the same budget as payouts. Created by Flora as sample affected work.')); await save(); }
   done += 1;
+  // The thread's earlier blocker, already shipped: a real issue moved to Done, so nothing names a key the site lacks.
+  if (!job.keys) { job.keys = await create(KEYS_SUMMARY, plainDoc('Idempotency keys for payout retries. Created by Flora as a sample blocker, already done.')); await moveToDone(job.keys); await save(); }
+  done += 1;
   if (!job.key) { job.key = await create(SAMPLE_SUMMARY, SAMPLE_DESCRIPTION); await save(); }
   done += 1;
-  const { key, dependent } = job;
+  const { key, dependent, keys } = job;
   const self = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=issuelinks`);
   // Jira reads a Blocks link as 'inward blocks outward': the dependent is inward, so the sample 'is blocked by' it.
   if (!linksOf(self.ok ? await self.json() : {}).some((l) => l.key === dependent)) await post(route`/rest/api/3/issueLink`, { type: { name: 'Blocks' }, inwardIssue: { key: dependent }, outwardIssue: { key } }, `linking ${key} to ${dependent}`);
   done += 1;
   // The thread goes on from the comments already there, in order, so a cut-off seed never repeats one.
-  const thread = sampleComments(dependent);
+  const thread = sampleComments(dependent, keys);
   let comments = await readComments(key);
   done += Math.min(comments.length, thread.length);
   for (let i = comments.length; i < thread.length; i += 1) {

@@ -52,6 +52,9 @@ export const requestJira = vi.fn(async (path, init = {}) => {
   if (path.startsWith('/rest/api/3/field')) return respond(200, jira.fields);
   if (path.startsWith('/rest/api/3/project/search')) return respond(200, { values: (jira.projects ?? []).map((key) => ({ key })), isLast: true });
   const issue = /\/rest\/api\/3\/issue\/([^/?]+)/.exec(path);
+  const moving = /\/rest\/api\/3\/issue\/([^/?]+)\/transitions/.exec(path);
+  if (moving && init.method === 'POST') { jira.issues[moving[1]].fields.status = { name: 'Done', statusCategory: { key: 'done' } }; return respond(204, {}); }
+  if (moving) return respond(200, { transitions: [{ id: '11', to: { statusCategory: { key: 'indeterminate' } } }, { id: '31', to: { statusCategory: { key: 'done' } } }] });
   if (issue && jira.issues[issue[1]]) return respond(200, jira.issues[issue[1]]);
   return respond(404, {});
 });

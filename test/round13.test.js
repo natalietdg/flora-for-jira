@@ -223,3 +223,18 @@ describe('My focus reports a comment read it could not make', () => {
     expect(main).toMatch(/if \(!partial\) try \{ localStorage\.setItem\(FOCUS_CACHE_KEY/);
   });
 });
+
+// Round 14, live 2026-11-24: the sample's earlier blocker PAY-398 does not exist on the site, so Team showed it as the
+// top root, "unassigned", though the sample's own thread says it merged.
+describe('the sample names only issues the site has', () => {
+  it('seeds a Done "Idempotency keys" issue and the thread blocks on it, not on PAY-398', async () => {
+    jira.keepPosts = true;
+    let result = { more: true };
+    for (let n = 0; n < 10 && result.more; n += 1) result = await call('seedSample', { projectKey: 'KAN' });
+    const keys = Object.values(jira.issues).find((i) => i.fields.summary === 'Idempotency keys');
+    expect(keys.fields.status.statusCategory.key).toBe('done');
+    const thread = jira.comments[result.key].map((c) => adfToMarkdown(c.body)).join('\n');
+    expect(thread).not.toMatch(/PAY-398/);
+    expect(thread).toContain(`**Blocked:** on ${keys.key}`);
+  });
+});

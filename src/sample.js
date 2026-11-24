@@ -68,11 +68,12 @@ export function sampleUnmarked() {
 
 // Forty comments, authors rotating, six hours apart for the first ten and two hours apart after that.
 // `blockerKey` is the sample's real "Webhook retries" issue, so the thread names the key Jira links to.
-export function sampleComments(blockerKey = 'PAY-431') {
+// `keysKey` is the real, Done "Idempotency keys" issue, so the thread's earlier blocker clears instead of naming a ghost.
+export function sampleComments(blockerKey = 'PAY-431', keysKey = 'PAY-398') {
   let at = Date.parse('2026-11-04T09:00:00.000Z');
   return THREAD.map((raw, i) => {
     if (i > 0) at += (i <= 10 ? 6 : 2) * 60 * 60 * 1000;
-    const text = raw.replaceAll('PAY-431', blockerKey);
+    const text = raw.replaceAll('PAY-431', blockerKey).replaceAll('PAY-398', keysKey);
     return { author: people[i % people.length], text, at: new Date(at).toISOString() };
   });
 }

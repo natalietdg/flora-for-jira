@@ -222,7 +222,7 @@ describe('the sample seed fits the time limit and finishes a partial sample', ()
     expect(thread(result.key)).toHaveLength(41);
     expect(Object.values(jira.properties[`${result.key}/petal-overlay`].anchors)[0].items).toEqual(['MAX_RETRIES']);
     expect(thread(result.unmarked)).toHaveLength(sampleUnmarked().length);
-    expect(jira.created).toBe(3);
+    expect(jira.created).toBe(4); // dependent, Idempotency keys (Done), sample, unmarked
   });
 
   it('finishes a sample a timed-out seed left behind, with no duplicate issues or comments', async () => {
