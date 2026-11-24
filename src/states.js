@@ -257,7 +257,7 @@ export const notTakenOptions = (text) => (text ?? '').split(/\s*,\s*/).map((o) =
 
 // A page change in words: a version scheduled for a later date "publishes on" it; only from that date is it "now".
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const dayMonthYear = (ymd) => { const [y, m, d] = ymd.split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
+export const dayMonthYear = (iso) => { const [y, m, d] = iso.slice(0, 10).split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
 /** @param {{ state?: string, pageTitle?: string, title?: string, version: number, effectiveDate?: string | null }} flag @param {string} today YYYY-MM-DD */
 export function pageChangeText(flag, today) {
   const title = flag.pageTitle ?? flag.title;
@@ -645,7 +645,7 @@ const daysWord = (d) => `${d} day${d === 1 ? '' : 's'}`;
 /** @param {{ project: string, blocked: number, medianDays: number | null, topRoot: string | null }} line */
 export const teamLine = (line) => `${line.project} · ${line.blocked} blocked${line.medianDays === null ? '' : ` · median stuck ${daysWord(line.medianDays)}`}${line.topRoot ? ` · top root ${line.topRoot}` : ''}`;
 /** @param {{ owner: string, role?: string, status: string, since?: string | null, holding: string[] }} root */
-export const rootText = (root, now = Date.now()) => [holderText(root.owner, root.role), `${(root.status ?? '').toLowerCase()}${root.status && root.since ? ` ${daysWord(daysBetween(root.since, now))}` : ''}`, `holding ${root.holding.join(', ')}`].filter(Boolean).join(' · ');
+export const rootText = (root, now = Date.now()) => (root.missing ? `not on this site · holding ${root.holding.join(', ')}` : [holderText(root.owner, root.role), `${(root.status ?? '').toLowerCase()}${root.status && root.since ? ` ${daysWord(daysBetween(root.since, now))}` : ''}`, `holding ${root.holding.join(', ')}`].filter(Boolean).join(' · '));
 // The morning digest: each project's line, then the root holding most of it. Nothing stuck says nothing.
 export function digestText({ rows, roots, now = Date.now(), header = 'Stuck this morning' }) {
   if (!rows?.length) return null;
@@ -676,7 +676,7 @@ const GLANCE_MAX = 20;
 const clip = (text, room) => (text.length > room ? `${text.slice(0, Math.max(0, room - 1))}…` : text);
 export const stepSentence = (next) => { const line = oneLine(next); return line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}`.replace(/([^.?!])$/, '$1.') : ''; };
 export function glanceStatus({ next = '', blockers = [] }) {
-  if (blockers.length) return { type: 'lozenge', value: { label: clip(`Blocked by ${blockers[0]}${blockers.length > 1 ? ` +${blockers.length - 1}` : ''}`, GLANCE_MAX), type: 'inprogress' } };
+  if (blockers.length) return { type: 'lozenge', value: { label: clip(`Waits on ${blockers[0]}${blockers.length > 1 ? ` +${blockers.length - 1}` : ''}`, GLANCE_MAX), type: 'inprogress' } };
   if (oneLine(next)) return { type: 'lozenge', value: { label: 'Ready', type: 'inprogress' } };
   return { type: 'lozenge', value: { label: 'Not set', type: 'default' } };
 }

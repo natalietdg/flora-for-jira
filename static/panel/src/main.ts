@@ -49,7 +49,7 @@ let concludedWeek: ConcludedRow[] = [];
 // Across your issues: every Next, Open and Blocked on your open issues, ranked; and the team's stuck next steps.
 interface AcrossRow { ref: string; issueKey: string; summary: string; kind: 'Blocked' | 'Waiting' | 'Next' | 'Open question'; text: string; who: string; since: string; rank: number; waitingOn: string | null; linked?: boolean } // Waiting: waitingOn is the blocker line
 interface TeamRow { project: string; key: string; summary: string; assignee: string; next: string | null; why: string; since: string | null; blockedBy?: string[] }
-interface TeamRoot { key: string; summary: string; status: string; owner: string; role?: 'reviewer' | 'assignee'; since: string | null; holding: string[] }
+interface TeamRoot { key: string; missing?: boolean; summary: string; status: string; owner: string; role?: 'reviewer' | 'assignee'; since: string | null; holding: string[] }
 let across: AcrossRow[] | null = null;
 let team: { projects: string[]; rows: TeamRow[]; roots?: TeamRoot[]; error?: string; more?: boolean; saved?: boolean } | null = null;
 

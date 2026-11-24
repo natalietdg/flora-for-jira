@@ -11,7 +11,7 @@ beforeEach(resetFake);
 
 describe('issue glance', () => {
   it('the lozenge says what the next step waits on, in a few words; round 11 moved the step itself into the glance view', () => {
-    expect(glanceStatus({ next: 'roll the flag to 10% once PAY-431 merges', blockers: ['PAY-431'] })).toEqual({ type: 'lozenge', value: { label: 'Blocked by PAY-431', type: 'inprogress' } });
+    expect(glanceStatus({ next: 'roll the flag to 10% once PAY-431 merges', blockers: ['PAY-431'] })).toEqual({ type: 'lozenge', value: { label: 'Waits on PAY-431', type: 'inprogress' } });
     expect(glanceStatus({ next: 'ship it.', blockers: [] })).toEqual({ type: 'lozenge', value: { label: 'Ready', type: 'inprogress' } });
     expect(glanceStatus({ next: '', blockers: [] }).value).toEqual({ label: 'Not set', type: 'default' });
   });
@@ -20,6 +20,6 @@ describe('issue glance', () => {
       { type: { inward: 'is blocked by', outward: 'blocks' }, inwardIssue: { key: 'PAY-431', fields: { status: { statusCategory: { key: 'indeterminate' } } } } },
       { type: { inward: 'is blocked by', outward: 'blocks' }, inwardIssue: { key: 'PAY-400', fields: { status: { statusCategory: { key: 'done' } } } } },
     ] }, properties: { 'flora-states': { next: 'roll the flag to 10%' } } };
-    expect(await glanceStatusOf({ extension: { issue: { key: 'PAY-412' } } })).toEqual({ status: { type: 'lozenge', value: { label: 'Blocked by PAY-431', type: 'inprogress' } } });
+    expect(await glanceStatusOf({ extension: { issue: { key: 'PAY-412' } } })).toEqual({ status: { type: 'lozenge', value: { label: 'Waits on PAY-431', type: 'inprogress' } } });
   });
 });

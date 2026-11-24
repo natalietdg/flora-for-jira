@@ -126,8 +126,8 @@ describe('the register counts what it shows and names the person', () => {
 describe('the issue glance', () => {
   it('keeps the lozenge short and never red', () => {
     const cases = [
-      [{ next: 'roll the flag to 10% in production once KAN-8 is merged, Mei owns it', blockers: ['KAN-8'] }, { label: 'Blocked by KAN-8', type: 'inprogress' }],
-      [{ next: '', blockers: ['KAN-8', 'KAN-5'] }, { label: 'Blocked by KAN-8 +1', type: 'inprogress' }],
+      [{ next: 'roll the flag to 10% in production once KAN-8 is merged, Mei owns it', blockers: ['KAN-8'] }, { label: 'Waits on KAN-8', type: 'inprogress' }],
+      [{ next: '', blockers: ['KAN-8', 'KAN-5'] }, { label: 'Waits on KAN-8 +1', type: 'inprogress' }],
       [{ next: 'ship it', blockers: [] }, { label: 'Ready', type: 'inprogress' }],
       [{ next: '', blockers: [] }, { label: 'Not set', type: 'default' }],
     ];

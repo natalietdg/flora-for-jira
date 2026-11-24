@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, blockedSince, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClauses } from './states.js';
+import { ALERT_MARK, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClauses } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
@@ -559,6 +559,7 @@ async function stuckReport(projects, { client = api.asUser(), meId = null } = {}
   const fields = await reviewerFields(client);
   const roots = await Promise.all(rootBlockers(rows).map(async (root) => {
     const res = await run(() => client.requestJira(route`/rest/api/3/issue/${root.key}?fields=${['summary', 'status', 'assignee', 'created', ...fields.map((f) => f.id)].join(',')}&expand=changelog`));
+    if (res.status === 404) return { ...root, missing: true, summary: '', status: '', owner: '', since: null }; // deleted, moved or never existed
     const issue = res.ok ? await res.json() : {};
     const f = issue.fields ?? {};
     const holder = holderOf({ status: f.status?.name, assignee: f.assignee, reviewers: reviewersOn(fields, f), meId });
@@ -728,7 +729,7 @@ async function changedUnderYou(me, loaded, read, sourcesP = Promise.resolve([]))
     }
     for (const f of latestPageFlags(currentPolicyFlags(issue.properties?.[POLICY_FLAGS]?.flags ?? []))) {
       if (f.confirmedBy || f.changedBy) continue;
-      items.push({ id: `page:${issue.key}:${f.pageId}:${f.version}`, kind: 'page', key: issue.key, text: pageChangeText(f, today), evidence: `${f.mergedBy ?? f.by ?? 'Policy Approvals'} · ${f.effectiveDate ? `effective ${f.effectiveDate}` : 'published'}`, url: null, at: f.at, clear: { action: 'policyComplies', issueKey: issue.key, pageId: f.pageId, version: f.version } });
+      items.push({ id: `page:${issue.key}:${f.pageId}:${f.version}`, kind: 'page', key: issue.key, text: pageChangeText(f, today), evidence: `${f.mergedBy ?? f.by ?? 'Policy Approvals'} · ${f.effectiveDate ? `effective ${dayMonthYear(f.effectiveDate)}` : 'published'}`, url: null, at: f.at, clear: { action: 'policyComplies', issueKey: issue.key, pageId: f.pageId, version: f.version } });
     }
     const type = issue.fields?.issuetype?.name ?? '';
     const incident = linksOf(issue).find((l) => /^incident$/i.test(l.type ?? ''));
@@ -745,7 +746,7 @@ async function changedUnderYou(me, loaded, read, sourcesP = Promise.resolve([]))
       const dependent = mine.get(key);
       if (!dependent) continue;
       if (!needsReview(d, { answers: answersOf(dependent.comments, dependent.overlay) }, overlay.reviews?.[key], source.key)) continue;
-      items.push({ id: `review:${source.key}:${d.id}:${key}`, kind: 'review', key, decision: `${source.key}:${d.id}`, text: `${source.key} decided: ${firstLine(d.text)}`, evidence: `${d.author} · ${d.created.slice(0, 10)}`, url: null, at: d.created, clear: { action: 'review', issueKey: source.key, dependentKey: key, sourceId: d.id } });
+      items.push({ id: `review:${source.key}:${d.id}:${key}`, kind: 'review', key, decision: `${source.key}:${d.id}`, text: `${source.key} decided: ${firstLine(d.text)}`, evidence: `${d.author} · ${dayMonthYear(d.created)}`, url: null, at: d.created, clear: { action: 'review', issueKey: source.key, dependentKey: key, sourceId: d.id } });
     }
   }
   items.push(...(await anchorsElsewhere));
