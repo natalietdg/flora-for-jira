@@ -235,7 +235,8 @@ async function loadFocusPage(accountId?: string): Promise<void> {
   if (!last) showFocus(mine);
   const full = mine.pending ? (await invoke('myFocus')) as FocusRead : mine;
   focusUpdating = false; showFocus(full);
-  try { localStorage.setItem(FOCUS_CACHE_KEY, focusCacheEntry(full, accountId) as string); } catch { /* private mode or full */ }
+  const partial = Boolean(full.acrossError || full.waitingError); // a partial read is never the "last full read"
+  if (!partial) try { localStorage.setItem(FOCUS_CACHE_KEY, focusCacheEntry(full, accountId) as string); } catch { /* private mode or full */ }
 }
 function showFocus(mine: FocusRead): void {
   const { me, focus, candidates } = mine;

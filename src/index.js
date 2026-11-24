@@ -396,13 +396,16 @@ const linkLogOf = (issue) => (issue.changelog?.histories ?? []).flatMap((h) => (
 async function waitingRows(me, read = commentReader(), cap = Infinity) {
   const { issues, error } = await searchAll(WAITING_JQL, 'summary,status,assignee,issuelinks', { properties: `${PROPERTY},flora-states`, expand: 'changelog' });
   if (error) return { rows: [], error: `${error} searching your issues` };
+  const unread = [];
   const loaded = await Promise.all(issues.map(async (issue, i) => {
     try {
       return { ...brief(issue), links: linksOf(issue), linkLog: linkLogOf(issue), comments: nothingMarked(issue) || i >= cap ? [] : await read(issue.key), overlay: overlayOf(issue) };
-    } catch { return null; }
+    } catch { unread.push(issue.key); return null; }
   }));
-  return { rows: waitingOn((await me).accountId, loaded.filter(Boolean)) };
+  return { rows: waitingOn((await me).accountId, loaded.filter(Boolean)), ...unreadError(unread) };
 }
+// Issues whose comments could not be read, as an error the page shows (and never caches) instead of missing rows.
+const unreadError = (keys) => (keys.length ? { error: `Could not read ${[...keys].sort().join(', ')}` } : {});
 resolver.define('waitingOn', async () => waitingRows(await currentUser()));
 
 // Concluded this week: the person's Done issues with a Concluded comment from the last seven days, one line each.
@@ -437,6 +440,7 @@ async function acrossMyIssues(read = commentReader(), loaded = null, commentsRea
   if (error) { commentsRead(); return { rows: [], error: `${error} searching your issues` }; }
   const issues = all.slice(0, cap);
   const chains = new Map(all.map((issue) => [issue.key, blockersOf(issue).map((b) => b.key)]));
+  const unread = [];
   const read1 = await Promise.all(issues.map(async (issue) => {
     try {
       const overlay = overlayOf(issue);
@@ -445,7 +449,7 @@ async function acrossMyIssues(read = commentReader(), loaded = null, commentsRea
       const s = statesOf(comments, overlay);
       for (const key of blockedKeys(s.blocked, issue.key)) briefs(key).catch(() => null);
       return { issue, s };
-    } catch { return null; }
+    } catch { unread.push(issue.key); return null; } // a 429 must not read as "nothing here"
   }));
   commentsRead(); // `loaded` is whole: Changed under you can start
   const done = await doneAmong(read1.flatMap((r) => (r ? blockedKeys(r.s.blocked, r.issue.key) : [])), api.asUser(), briefs);
@@ -475,7 +479,7 @@ async function acrossMyIssues(read = commentReader(), loaded = null, commentsRea
   });
   const items = perIssue.flat();
   const live = items.filter((i) => !i.names?.length || !i.names.every(isDone)).map(({ names, ...i }) => i);
-  return { rows: live.sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since)), pending: all.length - issues.length };
+  return { rows: live.sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since)), pending: all.length - issues.length, ...unreadError(unread) };
 }
 // The issue keys a Blocked comment names, other than its own issue; and which of a set of keys are Done, one read each.
 const namedKeys = (text, self) => [...new Set(text?.match(/\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g) ?? [])].filter((k) => k !== self);

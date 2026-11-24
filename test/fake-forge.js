@@ -7,7 +7,7 @@ export const secrets = {};
 export const T = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00.000+0000`;
 export const adf = (text) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 export const jira = { properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [] };
-const FRESH = () => ({ properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], me: null, keepPosts: false, calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
+const FRESH = () => ({ properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], me: null, keepPosts: false, failComments: [], calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
 const respond = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // `calls` logs each request as it starts and each comment read as it finishes, so a test can see what ran in parallel.
@@ -45,6 +45,7 @@ export const requestJira = vi.fn(async (path, init = {}) => {
     if (jira.keepPosts) (jira.comments[comments[1]] ??= []).push({ id, author: { ...jira.me, accountType: 'atlassian' }, created: new Date(Date.parse('2026-11-04T09:00:00.000Z') + jira.posts.length * 60000).toISOString(), body });
     return respond(201, { id });
   }
+  if (comments && jira.failComments?.includes(comments[1])) return respond(429, { errorMessages: ['Rate limit exceeded'] });
   if (comments) { const list = jira.comments[comments[1]] ?? []; jira.calls.push(`read comments ${comments[1]}`); return respond(200, { comments: list, total: list.length }); }
   if (path.startsWith('/rest/api/3/search/jql')) return respond(200, { issues: jira.search(decodeURIComponent(path)), ...(jira.more ? { nextPageToken: 'more' } : {}) });
   if (path.startsWith('/rest/api/3/search/approximate-count')) return respond(200, { count: jira.count ?? 0 });

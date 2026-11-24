@@ -199,3 +199,27 @@ describe('My focus paints the last visit while it reads', () => {
     expect(states.focusFromCache(null, 'nat', now)).toBeNull();
   });
 });
+
+// Live 2026-11-23: the cached My focus showed 5 rows, the fresh read 6. A comment read that failed (a 429) dropped its
+// issue's rows with no error, and that partial read was then cached as the last full one.
+describe('My focus reports a comment read it could not make', () => {
+  const setUp = () => {
+    for (const key of ['KAN-2', 'KAN-3']) {
+      jira.comments[key] = [comment(`${key}-n`, 'nat', 'Natalie', 14, `**Next:** ship ${key}`)];
+      jira.issues[key] = { key, fields: { summary: key, issuelinks: [], status: { name: 'To Do', statusCategory: { key: 'new' } } }, properties: {} };
+    }
+    jira.search = (jql) => (/statusCategory != Done/.test(jql) ? Object.values(jira.issues) : []);
+    jira.failComments = ['KAN-3'];
+  };
+  it('names the issue in acrossError, and Waiting too, instead of dropping it silently', async () => {
+    setUp();
+    const { across, acrossError, waitingError } = await call('myFocus');
+    expect(across.map((r) => r.issueKey)).toEqual(['KAN-2']);
+    expect(acrossError).toMatch(/KAN-3/);
+    expect(waitingError).toMatch(/KAN-3/);
+  });
+  it('the panel never caches a read that carries an error', () => {
+    const main = readFileSync(new URL('../static/panel/src/main.ts', import.meta.url), 'utf8');
+    expect(main).toMatch(/if \(!partial\) try \{ localStorage\.setItem\(FOCUS_CACHE_KEY/);
+  });
+});
