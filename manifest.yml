@@ -30,7 +30,7 @@ modules:
       resolver:
         function: resolver
       viewportContainer: popup
-      viewportSize: xlarge
+      viewportSize: large
       title: Flora
       tooltip: What changed in the Jira work this page names
       dynamicProperties:
