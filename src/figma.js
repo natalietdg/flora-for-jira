@@ -15,20 +15,26 @@ export function figmaLinks(text) {
   return [...found.values()];
 }
 
-// Where a frame sits on the canvas is not a design change; its size, content and styling are.
-const PLACEMENT = new Set(['absoluteBoundingBox', 'absoluteRenderBounds', 'relativeTransform', 'x', 'y']);
-const stable = (node, top = true) => {
-  if (Array.isArray(node)) return node.map((n) => stable(n, false));
+// Where a frame sits on the canvas is not a design change; its size, content, styling and inner layout are.
+// Every box is re-measured from the frame's own top-left corner, so moving the frame moves nothing it holds.
+const CANVAS_ONLY = new Set(['absoluteRenderBounds', 'relativeTransform', 'x', 'y']);
+const stable = (node, origin, top = true) => {
+  if (Array.isArray(node)) return node.map((n) => stable(n, origin, false));
   if (!node || typeof node !== 'object') return node;
   const out = {};
   for (const k of Object.keys(node).sort()) {
-    if (top && PLACEMENT.has(k)) out[k] = k === 'absoluteBoundingBox' ? { width: node[k].width, height: node[k].height } : undefined;
-    else out[k] = stable(node[k], false);
+    if (top && CANVAS_ONLY.has(k)) continue;
+    if (k === 'absoluteRenderBounds') continue;
+    const box = node[k];
+    out[k] = k === 'absoluteBoundingBox' && box ? { x: box.x - origin.x, y: box.y - origin.y, width: box.width, height: box.height } : stable(box, origin, false);
   }
   return out;
 };
 // A short hash of the frame's own content, so two looks can be compared without storing the frame.
-export const frameFingerprint = (node) => createHash('sha256').update(JSON.stringify(stable(node))).digest('hex').slice(0, 16);
+export const frameFingerprint = (node) => {
+  const origin = { x: node?.absoluteBoundingBox?.x ?? 0, y: node?.absoluteBoundingBox?.y ?? 0 };
+  return createHash('sha256').update(JSON.stringify(stable(node, origin))).digest('hex').slice(0, 16);
+};
 
 // What changed, for the flag: who saved the newest version since the issue was ready, when, and its label.
 // Null when the frame is unchanged, or on the first look, which only records the fingerprint.

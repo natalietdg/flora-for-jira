@@ -26,6 +26,15 @@ describe('frameFingerprint', () => {
   it('ignores where the frame sits on the canvas', () => {
     expect(frameFingerprint(frame)).toBe(frameFingerprint({ ...frame, absoluteBoundingBox: { x: 900, y: 40, width: 375, height: 800 } }));
   });
+  // Round 15: children carry canvas boxes too, so moving the frame moved them and read as a change.
+  const boxed = (dx) => ({ ...frame, absoluteBoundingBox: { x: dx, y: 0, width: 375, height: 800 }, children: [{ id: '1:3', type: 'TEXT', characters: 'Pay now', absoluteBoundingBox: { x: dx + 16, y: 24, width: 80, height: 20 }, absoluteRenderBounds: { x: dx + 16, y: 24, width: 80, height: 20 } }] });
+  it('ignores a move of the whole frame, children included', () => {
+    expect(frameFingerprint(boxed(0))).toBe(frameFingerprint(boxed(900)));
+  });
+  it('still sees a child moved inside the frame', () => {
+    const moved = boxed(0); moved.children[0].absoluteBoundingBox.x = 40;
+    expect(frameFingerprint(boxed(0))).not.toBe(frameFingerprint(moved));
+  });
 });
 
 describe('designChange', () => {
@@ -84,12 +93,16 @@ describe('checkDesigns', () => {
     figma.frame = frame('Pay');
     await checkDesigns('2026-11-26T00:00:00Z');
     const [item] = await designItems(['KAN-1']);
-    expect(item).toMatchObject({ kind: 'design', key: 'KAN-1', text: 'Design changed · Summary', evidence: 'Mei · “Spacing fix” · 25 Nov 2026', url: 'https://www.figma.com/design/F1/Checkout?node-id=1-2', at: '2026-11-25T08:00:00Z' });
+    expect(item).toMatchObject({ kind: 'design', key: 'KAN-1', text: 'Summary', evidence: 'Mei · “Spacing fix” · 25 Nov 2026', url: 'https://www.figma.com/design/F1/Checkout?node-id=1-2', at: '2026-11-25T08:00:00Z' });
   });
   it('a new version that leaves this frame alone flags nothing', async () => {
     await checkDesigns('2026-11-21T00:00:00Z');
     figma.versions = [{ id: 'v2', created_at: '2026-11-25T08:00:00Z', label: 'Other page', user: { handle: 'Mei' } }, ...figma.versions];
     await checkDesigns('2026-11-26T00:00:00Z');
     expect(await designItems(['KAN-1'])).toEqual([]);
+  });
+  it('records the last run for the admin line: files read, files linked, and the first error', async () => {
+    fetch.mockImplementation(async () => ({ ok: false, status: 403, json: async () => ({}) }));
+    expect(await checkDesigns('2026-11-21T00:00:00Z')).toEqual({ at: '2026-11-21T00:00:00Z', checked: 0, files: 1, error: 'Figma 403 on /v1/files/F1/versions' });
   });
 });

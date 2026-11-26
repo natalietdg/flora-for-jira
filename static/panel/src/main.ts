@@ -788,14 +788,14 @@ let changed: { items: ChangedItem[]; cleared: Record<string, unknown>; scans?: A
 const CHANGED_WORD: Record<ChangedItem['kind'], string> = { review: 'Needs review', anchor: 'Anchor changed', design: 'Design changed', page: 'Page changed', followup: 'Follow-up quiet' };
 const CLEAR_WORD: Record<string, string> = { review: 'Mark unaffected', stillHolds: 'Still holds', policyComplies: 'Still complies', stillMatches: 'Still matches', dismiss: 'Drop it' };
 const sampleChanged = (): ChangedItem[] => [
-  { id: 'review:RISK-77:c2:PAY-405', kind: 'review', key: 'PAY-405', text: 'RISK-77 decided: hold refunds 7 days', evidence: 'Lena · 2026-11-08', url: null, at: '2026-11-08T10:00:00.000Z', clear: { action: 'review' } },
+  { id: 'review:RISK-77:c2:PAY-405', kind: 'review', key: 'PAY-405', text: 'RISK-77 decided: hold refunds 7 days', evidence: 'Lena · 8 Nov 2026', url: null, at: '2026-11-08T10:00:00.000Z', clear: { action: 'review' } },
   // The same decision also needs review on PAY-431: one row names both issues and both reasons.
-  { id: 'review:PAY-412:c4:PAY-431', kind: 'review', key: 'PAY-431', decision: 'PAY-412:c4', text: 'PAY-412 decided: One shared retry budget: max 3 retries', evidence: 'Arjun · 2026-11-04', url: null, at: '2026-11-04T10:05:00.000Z', clear: { action: 'review' } },
+  { id: 'review:PAY-412:c4:PAY-431', kind: 'review', key: 'PAY-431', decision: 'PAY-412:c4', text: 'PAY-412 decided: One shared retry budget: max 3 retries', evidence: 'Arjun · 4 Nov 2026', url: null, at: '2026-11-04T10:05:00.000Z', clear: { action: 'review' } },
   { id: 'anchor:PAY-412:c4:c10', kind: 'anchor', key: 'PAY-412', decision: 'PAY-412:c4', text: 'One shared retry budget: max 3 retries', evidence: 'PR #231 changed MAX_RETRIES', url: 'https://github.com/acme/payouts/pull/231', at: '2026-11-15T22:40:00.000Z', clear: { action: 'stillHolds' } },
   { id: 'anchor:PAY-412:c4:INC-88:i1', kind: 'anchor', key: 'PAY-412', decision: 'PAY-412:c4', text: 'One shared retry budget: max 3 retries', evidence: 'INC-88 · PR #236 changed MAX_RETRIES', url: 'https://github.com/acme/payouts/pull/236', at: '2026-11-17T03:10:00.000Z', clear: { action: 'stillHolds' } },
-  { id: 'design:PAY-433:F1:1:2:2026-11-18T09:30:00.000Z', kind: 'design', key: 'PAY-433', text: 'Design changed · Retry dashboard / Summary', evidence: 'Mei · “Spacing fix” · 18 Nov 2026', url: 'https://www.figma.com/design/F1/Payouts?node-id=1-2', at: '2026-11-18T09:30:00.000Z', clear: { action: 'stillMatches' } },
+  { id: 'design:PAY-433:F1:1:2:2026-11-18T09:30:00.000Z', kind: 'design', key: 'PAY-433', text: 'Retry dashboard / Summary', evidence: 'Mei · “Spacing fix” · 18 Nov 2026', url: 'https://www.figma.com/design/F1/Payouts?node-id=1-2', at: '2026-11-18T09:30:00.000Z', clear: { action: 'stillMatches' } },
   // The same page change reached two issues: one row names both.
-  ...['PAY-412', 'PAY-440'].map((key): ChangedItem => ({ id: `page:${key}:4210:4`, kind: 'page', key, text: pageChangeText(samplePolicyFlags()[0]!, new Date().toISOString().slice(0, 10)), evidence: 'Dana · effective 2026-12-01', url: null, at: '2026-11-13T10:00:00.000Z', clear: { action: 'policyComplies' } })),
+  ...['PAY-412', 'PAY-440'].map((key): ChangedItem => ({ id: `page:${key}:4210:4`, kind: 'page', key, text: pageChangeText(samplePolicyFlags()[0]!, new Date().toISOString().slice(0, 10)), evidence: 'Dana · effective 1 Dec 2026', url: null, at: '2026-11-13T10:00:00.000Z', clear: { action: 'policyComplies' } })),
   { id: 'followup:PAY-377:c3', kind: 'followup', key: 'PAY-377', text: 'Add an alert when retries run out', evidence: 'Incident · no update for 21 days', url: null, at: '2026-10-28T09:00:00.000Z', clear: { action: 'dismiss' } },
 ];
 // A grouped row answers for each issue it names, one call per issue.
@@ -809,7 +809,7 @@ async function clearChanged(item: ChangedItem, reason = ''): Promise<void> {
   const result = (c.action === 'review' ? await invoke('review', { issueKey: c.issueKey, dependentKey: c.dependentKey, sourceId: c.sourceId, reason: 'Checked from My focus' })
     : c.action === 'stillHolds' ? await invoke('stillHolds', { issueKey: c.issueKey, decidedId: c.decidedId, upTo: c.upTo })
     : c.action === 'policyComplies' ? await invoke('policyComplies', { issueKey: c.issueKey, pageId: c.pageId, version: c.version })
-    : await invoke('clearChanged', { id: item.id, reason })) as { error?: string };
+    : await invoke('clearChanged', { id: item.id, reason: c.action === 'stillMatches' ? 'Still matches' : reason })) as { error?: string };
   if (result?.error) { delete changed.cleared[item.id]; flash(result.error, true); render(); }
 }
 function changedSection(): HTMLElement | null {
@@ -1753,7 +1753,17 @@ function section(name: string, count?: number): HTMLElement {
 let siteUrl = ''; // https://site.atlassian.net, for the links in Slack posts
 // Channels, two halves. Site half (admin page only): the Slack and Teams webhooks and the Slack signing secret.
 // Person half (board / My focus): link my Slack with the code Slack gave me. Nothing about who-is-who is inferred.
-interface ChannelSettings { figma?: boolean; slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null; linked?: string | null; suggested?: { slackUserId: string; from: string } | null }
+// What the admin sees about Design changed: off, waiting for the first run, a rejected token, or a capped run.
+function figmaStatusLine(s: ChannelSettings): string {
+  if (!s.figma) return 'Figma not connected · Design changed is off.';
+  const last = s.figmaLast;
+  if (!last) return 'Figma connected · first check tomorrow morning.';
+  if (last.error && !last.checked) return `Figma check failed: ${last.error}. Check the token and its scopes.`;
+  const capped = last.files > last.checked ? ` · read ${last.checked} of ${last.files} linked files` : '';
+  return `Figma connected · last checked ${new Date(last.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}${capped}.`;
+}
+interface FigmaLastCheck { at: string; checked: number; files: number; error: string | null }
+interface ChannelSettings { figma?: boolean; figmaLast?: FigmaLastCheck | null; slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null; linked?: string | null; suggested?: { slackUserId: string; from: string } | null }
 const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
 const linkButton = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 function channelsAdmin(): HTMLElement {
@@ -1768,7 +1778,7 @@ function channelsAdmin(): HTMLElement {
   const show = (s: ChannelSettings): void => {
     status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.signing ? 'signing secret set' : 'no signing secret'}.`;
     inbound.textContent = s.inbound ? `Request URL for /decided: ${s.inbound}` : '';
-    figmaStatus.textContent = s.figma ? 'Figma connected · checked each morning.' : 'Figma not connected · Design changed is off.';
+    figmaStatus.textContent = figmaStatusLine(s);
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
   const save = linkButton('Save', async () => {

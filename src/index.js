@@ -23,16 +23,18 @@ resolver.define = (name, fn) => defineResolver(name, async (req) => {
 const firstLine = (markdown) => markdown.replace(/\*\*/g, '').split('\n')[0].trim().slice(0, 200);
 const slackIssue = (issueKey) => siteLink(`/browse/${issueKey}`, issueKey);
 const FIGMA_TOKEN = 'figma'; // secret: a Figma personal access token with file_content:read and file_versions:read
+const FIGMA_LAST_CHECK = 'figma-last-check'; // { at, checked, files, error } from the last morning run
 const APP_ID = '22d5b377-8f23-4420-83dc-213acd5d1bd2'; // manifest app.id; My focus lives at /jira/apps/{appId}/{envId}
 resolver.define('channelSettings', async ({ context }) => {
   if (context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/jira/apps/${APP_ID}/${context.environmentId}`);
-  return { ...(await channelSettings((await currentUser()).accountId, 'Flora')), figma: Boolean(await kvs.getSecret(FIGMA_TOKEN)) };
+  return { ...(await channelSettings((await currentUser()).accountId, 'Flora')), figma: Boolean(await kvs.getSecret(FIGMA_TOKEN)), figmaLast: await kvs.get(FIGMA_LAST_CHECK) };
 });
 // The Figma token for Design changed: pasted once by a Jira admin, kept as a Forge secret, never sent back to the page.
 resolver.define('figmaTokenSet', async ({ payload, context }) => {
   if (!isAdminSurface(context)) return { error: 'The Figma token is set by a Jira admin under Apps → Flora.' };
   const token = String(payload.token ?? '').trim();
   await kvs.setSecret(FIGMA_TOKEN, token);
+  await kvs.delete(FIGMA_LAST_CHECK); // a new token starts with no verdict
   return { figma: Boolean(token) };
 });
 resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: 'Flora' }) : { error: 'Channels are set by a Jira admin under Apps → Flora.' }));
@@ -648,7 +650,7 @@ export async function checkDesigns(now = new Date().toISOString()) {
   for (const issue of issues) {
     for (const link of figmaLinks(JSON.stringify([issue.fields.description, issue.fields.comment?.comments ?? []]))) byFile.set(link.fileKey, [...(byFile.get(link.fileKey) ?? []), { issueKey: issue.key, link }]);
   }
-  let checked = 0;
+  let checked = 0, error = null;
   for (const [fileKey, uses] of [...byFile].slice(0, FIGMA_FILES_PER_RUN)) {
     try {
       const { versions = [] } = await figmaGet(`/v1/files/${fileKey}/versions`, token);
@@ -666,9 +668,11 @@ export async function checkDesigns(now = new Date().toISOString()) {
         await kvs.set(designKey(issueKey, link), { fingerprint, versionId: newest, seenAt: now, name: doc.name, url: link.url, change: change ?? rec?.change ?? null });
       }));
       checked += 1;
-    } catch (e) { console.warn(`design check ${fileKey}: ${e.message}`); } // one file failing never stops the others
+    } catch (e) { error ??= e.message; console.warn(`design check ${fileKey}: ${e.message}`); } // one file failing never stops the others
   }
-  return { checked };
+  const last = { at: now, checked, files: byFile.size, error };
+  await kvs.set(FIGMA_LAST_CHECK, last); // the admin line shows a rejected token or a capped run
+  return last;
 }
 // The Changed rows for design changes on these issues: one per changed frame, cleared like any other row.
 export async function designItems(issueKeys) {
@@ -676,7 +680,7 @@ export async function designItems(issueKeys) {
   return rows.flat().filter(({ value }) => value.change).map(({ key, value }) => {
     const issueKey = key.split(':')[1];
     const { by, at, label } = value.change;
-    return { id: `${key}:${at}`, kind: 'design', key: issueKey, text: `Design changed · ${value.change.frame}`, evidence: [by, label ? `“${label}”` : '', at ? dayMonthYear(at) : ''].filter(Boolean).join(' · '), url: value.url, at, clear: { action: 'stillMatches' } };
+    return { id: `${key}:${at}`, kind: 'design', key: issueKey, text: value.change.frame, evidence: [by, label ? `“${label}”` : '', at ? dayMonthYear(at) : ''].filter(Boolean).join(' · '), url: value.url, at, clear: { action: 'stillMatches' } };
   });
 }
 
