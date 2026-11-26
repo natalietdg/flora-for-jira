@@ -48,11 +48,23 @@ describe('issueChanges', () => {
     const out = issueChanges({ ...base, changelog: [{ created: at, author: 'Arjun', items: [
       { field: 'duedate', from: '2026-12-01', to: '2026-12-15' },
       { field: 'duedate', from: '2026-12-15', to: '2026-12-10' }, // earlier: not a slip
-      { field: 'Sprint', fromString: 'Sprint 14', toString: 'Sprint 15' },
+      { field: 'Sprint', from: '14', to: '15', fromString: 'Sprint 14', toString: 'Sprint 15' },
+      { field: 'Sprint', from: '15', to: '14', fromString: 'Sprint 15', toString: 'Sprint 14' }, // earlier: not a slip
       { field: 'status', fromString: 'Done', toString: 'In Progress' },
       { field: 'status', fromString: 'To Do', toString: 'In Progress' }, // forward: not a slip
     ] }] }, since, categoryOf);
     expect(out.map((c) => c.text)).toEqual(['Due date moved from 2026-12-01 to 2026-12-15', 'Moved from Sprint 14 to Sprint 15', 'Moved back from Done to In Progress']);
+  });
+});
+
+describe('round 16 QA · times from Jira (+0800) and Confluence (Z) compare as instants', () => {
+  it('an issue created before the approval, in +0800, is not a change after it', () => {
+    // Live: v6 approved 12:18Z; KAN-11 created 15:45 +0800 = 07:45Z, earlier. As text "2026-11-15T15:45" sorts after.
+    const out = issueChanges({ key: 'KAN-11', summary: 'Billing', created: '2026-11-15T15:45:00.000+0800', decisions: [], changelog: [] }, '2026-11-15T12:18:27.000Z', categoryOf);
+    expect(out).toEqual([]);
+  });
+  it('one created after it, in +0800, is', () => {
+    expect(issueChanges({ key: 'KAN-12', summary: 'Legal', created: '2026-11-15T21:00:00.000+0800', decisions: [], changelog: [] }, '2026-11-15T12:18:27.000Z', categoryOf)).toHaveLength(1);
   });
 });
 

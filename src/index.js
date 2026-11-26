@@ -735,7 +735,10 @@ resolver.define('prdStillHolds', async ({ context }) => {
   const pageId = context?.extension?.content?.id;
   if (!pageId) return { error: 'Open this from a Confluence page.' };
   const me = await currentUser();
-  await kvs.set(prdHeldKey(pageId), { at: new Date().toISOString(), by: me.displayName });
+  const held = (await kvs.get(prdHeldKey(pageId))) ?? {};
+  const now = { at: new Date().toISOString(), by: me.displayName, byId: me.accountId };
+  // The newest confirmation sets the baseline; earlier ones stay as the page's record of who confirmed it when.
+  await kvs.set(prdHeldKey(pageId), { ...now, history: [now, ...(held.history ?? (held.at ? [{ at: held.at, by: held.by }] : []))].slice(0, 50) });
   return prdState(pageId);
 });
 

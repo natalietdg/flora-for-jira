@@ -764,7 +764,8 @@ function prdView(state: PrdState): HTMLElement {
     // Why this: the exact comment a decision is, or the issue's history for a scope change or slip.
     const why = el('a', 'row-link', 'Why this'); why.target = '_blank'; why.rel = 'noopener';
     why.href = c.commentId ? `${siteUrl}/browse/${c.key}?focusedCommentId=${c.commentId}` : `${siteUrl}/browse/${c.key}`;
-    if (demo()) why.addEventListener('click', (e) => { e.preventDefault(); flash(`Demo · opens ${c.key}${c.commentId ? ' at the decision comment' : ''}`); });
+    // A plain link does not open from inside the app frame; the bridge router does.
+    why.addEventListener('click', (e) => { e.preventDefault(); if (demo()) flash(`Demo · opens ${c.key}${c.commentId ? ' at the decision comment' : ''}`); else void (async () => { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(why.href); })(); });
     const meta = el('span', 'small muted', `${c.by} · ${dayMonthYear(c.at)} · `); meta.append(why);
     row.append(lozenge(PRD_WORD[c.kind], c.kind === 'slip' ? 'warn' : c.kind === 'decision' ? 'decided' : 'neutral'), issueAnchor(c.key, 'key', c.key), el('span', 'focus-text', c.text), meta);
     box.append(row);
