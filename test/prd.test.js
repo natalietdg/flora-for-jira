@@ -1,6 +1,6 @@
 // Round 16 · D: on a Confluence PRD, what changed in the Jira work it names since its approved version.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { issueChanges, issueKeysOnPage, prdBaseline, prdLine } from '../src/prd.js';
+import { issueChanges, issueKeysOnPage, jqlQueriesOnPage, prdBaseline, prdLine } from '../src/prd.js';
 import { comment, jira, resetFake } from './fake-forge.js';
 
 vi.mock('@forge/api', async () => (await import('./fake-forge.js')).forgeApi);
@@ -127,5 +127,15 @@ describe('prdState and the byline title, against fake Jira and Confluence', () =
     expect(await prdTitle({ extension: { content: { id: '42' } } })).toEqual({ title: 'Since v7 was approved: 1 decision, 1 slip' });
     jira.pages['43'] = { version: 1, versionAt: '2026-11-25T00:00:00.000Z', storage: '<p>Nothing</p>' };
     expect(await prdTitle({ extension: { content: { id: '43' } } })).toEqual({});
+  });
+});
+
+describe('round 16 QA · Flora minors', () => {
+  it('reads the query of a Jira macro that lists issues by JQL', () => {
+    expect(jqlQueriesOnPage('<ac:structured-macro ac:name="jira"><ac:parameter ac:name="jqlQuery">project = KAN AND labels = &quot;prd&quot;</ac:parameter></ac:structured-macro>')).toEqual(['project = KAN AND labels = "prd"']);
+  });
+  it('a sprint carry-over says so', () => {
+    const out = issueChanges({ key: 'KAN-1', summary: 'x', created: '2026-11-01T00:00:00.000Z', decisions: [], changelog: [{ created: '2026-11-22T00:00:00.000Z', author: 'A', items: [{ field: 'Sprint', from: '14', to: '14, 15', fromString: 'Sprint 14', toString: 'Sprint 14, Sprint 15' }] }] }, '2026-11-20T00:00:00.000Z', categoryOf);
+    expect(out[0].text).toBe('Carried over: Sprint 14 → Sprint 14, Sprint 15');
   });
 });

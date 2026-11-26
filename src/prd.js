@@ -3,6 +3,10 @@
 
 const JIRA_MACRO = /<ac:structured-macro[^>]*ac:name="jira"[\s\S]*?<ac:parameter ac:name="key">([A-Z][A-Z0-9]+-\d+)<\/ac:parameter>/g;
 const BROWSE_LINK = /\/browse\/([A-Z][A-Z0-9]+-\d+)/g;
+// A Jira macro that lists issues by a query instead of one key: the query is run as the viewer.
+const JQL_MACRO = /<ac:structured-macro[^>]*ac:name="jira"[\s\S]*?<ac:parameter ac:name="jqlQuery">([\s\S]*?)<\/ac:parameter>/g;
+const unescapeXml = (t) => t.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+export const jqlQueriesOnPage = (storage) => [...String(storage ?? '').matchAll(JQL_MACRO)].map((m) => unescapeXml(m[1]).trim()).filter(Boolean);
 export const PRD_SHOWN = 5; // rows listed before "N more"
 
 // Every issue the page names, once each, in page order.
@@ -46,7 +50,7 @@ export function issueChanges(issue, since, categoryOf) {
       const by = h.author ?? '';
       if (item.field === 'description' || item.field === 'summary') out.push({ kind: 'scope', key: issue.key, text: `${item.field === 'summary' ? 'Title' : 'Description'} edited`, at: h.created, by });
       else if (item.field === 'duedate' && item.from && item.to && item.to > item.from) out.push({ kind: 'slip', key: issue.key, text: `Due date moved from ${item.from} to ${item.to}`, at: h.created, by }); // from/to are YYYY-MM-DD
-      else if (item.field === 'Sprint' && item.from && item.to && laterSprint(item.from, item.to)) out.push({ kind: 'slip', key: issue.key, text: `Moved from ${item.fromString} to ${item.toString}`, at: h.created, by });
+      else if (item.field === 'Sprint' && item.from && item.to && laterSprint(item.from, item.to)) out.push({ kind: 'slip', key: issue.key, text: String(item.fromString).split(',').length < String(item.toString).split(',').length ? `Carried over: ${item.fromString} → ${item.toString}` : `Moved from ${item.fromString} to ${item.toString}`, at: h.created, by }); // carried over = unfinished, kept in the old sprint too
       else if (item.field === 'status' && (CATEGORY_ORDER[categoryOf(item.to)] ?? 1) < (CATEGORY_ORDER[categoryOf(item.from)] ?? 1)) out.push({ kind: 'slip', key: issue.key, text: `Moved back from ${item.fromString} to ${item.toString}`, at: h.created, by });
     }
   }

@@ -10,7 +10,7 @@ import { ALERT_MARK, blockedSince, dayMonthYear, ownerInText, ownState, alertKey
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
-import { issueChanges, issueKeysOnPage, prdBaseline, prdLine } from './prd.js';
+import { issueChanges, issueKeysOnPage, jqlQueriesOnPage, prdBaseline, prdLine } from './prd.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
@@ -730,7 +730,12 @@ export async function prdState(pageId, client = api.asUser()) {
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
   if (!res.ok) return { error: `Confluence ${res.status} reading this page` };
   const page = await res.json();
-  const keys = issueKeysOnPage(page.body?.storage?.value);
+  const storage = page.body?.storage?.value;
+  const fromQueries = await Promise.all(jqlQueriesOnPage(storage).slice(0, 3).map(async (jql) => {
+    const r = await client.requestJira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary&maxResults=${PRD_ISSUES_MAX}`);
+    return r.ok ? ((await r.json()).issues ?? []).map((i) => i.key) : [];
+  }));
+  const keys = [...new Set([...issueKeysOnPage(storage), ...fromQueries.flat()])];
   if (!keys.length) return { keys: [], title: null, shown: [], more: 0 }; // the byline keeps its plain title
   const [receipts, stillHolds, categoryOf] = await Promise.all([policyReceipts(pageId, client), kvs.get(prdHeldKey(pageId)), statusCategories(client)]);
   const baseline = prdBaseline({ receipts, page: { version: page.version?.number ?? 0, versionAt: page.version?.createdAt ?? null }, stillHolds });
