@@ -9,7 +9,7 @@ import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
 import { ALERT_MARK, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClauses } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
-import { designChange, figmaLinks, frameFingerprint } from './figma.js';
+import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
 import { issueChanges, issueKeysOnPage, prdBaseline, prdLine } from './prd.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
@@ -657,7 +657,7 @@ export async function checkDesigns(now = new Date().toISOString()) {
       const { versions = [] } = await figmaGet(`/v1/files/${fileKey}/versions`, token);
       const newest = versions[0]?.id ?? null;
       const seen = await Promise.all(uses.map(({ issueKey, link }) => kvs.get(designKey(issueKey, link))));
-      if (seen.every((rec) => rec && rec.versionId === newest)) continue;
+      if (seen.every((rec) => rec && rec.versionId === newest)) { checked += 1; continue; } // no new version: read, nothing to compare
       const ids = [...new Set(uses.map((u) => u.link.nodeId))].join(',');
       const { nodes = {} } = await figmaGet(`/v1/files/${fileKey}/nodes?ids=${encodeURIComponent(ids)}`, token);
       await Promise.all(uses.map(async ({ issueKey, link }, i) => {
@@ -665,8 +665,9 @@ export async function checkDesigns(now = new Date().toISOString()) {
         if (!doc) return; // the frame was deleted or the id is wrong: nothing to compare
         const rec = seen[i];
         const fingerprint = frameFingerprint(doc);
-        const change = designChange({ seen: rec?.fingerprint ?? null, now: fingerprint, versions, since: rec?.seenAt ?? now, name: doc.name });
-        await kvs.set(designKey(issueKey, link), { fingerprint, versionId: newest, seenAt: now, name: doc.name, url: link.url, change: change ?? rec?.change ?? null });
+        const seenFingerprint = rec?.fpv === FINGERPRINT_VERSION ? rec.fingerprint : null; // older rules: record again, flag nothing
+        const change = designChange({ seen: seenFingerprint, now: fingerprint, versions, since: rec?.seenAt ?? now, name: doc.name });
+        await kvs.set(designKey(issueKey, link), { fingerprint, fpv: FINGERPRINT_VERSION, versionId: newest, seenAt: now, name: doc.name, url: link.url, change: change ?? rec?.change ?? null });
       }));
       checked += 1;
     } catch (e) { error ??= e.message; console.warn(`design check ${fileKey}: ${e.message}`); } // one file failing never stops the others
@@ -693,16 +694,31 @@ async function policyReceipts(pageId, client) {
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/properties?key=${POLICY_RECEIPTS}`);
   return res.ok ? ((await res.json()).results?.[0]?.value?.receipts ?? []) : [];
 }
-// Status name → its category ('new', 'indeterminate', 'done'), so only a move back counts as a slip.
+// Status id → its category ('new', 'indeterminate', 'done'), so only a move back counts as a slip. Keyed by id:
+// two projects can each have a "Review" status in different categories.
 async function statusCategories(client) {
   const res = await client.requestJira(route`/rest/api/3/status`);
-  const map = new Map((res.ok ? await res.json() : []).map((st) => [st.name, st.statusCategory?.key]));
-  return (name) => map.get(name) ?? 'indeterminate';
+  const map = new Map((res.ok ? await res.json() : []).map((st) => [String(st.id), st.statusCategory?.key]));
+  return (id) => map.get(String(id)) ?? 'indeterminate';
+}
+const CHANGELOG_PAGES = 5; // 100 entries a page; an issue with more than 500 changes shows the newest 500
+async function prdChangelog(key, client) {
+  const all = [];
+  for (let startAt = 0, n = 0; n < CHANGELOG_PAGES; n += 1) {
+    const res = await client.requestJira(route`/rest/api/3/issue/${key}/changelog?startAt=${startAt}&maxResults=100`);
+    if (!res.ok) break;
+    const page = await res.json();
+    all.push(...(page.values ?? []));
+    if (page.isLast !== false || !page.values?.length) break;
+    startAt += page.values.length;
+  }
+  return all;
 }
 async function prdIssue(key, client) {
-  const res = await client.requestJira(route`/rest/api/3/issue/${key}?fields=summary,created,creator&expand=changelog`);
+  const res = await client.requestJira(route`/rest/api/3/issue/${key}?fields=summary,created,creator`);
   if (!res.ok) return null;
   const issue = await res.json();
+  issue.changelog = { histories: await prdChangelog(key, client) };
   const [comments, overlay] = await Promise.all([readComments(key, client), readOverlay(key, client)]);
   return {
     key, summary: issue.fields.summary, created: issue.fields.created, createdBy: issue.fields.creator?.displayName ?? '',
@@ -719,14 +735,16 @@ export async function prdState(pageId, client = api.asUser()) {
   const [receipts, stillHolds, categoryOf] = await Promise.all([policyReceipts(pageId, client), kvs.get(prdHeldKey(pageId)), statusCategories(client)]);
   const baseline = prdBaseline({ receipts, page: { version: page.version?.number ?? 0, versionAt: page.version?.createdAt ?? null }, stillHolds });
   const issues = await Promise.all(keys.slice(0, PRD_ISSUES_MAX).map((k) => prdIssue(k, client).catch(() => null)));
-  const changes = issues.filter(Boolean).flatMap((i) => issueChanges(i, baseline.at, categoryOf));
-  return { keys, baseline, ...prdLine(baseline, changes) };
+  const read = issues.filter(Boolean);
+  const changes = read.flatMap((i) => issueChanges(i, baseline.at, categoryOf));
+  return { keys, read: read.length, baseline, ...prdLine(baseline, changes) };
 }
-// The byline title is the line itself, read as the app: the dynamic-properties call has no user to act as.
+// The byline title is the line itself, read as the viewer, so it never counts work they cannot see and always
+// agrees with the popup.
 export async function prdTitle(payload) {
   const pageId = payload?.extension?.content?.id;
   if (!pageId) return {};
-  try { const { title } = await prdState(pageId, api.asApp()); return title ? { title } : {}; } catch (e) { console.warn(`prd title ${pageId}: ${e.message}`); return {}; }
+  try { const { title } = await prdState(pageId, api.asUser()); return title ? { title } : {}; } catch (e) { console.warn(`prd title ${pageId}: ${e.message}`); return {}; }
 }
 resolver.define('prdState', async ({ context }) => prdState(context?.extension?.content?.id));
 // Still holds: the PRD still says what the work does; the line counts from now. Anyone who can read the page may say so,
@@ -734,6 +752,10 @@ resolver.define('prdState', async ({ context }) => prdState(context?.extension?.
 resolver.define('prdStillHolds', async ({ context }) => {
   const pageId = context?.extension?.content?.id;
   if (!pageId) return { error: 'Open this from a Confluence page.' };
+  // Only someone who can edit the page may say it still holds: it moves the line for every reader.
+  const ops = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}/operations`);
+  const canEdit = ops.ok && ((await ops.json()).operations ?? []).some((o) => o.operation === 'update');
+  if (!canEdit) return { error: 'Only someone who can edit this page can confirm it still holds.' };
   const me = await currentUser();
   const held = (await kvs.get(prdHeldKey(pageId))) ?? {};
   const now = { at: new Date().toISOString(), by: me.displayName, byId: me.accountId };

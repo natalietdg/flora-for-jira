@@ -6,10 +6,10 @@ import { comment, jira, resetFake } from './fake-forge.js';
 vi.mock('@forge/api', async () => (await import('./fake-forge.js')).forgeApi);
 vi.mock('@forge/kvs', async () => (await import('./fake-forge.js')).forgeKvs);
 vi.mock('@forge/resolver', () => ({ default: class { constructor() { this.defs = {}; } define(n, f) { this.defs[n] = f; } getDefinitions() { return this.defs; } } }));
-const { prdState, prdTitle } = await import('../src/index.js');
+const { handler, prdState, prdTitle } = await import('../src/index.js');
 
 const MACRO = (key) => `<ac:structured-macro ac:name="jira" ac:schema-version="1"><ac:parameter ac:name="server">System Jira</ac:parameter><ac:parameter ac:name="key">${key}</ac:parameter></ac:structured-macro>`;
-const categories = { 'To Do': 'new', 'In Progress': 'indeterminate', Done: 'done' };
+const categories = { 1: 'new', 3: 'indeterminate', 10001: 'done' }; // status ids: To Do, In Progress, Done
 const categoryOf = (name) => categories[name] ?? 'indeterminate';
 
 describe('issueKeysOnPage', () => {
@@ -40,8 +40,8 @@ describe('issueChanges', () => {
     expect(out).toEqual([{ kind: 'decision', key: 'KAN-1', text: 'max 3 retries', at: '2026-11-21T00:00:00.000Z', by: 'Mei', commentId: null }]);
   });
   it('a new issue and an edited description are scope changes', () => {
-    const out = issueChanges({ ...base, created: '2026-11-22T00:00:00.000Z', createdBy: 'Dana', changelog: [{ created: '2026-11-23T00:00:00.000Z', author: 'Arjun', items: [{ field: 'description' }] }] }, since, categoryOf);
-    expect(out.map((c) => [c.kind, c.text])).toEqual([['scope', 'Added: Retry budget'], ['scope', 'Description edited']]);
+    expect(issueChanges({ ...base, created: '2026-11-22T00:00:00.000Z', createdBy: 'Dana' }, since, categoryOf).map((c) => [c.kind, c.text])).toEqual([['scope', 'Added: Retry budget']]);
+    expect(issueChanges({ ...base, changelog: [{ created: '2026-11-23T00:00:00.000Z', author: 'Arjun', items: [{ field: 'description' }] }] }, since, categoryOf).map((c) => [c.kind, c.text])).toEqual([['scope', 'Description edited']]);
   });
   it('only backward moves are slips: a later due date, another sprint, a reopened issue', () => {
     const at = '2026-11-24T00:00:00.000Z';
@@ -50,8 +50,8 @@ describe('issueChanges', () => {
       { field: 'duedate', from: '2026-12-15', to: '2026-12-10' }, // earlier: not a slip
       { field: 'Sprint', from: '14', to: '15', fromString: 'Sprint 14', toString: 'Sprint 15' },
       { field: 'Sprint', from: '15', to: '14', fromString: 'Sprint 15', toString: 'Sprint 14' }, // earlier: not a slip
-      { field: 'status', fromString: 'Done', toString: 'In Progress' },
-      { field: 'status', fromString: 'To Do', toString: 'In Progress' }, // forward: not a slip
+      { field: 'status', from: '10001', to: '3', fromString: 'Done', toString: 'In Progress' },
+      { field: 'status', from: '1', to: '3', fromString: 'To Do', toString: 'In Progress' }, // forward: not a slip
     ] }] }, since, categoryOf);
     expect(out.map((c) => c.text)).toEqual(['Due date moved from 2026-12-01 to 2026-12-15', 'Moved from Sprint 14 to Sprint 15', 'Moved back from Done to In Progress']);
   });
@@ -65,6 +65,19 @@ describe('round 16 QA · times from Jira (+0800) and Confluence (Z) compare as i
   });
   it('one created after it, in +0800, is', () => {
     expect(issueChanges({ key: 'KAN-12', summary: 'Legal', created: '2026-11-15T21:00:00.000+0800', decisions: [], changelog: [] }, '2026-11-15T12:18:27.000Z', categoryOf)).toHaveLength(1);
+  });
+});
+
+describe('round 16 QA · Flora majors', () => {
+  const since = '2026-11-20T00:00:00.000Z';
+  it('an issue added since the baseline is one row, not also its own edits and moves', () => {
+    const out = issueChanges({ key: 'KAN-9', summary: 'New work', created: '2026-11-21T00:00:00.000Z', decisions: [], changelog: [{ created: '2026-11-22T00:00:00.000Z', author: 'Dana', items: [{ field: 'summary' }, { field: 'description' }, { field: 'status', from: '10001', to: '3' }] }] }, since, categoryOf);
+    expect(out.map((c) => c.text)).toEqual(['Added: New work']);
+  });
+  it('a status is read by id: a same-named status in another project does not decide it', () => {
+    const byId = (id) => ({ 10001: 'done', 3: 'indeterminate', 20: 'indeterminate' })[id];
+    const out = issueChanges({ key: 'KAN-1', summary: 'x', created: '2026-11-01T00:00:00.000Z', decisions: [], changelog: [{ created: '2026-11-22T00:00:00.000Z', author: 'A', items: [{ field: 'status', from: '20', to: '3', fromString: 'Done', toString: 'In Progress' }] }] }, since, byId);
+    expect(out).toEqual([]); // "Done" here is project B's in-progress status: no move back
   });
 });
 
@@ -88,9 +101,9 @@ describe('prdLine', () => {
 describe('prdState and the byline title, against fake Jira and Confluence', () => {
   beforeEach(() => {
     resetFake();
-    jira.statuses = [{ name: 'Done', statusCategory: { key: 'done' } }, { name: 'In Progress', statusCategory: { key: 'indeterminate' } }];
+    jira.statuses = [{ id: '10001', name: 'Done', statusCategory: { key: 'done' } }, { id: '3', name: 'In Progress', statusCategory: { key: 'indeterminate' } }, { id: '20', name: 'Done', statusCategory: { key: 'indeterminate' } }];
     jira.pages['42'] = { version: 8, versionAt: '2026-11-25T00:00:00.000Z', storage: `<p>Scope</p>${MACRO('KAN-1')}`, properties: { 'policy-review-receipts': { receipts: [{ version: 7, mergedAt: '2026-11-20T00:00:00.000Z' }] } } };
-    jira.issues['KAN-1'] = { key: 'KAN-1', fields: { summary: 'Retry budget', created: '2026-11-01T00:00:00.000Z', creator: { displayName: 'Dana' } }, changelog: { histories: [{ created: '2026-11-24T00:00:00.000Z', author: { displayName: 'Arjun' }, items: [{ field: 'status', fromString: 'Done', toString: 'In Progress' }] }] } };
+    jira.issues['KAN-1'] = { key: 'KAN-1', fields: { summary: 'Retry budget', created: '2026-11-01T00:00:00.000Z', creator: { displayName: 'Dana' } }, changelog: { histories: [{ created: '2026-11-24T00:00:00.000Z', author: { displayName: 'Arjun' }, items: [{ field: 'status', from: '10001', to: '3', fromString: 'Done', toString: 'In Progress' }] }] } };
     jira.comments['KAN-1'] = [comment('c1', 'mei', 'Mei', 21, '**Decided:** max 3 retries')];
   });
   it('reads the page, the issue it names, its decisions and history', async () => {
@@ -98,6 +111,17 @@ describe('prdState and the byline title, against fake Jira and Confluence', () =
     expect(state.title).toBe('Since v7 was approved: 1 decision, 1 slip');
     expect(state.shown.map((x) => [x.kind, x.text])).toEqual([['decision', 'max 3 retries'], ['slip', 'Moved back from Done to In Progress']]);
     expect(state.shown[0].commentId).toBe('c1'); // Why this opens the exact decision comment
+  });
+  it('only someone who can edit the page can say it still holds; it keeps who and when', async () => {
+    jira.me = { accountId: 'mei', displayName: 'Mei' };
+    jira.pages['42'].ops = ['read'];
+    expect((await handler.prdStillHolds({ context: { extension: { content: { id: '42' } } } })).error).toBe('Only someone who can edit this page can confirm it still holds.');
+    jira.pages['42'].ops = ['read', 'update'];
+    const state = await handler.prdStillHolds({ context: { extension: { content: { id: '42' } } } });
+    expect(state.title).toBe('Since Mei confirmed it: nothing changed');
+  });
+  it('a key quoted in a code block is not work the page names', () => {
+    expect(issueKeysOnPage(`${MACRO('KAN-1')}<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[curl /browse/KAN-99]]></ac:plain-text-body></ac:structured-macro>`)).toEqual(['KAN-1']);
   });
   it('the byline shows the line; a page with no issues keeps its plain title', async () => {
     expect(await prdTitle({ extension: { content: { id: '42' } } })).toEqual({ title: 'Since v7 was approved: 1 decision, 1 slip' });

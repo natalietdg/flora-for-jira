@@ -185,7 +185,7 @@ async function load(): Promise<void> {
   try { await (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.theme.enable(); } catch { /* older hosts: light fallbacks */ }
   const context = (await view.getContext()) as { siteUrl?: string; accountId?: string; extension?: { type?: string; issue?: { key?: string }; project?: { key?: string } } };
   siteUrl = context.siteUrl ?? '';
-  if (context.extension?.type === 'confluence:contentBylineItem') { panel.replaceChildren(el('p', 'muted', 'Reading the Jira work this page names…')); panel.replaceChildren(prdView((await invoke('prdState')) as PrdState)); return; }
+  if (context.extension?.type === 'confluence:contentBylineItem') { panel.replaceChildren(el('p', 'muted', 'Reading the Jira work this page names…')); panel.replaceChildren(prdView(((await invoke('prdState').catch((e: Error) => ({ error: `Couldn’t read the Jira work. ${e.message}` })))) as PrdState)); return; }
   if (context.extension?.type === 'jira:adminPage') { adminOnly = true; panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
   issueKey = context.extension?.issue?.key ?? '';
   if (context.extension?.type === 'jira:issueGlance') { panel.replaceChildren(glanceView((await invoke('glanceView', { issueKey })) as GlanceData)); return; }
@@ -747,9 +747,9 @@ const waitingFor = (since: string | null): string => {
 async function openIssue(key: string): Promise<void> { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(`/browse/${key}`); }
 // The PRD line's popup: the line, the changes behind it (decisions, scope, slips), and the one action.
 interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string; by: string; commentId?: string | null }
-interface PrdState { error?: string; keys: string[]; title: string | null; shown: PrdChange[]; more: number }
+interface PrdState { error?: string; keys: string[]; read?: number; title: string | null; shown: PrdChange[]; more: number }
 const PRD_WORD: Record<PrdChange['kind'], string> = { decision: 'Decided', scope: 'Scope', slip: 'Slipped' };
-const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], title: 'Since v7 was approved: 1 decision, 1 scope change, 1 slip', more: 0, shown: [
+const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 1 decision, 1 scope change, 1 slip', more: 0, shown: [
   { kind: 'decision', key: 'PAY-412', text: 'start production at 10%. Not taken: 1%.', at: '2026-11-21T10:00:00.000Z', by: 'Mei', commentId: 'c34' },
   { kind: 'scope', key: 'PAY-440', text: 'Added: Retry report for finance', at: '2026-11-22T09:00:00.000Z', by: 'Dana' },
   { kind: 'slip', key: 'PAY-431', text: 'Moved from Sprint 14 to Sprint 15', at: '2026-11-24T08:00:00.000Z', by: 'Arjun' },
@@ -781,7 +781,8 @@ function prdView(state: PrdState): HTMLElement {
     });
     box.append(hold);
   }
-  box.append(el('p', 'small muted', `Reads ${state.keys.length} issue${state.keys.length === 1 ? '' : 's'} this page names: ${state.keys.slice(0, 6).join(', ')}${state.keys.length > 6 ? ', …' : ''}`));
+  const read = state.read ?? state.keys.length;
+  box.append(el('p', 'small muted', `Read ${read} of the ${state.keys.length} issue${state.keys.length === 1 ? '' : 's'} this page names${read < state.keys.length ? ' (the rest are past the first 20 or not open to you)' : ''}: ${state.keys.slice(0, 6).join(', ')}${state.keys.length > 6 ? ', …' : ''}`));
   return box;
 }
 function issueAnchor(key: string, className: string, text?: string): HTMLAnchorElement {

@@ -30,6 +30,8 @@ const stable = (node, origin, top = true) => {
   }
   return out;
 };
+// Bumped when the fingerprint rules change, so an old fingerprint is re-recorded instead of read as a design change.
+export const FINGERPRINT_VERSION = 2;
 // A short hash of the frame's own content, so two looks can be compared without storing the frame.
 export const frameFingerprint = (node) => {
   const origin = { x: node?.absoluteBoundingBox?.x ?? 0, y: node?.absoluteBoundingBox?.y ?? 0 };

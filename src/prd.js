@@ -6,8 +6,10 @@ const BROWSE_LINK = /\/browse\/([A-Z][A-Z0-9]+-\d+)/g;
 export const PRD_SHOWN = 5; // rows listed before "N more"
 
 // Every issue the page names, once each, in page order.
+const CODE = /<ac:structured-macro[^>]*ac:name="code"[\s\S]*?<\/ac:structured-macro>|<code>[\s\S]*?<\/code>|<pre>[\s\S]*?<\/pre>/g;
 export function issueKeysOnPage(storage) {
-  const keys = [...String(storage ?? '').matchAll(JIRA_MACRO), ...String(storage ?? '').matchAll(BROWSE_LINK)].sort((a, b) => a.index - b.index).map((m) => m[1]);
+  const text = String(storage ?? '').replace(CODE, ''); // a key quoted in a code sample is not work the page names
+  const keys = [...text.matchAll(JIRA_MACRO), ...text.matchAll(BROWSE_LINK)].sort((a, b) => a.index - b.index).map((m) => m[1]);
   return [...new Set(keys)];
 }
 
@@ -17,7 +19,7 @@ const ms = (iso) => (iso ? Date.parse(iso) : NaN);
 // What "since" means: Policy Approvals' newest receipt when the page has one (the approved version), else the page's
 // current version. A "Still holds" from the page owner after that moves the line forward to its own time.
 export function prdBaseline({ receipts = [], page, stillHolds = null }) {
-  const approved = [...receipts].sort((a, b) => b.version - a.version)[0];
+  const approved = [...receipts].filter((r) => r.mergedAt).sort((a, b) => b.version - a.version)[0]; // a receipt with no time cannot be a baseline
   const base = approved ? { version: approved.version, at: approved.mergedAt, approved: true } : { version: page.version, at: page.versionAt, approved: false };
   return stillHolds && ms(stillHolds.at) > ms(base.at) ? { ...base, at: stillHolds.at, heldBy: stillHolds.by } : base;
 }
@@ -30,20 +32,22 @@ const after = (since) => (at) => ms(at) > ms(since);
 
 // The changes on one issue since the baseline: decisions recorded, scope added or edited, and slips (backward moves only).
 // `issue`: { key, summary, created, decisions: [{ text, at, by }], changelog: [{ created, author, items: [{ field, fromString, toString }] }] }
-// `categoryOf`: status name → 'new' | 'indeterminate' | 'done'.
+// `categoryOf`: status id → 'new' | 'indeterminate' | 'done'.
 export function issueChanges(issue, since, categoryOf) {
   const isNew = after(since);
   const out = [];
-  if (isNew(issue.created)) out.push({ kind: 'scope', key: issue.key, text: `Added: ${issue.summary}`, at: issue.created, by: issue.createdBy ?? '' });
+  const added = isNew(issue.created);
+  if (added) out.push({ kind: 'scope', key: issue.key, text: `Added: ${issue.summary}`, at: issue.created, by: issue.createdBy ?? '' });
   for (const d of issue.decisions ?? []) if (isNew(d.at)) out.push({ kind: 'decision', key: issue.key, text: d.text, at: d.at, by: d.by, commentId: d.commentId ?? null });
-  for (const h of issue.changelog ?? []) {
+  // An issue added since the baseline is one change: its own edits and moves are part of being new, not more rows.
+  for (const h of added ? [] : issue.changelog ?? []) {
     if (!isNew(h.created)) continue;
     for (const item of h.items ?? []) {
       const by = h.author ?? '';
       if (item.field === 'description' || item.field === 'summary') out.push({ kind: 'scope', key: issue.key, text: `${item.field === 'summary' ? 'Title' : 'Description'} edited`, at: h.created, by });
       else if (item.field === 'duedate' && item.from && item.to && item.to > item.from) out.push({ kind: 'slip', key: issue.key, text: `Due date moved from ${item.from} to ${item.to}`, at: h.created, by }); // from/to are YYYY-MM-DD
       else if (item.field === 'Sprint' && item.from && item.to && laterSprint(item.from, item.to)) out.push({ kind: 'slip', key: issue.key, text: `Moved from ${item.fromString} to ${item.toString}`, at: h.created, by });
-      else if (item.field === 'status' && (CATEGORY_ORDER[categoryOf(item.toString)] ?? 1) < (CATEGORY_ORDER[categoryOf(item.fromString)] ?? 1)) out.push({ kind: 'slip', key: issue.key, text: `Moved back from ${item.fromString} to ${item.toString}`, at: h.created, by });
+      else if (item.field === 'status' && (CATEGORY_ORDER[categoryOf(item.to)] ?? 1) < (CATEGORY_ORDER[categoryOf(item.from)] ?? 1)) out.push({ kind: 'slip', key: issue.key, text: `Moved back from ${item.fromString} to ${item.toString}`, at: h.created, by });
     }
   }
   return out;

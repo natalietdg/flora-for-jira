@@ -95,6 +95,14 @@ describe('checkDesigns', () => {
     const [item] = await designItems(['KAN-1']);
     expect(item).toMatchObject({ kind: 'design', key: 'KAN-1', text: 'Summary', evidence: 'Mei · “Spacing fix” · 25 Nov 2026', url: 'https://www.figma.com/design/F1/Checkout?node-id=1-2', at: '2026-11-25T08:00:00Z' });
   });
+  it('a fingerprint from older rules is recorded again, not read as a change', async () => {
+    await checkDesigns('2026-11-21T00:00:00Z');
+    const key = Object.keys(plain).find((k) => k.startsWith('design:KAN-1:'));
+    plain[key] = { ...plain[key], fingerprint: 'old-rules-hash', fpv: undefined }; // as stored before the version field
+    figma.versions = [{ id: 'v2', created_at: '2026-11-25T08:00:00Z', label: 'Other page', user: { handle: 'Mei' } }, ...figma.versions];
+    await checkDesigns('2026-11-26T00:00:00Z');
+    expect(await designItems(['KAN-1'])).toEqual([]);
+  });
   it('a new version that leaves this frame alone flags nothing', async () => {
     await checkDesigns('2026-11-21T00:00:00Z');
     figma.versions = [{ id: 'v2', created_at: '2026-11-25T08:00:00Z', label: 'Other page', user: { handle: 'Mei' } }, ...figma.versions];

@@ -52,6 +52,8 @@ export const requestJira = vi.fn(async (path, init = {}) => {
   if (path === '/rest/api/3/status') return respond(200, jira.statuses);
   if (path.startsWith('/rest/api/3/field')) return respond(200, jira.fields);
   if (path.startsWith('/rest/api/3/project/search')) return respond(200, { values: (jira.projects ?? []).map((key) => ({ key })), isLast: true });
+  const log = /\/rest\/api\/3\/issue\/([^/?]+)\/changelog/.exec(path);
+  if (log) return respond(200, { values: jira.issues[log[1]]?.changelog?.histories ?? [], isLast: true });
   const issue = /\/rest\/api\/3\/issue\/([^/?]+)/.exec(path);
   const moving = /\/rest\/api\/3\/issue\/([^/?]+)\/transitions/.exec(path);
   if (moving && init.method === 'POST') { jira.issues[moving[1]].fields.status = { name: 'Done', statusCategory: { key: 'done' } }; return respond(204, {}); }
@@ -64,6 +66,8 @@ export const requestConfluence = vi.fn(async (path) => {
   await tick();
   const prop = /\/wiki\/api\/v2\/pages\/(\d+)\/properties\?key=([\w-]+)/.exec(path);
   if (prop) { const v = jira.pages[prop[1]]?.properties?.[prop[2]]; return respond(200, { results: v === undefined ? [] : [{ key: prop[2], value: v }] }); }
+  const ops = /\/wiki\/api\/v2\/pages\/(\d+)\/operations/.exec(path);
+  if (ops) return respond(200, { operations: (jira.pages[ops[1]]?.ops ?? ['read', 'update']).map((operation) => ({ operation })) });
   const page = /\/wiki\/api\/v2\/pages\/(\d+)\?/.exec(path);
   if (page && jira.pages[page[1]]) { const p = jira.pages[page[1]]; return respond(200, { id: page[1], title: p.title ?? 'PRD', version: { number: p.version, createdAt: p.versionAt }, body: { storage: { value: p.storage } } }); }
   return respond(404, {});
