@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, anchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { STATE_WORDS, dayMonthYear, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, anchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
 import { SAMPLE_ANSWERS, SAMPLE_ANCHORS, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_CONCLUDED_TEXT, SAMPLE_SUMMARY, sampleComments, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -168,6 +168,7 @@ async function load(): Promise<void> {
     const which = params.get('demo');
     across = sampleAcross(); team = demoTeam(savedDemoTeam()); changed = { items: sampleChanged(), cleared: {}, scans: new URLSearchParams(location.search).has('scan') ? [{ project: 'PAY', checked: 50, total: 63 }] : [] }; reviews = { rows: sampleReviews() };
     if (which === 'glance') { panel.replaceChildren(glanceView(sampleGlance())); return; }
+    if (which === 'prd') { panel.replaceChildren(prdView(samplePrd())); return; }
     if (which === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     const done: Status = { name: 'Done', category: 'done' };
     const concludedComment: Comment = { id: 'c9', author: 'Mei', authorId: 'mei', created: '2026-11-14T10:00:00.000Z', markdown: '**Concluded:** payout retries on in production at 10%.\n\nResult: 0 double payouts in the first 1,000 retries.\n\nImpact: PAY-433 and PAY-418 can start.' };
@@ -184,6 +185,7 @@ async function load(): Promise<void> {
   try { await (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.theme.enable(); } catch { /* older hosts: light fallbacks */ }
   const context = (await view.getContext()) as { siteUrl?: string; accountId?: string; extension?: { type?: string; issue?: { key?: string }; project?: { key?: string } } };
   siteUrl = context.siteUrl ?? '';
+  if (context.extension?.type === 'confluence:contentBylineItem') { panel.replaceChildren(prdView((await invoke('prdState')) as PrdState)); return; }
   if (context.extension?.type === 'jira:adminPage') { adminOnly = true; panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
   issueKey = context.extension?.issue?.key ?? '';
   if (context.extension?.type === 'jira:issueGlance') { panel.replaceChildren(glanceView((await invoke('glanceView', { issueKey })) as GlanceData)); return; }
@@ -743,6 +745,39 @@ const waitingFor = (since: string | null): string => {
 };
 // Forge's iframe does not let a plain link open a tab; the bridge router does. The href stays for hover and copy.
 async function openIssue(key: string): Promise<void> { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(`/browse/${key}`); }
+// The PRD line's popup: the line, the changes behind it (decisions, scope, slips), and the one action.
+interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string; by: string }
+interface PrdState { error?: string; keys: string[]; title: string | null; shown: PrdChange[]; more: number }
+const PRD_WORD: Record<PrdChange['kind'], string> = { decision: 'Decided', scope: 'Scope', slip: 'Slipped' };
+const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], title: 'Since v7 was approved: 1 decision, 1 scope change, 1 slip', more: 0, shown: [
+  { kind: 'decision', key: 'PAY-412', text: 'start production at 10%. Not taken: 1%.', at: '2026-11-21T10:00:00.000Z', by: 'Mei' },
+  { kind: 'scope', key: 'PAY-440', text: 'Added: Retry report for finance', at: '2026-11-22T09:00:00.000Z', by: 'Dana' },
+  { kind: 'slip', key: 'PAY-431', text: 'Moved from Sprint 14 to Sprint 15', at: '2026-11-24T08:00:00.000Z', by: 'Arjun' },
+] });
+function prdView(state: PrdState): HTMLElement {
+  const box = el('section', 'prd');
+  if (state.error) { box.append(el('p', 'error', state.error)); return box; }
+  if (!state.keys.length) { box.append(el('p', 'small muted', 'This page names no Jira issues. Add a Jira issue to the page and Flora lists what changes in it.')); return box; }
+  box.append(el('p', 'prd-line', state.title ?? ''));
+  for (const c of state.shown) {
+    const row = el('div', 'prd-row');
+    row.append(lozenge(PRD_WORD[c.kind], c.kind === 'slip' ? 'warn' : c.kind === 'decision' ? 'decided' : 'neutral'), issueAnchor(c.key, 'key', c.key), el('span', 'focus-text', c.text), el('span', 'small muted', `${c.by} · ${dayMonthYear(c.at)}`));
+    box.append(row);
+  }
+  if (state.more) box.append(el('p', 'small muted', `${state.more} more on the issues this page names`));
+  if (state.shown.length) {
+    const hold = el('button', 'button', 'Still holds'); hold.type = 'button';
+    hold.title = 'The page still says what the work does; count changes from now';
+    hold.addEventListener('click', async () => {
+      if (demo()) { panel.replaceChildren(prdView({ ...state, title: 'Since you confirmed it: nothing changed', shown: [], more: 0 })); return; }
+      const next = (await invoke('prdStillHolds')) as PrdState;
+      panel.replaceChildren(prdView(next));
+    });
+    box.append(hold);
+  }
+  box.append(el('p', 'small muted', `Reads ${state.keys.length} issue${state.keys.length === 1 ? '' : 's'} this page names: ${state.keys.slice(0, 6).join(', ')}${state.keys.length > 6 ? ', …' : ''}`));
+  return box;
+}
 function issueAnchor(key: string, className: string, text?: string): HTMLAnchorElement {
   const a = el('a', className, text); a.href = `${siteUrl}/browse/${key}`; a.target = '_blank'; a.rel = 'noopener';
   a.addEventListener('click', (e) => { e.preventDefault(); if (demo()) demoOpen(key); else void openIssue(key); });

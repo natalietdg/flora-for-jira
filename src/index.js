@@ -10,6 +10,7 @@ import { ALERT_MARK, blockedSince, dayMonthYear, ownerInText, ownState, alertKey
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { designChange, figmaLinks, frameFingerprint } from './figma.js';
+import { issueChanges, issueKeysOnPage, prdBaseline, prdLine } from './prd.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
@@ -683,6 +684,60 @@ export async function designItems(issueKeys) {
     return { id: `${key}:${at}`, kind: 'design', key: issueKey, text: value.change.frame, evidence: [by, label ? `“${label}”` : '', at ? dayMonthYear(at) : ''].filter(Boolean).join(' · '), url: value.url, at, clear: { action: 'stillMatches' } };
   });
 }
+
+// PRD line: a Confluence page, the Jira issues it names, and what changed in them since its approved version.
+const PRD_ISSUES_MAX = 20; // issues read per page; a bigger PRD shows the first twenty it names
+const prdHeldKey = (pageId) => `prd-held:${pageId}`;
+const POLICY_RECEIPTS = 'policy-review-receipts'; // the page property Policy Approvals writes at each publish
+async function policyReceipts(pageId, client) {
+  const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}/properties?key=${POLICY_RECEIPTS}`);
+  return res.ok ? ((await res.json()).results?.[0]?.value?.receipts ?? []) : [];
+}
+// Status name → its category ('new', 'indeterminate', 'done'), so only a move back counts as a slip.
+async function statusCategories(client) {
+  const res = await client.requestJira(route`/rest/api/3/status`);
+  const map = new Map((res.ok ? await res.json() : []).map((st) => [st.name, st.statusCategory?.key]));
+  return (name) => map.get(name) ?? 'indeterminate';
+}
+async function prdIssue(key, client) {
+  const res = await client.requestJira(route`/rest/api/3/issue/${key}?fields=summary,created,creator&expand=changelog`);
+  if (!res.ok) return null;
+  const issue = await res.json();
+  const [comments, overlay] = await Promise.all([readComments(key, client), readOverlay(key, client)]);
+  return {
+    key, summary: issue.fields.summary, created: issue.fields.created, createdBy: issue.fields.creator?.displayName ?? '',
+    decisions: statesOf(comments, overlay).decided.map((d) => ({ text: firstLine(d.markdown).replace(/^Decided:\s*/i, ''), at: d.created, by: d.author })),
+    changelog: (issue.changelog?.histories ?? []).map((h) => ({ created: h.created, author: h.author?.displayName ?? '', items: h.items ?? [] })),
+  };
+}
+export async function prdState(pageId, client = api.asUser()) {
+  const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
+  if (!res.ok) return { error: `Confluence ${res.status} reading this page` };
+  const page = await res.json();
+  const keys = issueKeysOnPage(page.body?.storage?.value);
+  if (!keys.length) return { keys: [], title: null, shown: [], more: 0 }; // the byline keeps its plain title
+  const [receipts, stillHolds, categoryOf] = await Promise.all([policyReceipts(pageId, client), kvs.get(prdHeldKey(pageId)), statusCategories(client)]);
+  const baseline = prdBaseline({ receipts, page: { version: page.version?.number ?? 0, versionAt: page.version?.createdAt ?? null }, stillHolds });
+  const issues = await Promise.all(keys.slice(0, PRD_ISSUES_MAX).map((k) => prdIssue(k, client).catch(() => null)));
+  const changes = issues.filter(Boolean).flatMap((i) => issueChanges(i, baseline.at, categoryOf));
+  return { keys, baseline, ...prdLine(baseline, changes) };
+}
+// The byline title is the line itself, read as the app: the dynamic-properties call has no user to act as.
+export async function prdTitle(payload) {
+  const pageId = payload?.extension?.content?.id;
+  if (!pageId) return {};
+  try { const { title } = await prdState(pageId, api.asApp()); return title ? { title } : {}; } catch (e) { console.warn(`prd title ${pageId}: ${e.message}`); return {}; }
+}
+resolver.define('prdState', async ({ context }) => prdState(context?.extension?.content?.id));
+// Still holds: the PRD still says what the work does; the line counts from now. Anyone who can read the page may say so,
+// and the line names them.
+resolver.define('prdStillHolds', async ({ context }) => {
+  const pageId = context?.extension?.content?.id;
+  if (!pageId) return { error: 'Open this from a Confluence page.' };
+  const me = await currentUser();
+  await kvs.set(prdHeldKey(pageId), { at: new Date().toISOString(), by: me.displayName });
+  return prdState(pageId);
+});
 
 export async function morningDigest() {
   try { await backfillAnchored(); } catch (e) { console.warn(`floraAnchored backfill: ${e.message}`); } // never blocks the digest

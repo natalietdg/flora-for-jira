@@ -7,7 +7,7 @@ export const secrets = {};
 export const T = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00.000+0000`;
 export const adf = (text) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 export const jira = { properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [] };
-const FRESH = () => ({ properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], me: null, keepPosts: false, failComments: [], calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
+const FRESH = () => ({ pages: {}, statuses: [], properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], me: null, keepPosts: false, failComments: [], calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
 const respond = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // `calls` logs each request as it starts and each comment read as it finishes, so a test can see what ran in parallel.
@@ -49,6 +49,7 @@ export const requestJira = vi.fn(async (path, init = {}) => {
   if (comments) { const list = jira.comments[comments[1]] ?? []; jira.calls.push(`read comments ${comments[1]}`); return respond(200, { comments: list, total: list.length }); }
   if (path.startsWith('/rest/api/3/search/jql')) return respond(200, { issues: jira.search(decodeURIComponent(path)), ...(jira.more ? { nextPageToken: 'more' } : {}) });
   if (path.startsWith('/rest/api/3/search/approximate-count')) return respond(200, { count: jira.count ?? 0 });
+  if (path === '/rest/api/3/status') return respond(200, jira.statuses);
   if (path.startsWith('/rest/api/3/field')) return respond(200, jira.fields);
   if (path.startsWith('/rest/api/3/project/search')) return respond(200, { values: (jira.projects ?? []).map((key) => ({ key })), isLast: true });
   const issue = /\/rest\/api\/3\/issue\/([^/?]+)/.exec(path);
@@ -56,6 +57,15 @@ export const requestJira = vi.fn(async (path, init = {}) => {
   if (moving && init.method === 'POST') { jira.issues[moving[1]].fields.status = { name: 'Done', statusCategory: { key: 'done' } }; return respond(204, {}); }
   if (moving) return respond(200, { transitions: [{ id: '11', to: { statusCategory: { key: 'indeterminate' } } }, { id: '31', to: { statusCategory: { key: 'done' } } }] });
   if (issue && jira.issues[issue[1]]) return respond(200, jira.issues[issue[1]]);
+  return respond(404, {});
+});
+// Confluence: pages by id with a storage body and version; the Policy receipts property when a test sets one.
+export const requestConfluence = vi.fn(async (path) => {
+  await tick();
+  const prop = /\/wiki\/api\/v2\/pages\/(\d+)\/properties\?key=([\w-]+)/.exec(path);
+  if (prop) { const v = jira.pages[prop[1]]?.properties?.[prop[2]]; return respond(200, { results: v === undefined ? [] : [{ key: prop[2], value: v }] }); }
+  const page = /\/wiki\/api\/v2\/pages\/(\d+)\?/.exec(path);
+  if (page && jira.pages[page[1]]) { const p = jira.pages[page[1]]; return respond(200, { id: page[1], title: p.title ?? 'PRD', version: { number: p.version, createdAt: p.versionAt }, body: { storage: { value: p.storage } } }); }
   return respond(404, {});
 });
 const okFetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
@@ -85,7 +95,7 @@ export function resetFake() {
   fetch.mockReset(); fetch.mockImplementation(okFetch); // a test's own Figma or webhook replies never carry over
 }
 export const forgeApi = {
-  default: { asApp: () => ({ requestJira }), asUser: () => ({ requestJira }), fetch },
+  default: { asApp: () => ({ requestJira, requestConfluence }), asUser: () => ({ requestJira, requestConfluence }), fetch },
   route: (strings, ...values) => strings.reduce((out, s, i) => out + s + (i < values.length ? String(values[i]) : ''), ''),
   webTrigger: { getUrl: async () => 'https://trigger.example/x' },
 };

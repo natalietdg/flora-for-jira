@@ -23,6 +23,18 @@ modules:
       resolver:
         function: resolver
       title: My focus
+  # The PRD line: on a Confluence page, what changed in the Jira work it names since its approved version.
+  confluence:contentBylineItem:
+    - key: flora-prd-line
+      resource: panel
+      resolver:
+        function: resolver
+      viewportContainer: popup
+      viewportSize: medium
+      title: Flora
+      tooltip: What changed in the Jira work this page names
+      dynamicProperties:
+        function: prdTitle
   jira:entityProperty:
     - key: flora-states-index
       entityType: issue
@@ -176,6 +188,8 @@ modules:
       handler: index.recordDecision
     - key: getMyFocus
       handler: index.getMyFocus
+    - key: prdTitle
+      handler: index.prdTitle
     - key: glanceStatus
       handler: index.glanceStatusOf
 

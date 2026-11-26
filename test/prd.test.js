@@ -1,0 +1,94 @@
+// Round 16 · D: on a Confluence PRD, what changed in the Jira work it names since its approved version.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { issueChanges, issueKeysOnPage, prdBaseline, prdLine } from '../src/prd.js';
+import { comment, jira, resetFake } from './fake-forge.js';
+
+vi.mock('@forge/api', async () => (await import('./fake-forge.js')).forgeApi);
+vi.mock('@forge/kvs', async () => (await import('./fake-forge.js')).forgeKvs);
+vi.mock('@forge/resolver', () => ({ default: class { constructor() { this.defs = {}; } define(n, f) { this.defs[n] = f; } getDefinitions() { return this.defs; } } }));
+const { prdState, prdTitle } = await import('../src/index.js');
+
+const MACRO = (key) => `<ac:structured-macro ac:name="jira" ac:schema-version="1"><ac:parameter ac:name="server">System Jira</ac:parameter><ac:parameter ac:name="key">${key}</ac:parameter></ac:structured-macro>`;
+const categories = { 'To Do': 'new', 'In Progress': 'indeterminate', Done: 'done' };
+const categoryOf = (name) => categories[name] ?? 'indeterminate';
+
+describe('issueKeysOnPage', () => {
+  it('reads Jira macros and /browse links, once each, in page order', () => {
+    expect(issueKeysOnPage(`<p>See <a href="https://x.atlassian.net/browse/KAN-7">KAN-7</a></p>${MACRO('KAN-2')}${MACRO('KAN-7')}`)).toEqual(['KAN-7', 'KAN-2']);
+  });
+  it('is empty for a page that names no issue', () => { expect(issueKeysOnPage('<p>No work here</p>')).toEqual([]); });
+});
+
+describe('prdBaseline', () => {
+  const page = { version: 9, versionAt: '2026-11-25T00:00:00.000Z' };
+  it('counts from the newest Policy Approvals receipt: the approved version', () => {
+    expect(prdBaseline({ page, receipts: [{ version: 5, mergedAt: '2026-11-10T00:00:00.000Z' }, { version: 7, mergedAt: '2026-11-20T00:00:00.000Z' }] })).toEqual({ version: 7, at: '2026-11-20T00:00:00.000Z', approved: true });
+  });
+  it('without Policy Approvals, counts from the page version', () => {
+    expect(prdBaseline({ page, receipts: [] })).toEqual({ version: 9, at: '2026-11-25T00:00:00.000Z', approved: false });
+  });
+  it('a later Still holds moves the count forward and names who said so', () => {
+    expect(prdBaseline({ page, receipts: [], stillHolds: { at: '2026-11-26T00:00:00.000Z', by: 'Mei' } })).toMatchObject({ at: '2026-11-26T00:00:00.000Z', heldBy: 'Mei' });
+  });
+});
+
+describe('issueChanges', () => {
+  const since = '2026-11-20T00:00:00.000Z';
+  const base = { key: 'KAN-1', summary: 'Retry budget', created: '2026-11-01T00:00:00.000Z', decisions: [], changelog: [] };
+  it('a decision recorded after the baseline counts; one before it does not', () => {
+    const out = issueChanges({ ...base, decisions: [{ text: 'max 3 retries', at: '2026-11-21T00:00:00.000Z', by: 'Mei' }, { text: 'old', at: '2026-11-02T00:00:00.000Z', by: 'Mei' }] }, since, categoryOf);
+    expect(out).toEqual([{ kind: 'decision', key: 'KAN-1', text: 'max 3 retries', at: '2026-11-21T00:00:00.000Z', by: 'Mei' }]);
+  });
+  it('a new issue and an edited description are scope changes', () => {
+    const out = issueChanges({ ...base, created: '2026-11-22T00:00:00.000Z', createdBy: 'Dana', changelog: [{ created: '2026-11-23T00:00:00.000Z', author: 'Arjun', items: [{ field: 'description' }] }] }, since, categoryOf);
+    expect(out.map((c) => [c.kind, c.text])).toEqual([['scope', 'Added: Retry budget'], ['scope', 'Description edited']]);
+  });
+  it('only backward moves are slips: a later due date, another sprint, a reopened issue', () => {
+    const at = '2026-11-24T00:00:00.000Z';
+    const out = issueChanges({ ...base, changelog: [{ created: at, author: 'Arjun', items: [
+      { field: 'duedate', from: '2026-12-01', to: '2026-12-15' },
+      { field: 'duedate', from: '2026-12-15', to: '2026-12-10' }, // earlier: not a slip
+      { field: 'Sprint', fromString: 'Sprint 14', toString: 'Sprint 15' },
+      { field: 'status', fromString: 'Done', toString: 'In Progress' },
+      { field: 'status', fromString: 'To Do', toString: 'In Progress' }, // forward: not a slip
+    ] }] }, since, categoryOf);
+    expect(out.map((c) => c.text)).toEqual(['Due date moved from 2026-12-01 to 2026-12-15', 'Moved from Sprint 14 to Sprint 15', 'Moved back from Done to In Progress']);
+  });
+});
+
+describe('prdLine', () => {
+  const c = (kind, at) => ({ kind, key: 'KAN-1', text: kind, at, by: 'Mei' });
+  it('says the counts after the baseline, decisions first', () => {
+    const line = prdLine({ version: 7, approved: true }, [c('slip', '2026-11-24'), c('decision', '2026-11-21'), c('scope', '2026-11-22'), c('decision', '2026-11-23')]);
+    expect(line.title).toBe('Since v7 was approved: 2 decisions, 1 scope change, 1 slip');
+    expect(line.shown.map((x) => x.kind)).toEqual(['decision', 'decision', 'scope', 'slip']);
+  });
+  it('lists five, then says how many more', () => {
+    const line = prdLine({ version: 3, approved: false }, Array.from({ length: 8 }, (_, i) => c('scope', `2026-11-2${i}`)));
+    expect(line.title).toBe('Since v3: 8 scope changes');
+    expect([line.shown.length, line.more]).toEqual([5, 3]);
+  });
+  it('says nothing changed, and who confirmed it when someone did', () => {
+    expect(prdLine({ version: 7, approved: true, heldBy: 'Mei' }, []).title).toBe('Since Mei confirmed it: nothing changed');
+  });
+});
+
+describe('prdState and the byline title, against fake Jira and Confluence', () => {
+  beforeEach(() => {
+    resetFake();
+    jira.statuses = [{ name: 'Done', statusCategory: { key: 'done' } }, { name: 'In Progress', statusCategory: { key: 'indeterminate' } }];
+    jira.pages['42'] = { version: 8, versionAt: '2026-11-25T00:00:00.000Z', storage: `<p>Scope</p>${MACRO('KAN-1')}`, properties: { 'policy-review-receipts': { receipts: [{ version: 7, mergedAt: '2026-11-20T00:00:00.000Z' }] } } };
+    jira.issues['KAN-1'] = { key: 'KAN-1', fields: { summary: 'Retry budget', created: '2026-11-01T00:00:00.000Z', creator: { displayName: 'Dana' } }, changelog: { histories: [{ created: '2026-11-24T00:00:00.000Z', author: { displayName: 'Arjun' }, items: [{ field: 'status', fromString: 'Done', toString: 'In Progress' }] }] } };
+    jira.comments['KAN-1'] = [comment('c1', 'mei', 'Mei', 21, '**Decided:** max 3 retries')];
+  });
+  it('reads the page, the issue it names, its decisions and history', async () => {
+    const state = await prdState('42');
+    expect(state.title).toBe('Since v7 was approved: 1 decision, 1 slip');
+    expect(state.shown.map((x) => [x.kind, x.text])).toEqual([['decision', 'max 3 retries'], ['slip', 'Moved back from Done to In Progress']]);
+  });
+  it('the byline shows the line; a page with no issues keeps its plain title', async () => {
+    expect(await prdTitle({ extension: { content: { id: '42' } } })).toEqual({ title: 'Since v7 was approved: 1 decision, 1 slip' });
+    jira.pages['43'] = { version: 1, versionAt: '2026-11-25T00:00:00.000Z', storage: '<p>Nothing</p>' };
+    expect(await prdTitle({ extension: { content: { id: '43' } } })).toEqual({});
+  });
+});

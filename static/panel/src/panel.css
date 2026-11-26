@@ -393,3 +393,10 @@ body.demo .panel { padding: 12px 0 24px; }
 .glance-view .label + p { margin-top: 0; }
 .glance-next { margin: 0 0 12px; font: 500 15px/22px var(--ui); color: var(--fg); }
 .glance-counts { margin-top: 12px; }
+
+/* PRD line popup: the line, one row per change, the one action. */
+.prd { display: grid; gap: 8px; padding: 12px; }
+.prd-line { font-weight: 600; margin: 0; }
+.prd-row { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 8px; align-items: baseline; }
+.prd-row > .small { grid-column: 3; }
+.prd .button { justify-self: start; }
