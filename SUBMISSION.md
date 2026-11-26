@@ -1,10 +1,10 @@
 # Flora
 
-AI sped up the work, not your attention. Flora tells you, once, when something under your decision changed.
+Track key decisions and the changes under them, in Jira and on the Confluence page that specs the work.
 
-The decision's owner gets one Jira @mention on the ticket, and no other until they press Still holds; later hits wait in My focus. The issue glance shows the next step and what it waits on before anyone opens a panel. Slack or Teams hears about stuck work only when it changes, with one recap on Monday. Every finding comes from a rule a person can read, with its evidence, and also waits in My focus with the action that clears it.
+A decision made in a thread, in Slack or on another ticket lands on the ticket as Decided. When the work under it changes, Flora says so once, with the source one click away: a PR changed the config key the decision rests on, an issue joined the scope, a sprint slipped. It shows up on the issue, in My focus, and as one line under the PRD's title, "Since v7 was approved: 1 decision, 1 scope change, 1 slip". Every line says why. Nothing pops up; ignore it and it waits.
 
-Codegeist 2026 · Software Teams track · bonus: Rovo agent, Rovo MCP · built on Forge.
+Codegeist 2026 · "Build with context. Ship with confidence." · Software Teams track · bonus: Rovo agent, Rovo MCP · built on Forge.
 
 Sections follow the standard Devpost shape (Inspiration, What it does, How we built it, Challenges, Accomplishments, What we learned, What's next). The Codegeist 2026 rules page on Devpost returned 403 to a fetch on 2026-11-16, so check its required fields and word limits before pasting.
 

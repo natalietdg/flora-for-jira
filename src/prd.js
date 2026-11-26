@@ -29,7 +29,7 @@ export function issueChanges(issue, since, categoryOf) {
   const isNew = after(since);
   const out = [];
   if (isNew(issue.created)) out.push({ kind: 'scope', key: issue.key, text: `Added: ${issue.summary}`, at: issue.created, by: issue.createdBy ?? '' });
-  for (const d of issue.decisions ?? []) if (isNew(d.at)) out.push({ kind: 'decision', key: issue.key, text: d.text, at: d.at, by: d.by });
+  for (const d of issue.decisions ?? []) if (isNew(d.at)) out.push({ kind: 'decision', key: issue.key, text: d.text, at: d.at, by: d.by, commentId: d.commentId ?? null });
   for (const h of issue.changelog ?? []) {
     if (!isNew(h.created)) continue;
     for (const item of h.items ?? []) {

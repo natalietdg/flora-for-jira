@@ -4,7 +4,14 @@ Verify the 2026 limit on the Devpost rules page before cutting.
 
 Record on the dev site, on the sample the app creates, so My focus already shows Changed under you. One take per section; cut between them. Screen only, voice over. Admin setup (webhooks, signing secret, the trigger URL) is done before recording and stays off camera. The Slack beat is pre-recorded in Slack and cut in.
 
-## 0:00 The thesis, on one row (25 s)
+## 0:00 Catch the wrong detail (20 s)
+
+Open the PRD page in Confluence. Under the title: "Since v7 was approved: 1 decision, 1 scope change, 1 slip".
+"This spec still says the rollout lands in Sprint 14. Jira moved it to Sprint 15 on Monday, and nobody touched the page."
+Open the line, press Why this on the slip: Jira opens on the issue that moved.
+"Every line says why. Nothing popped up; the page just stopped pretending."
+
+## 0:20 The thesis, on one row (25 s)
 
 Open My focus. Changed under you is the first block. Hold on the Anchor changed row: "max 3 retries… · PR #231 changed MAX_RETRIES · Still holds".
 "AI accelerated everything except attention span and context management, and that gap is cognitive overload. Flora tells you what changed under your work since you last looked."

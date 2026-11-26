@@ -37,7 +37,7 @@ describe('issueChanges', () => {
   const base = { key: 'KAN-1', summary: 'Retry budget', created: '2026-11-01T00:00:00.000Z', decisions: [], changelog: [] };
   it('a decision recorded after the baseline counts; one before it does not', () => {
     const out = issueChanges({ ...base, decisions: [{ text: 'max 3 retries', at: '2026-11-21T00:00:00.000Z', by: 'Mei' }, { text: 'old', at: '2026-11-02T00:00:00.000Z', by: 'Mei' }] }, since, categoryOf);
-    expect(out).toEqual([{ kind: 'decision', key: 'KAN-1', text: 'max 3 retries', at: '2026-11-21T00:00:00.000Z', by: 'Mei' }]);
+    expect(out).toEqual([{ kind: 'decision', key: 'KAN-1', text: 'max 3 retries', at: '2026-11-21T00:00:00.000Z', by: 'Mei', commentId: null }]);
   });
   it('a new issue and an edited description are scope changes', () => {
     const out = issueChanges({ ...base, created: '2026-11-22T00:00:00.000Z', createdBy: 'Dana', changelog: [{ created: '2026-11-23T00:00:00.000Z', author: 'Arjun', items: [{ field: 'description' }] }] }, since, categoryOf);
@@ -85,6 +85,7 @@ describe('prdState and the byline title, against fake Jira and Confluence', () =
     const state = await prdState('42');
     expect(state.title).toBe('Since v7 was approved: 1 decision, 1 slip');
     expect(state.shown.map((x) => [x.kind, x.text])).toEqual([['decision', 'max 3 retries'], ['slip', 'Moved back from Done to In Progress']]);
+    expect(state.shown[0].commentId).toBe('c1'); // Why this opens the exact decision comment
   });
   it('the byline shows the line; a page with no issues keeps its plain title', async () => {
     expect(await prdTitle({ extension: { content: { id: '42' } } })).toEqual({ title: 'Since v7 was approved: 1 decision, 1 slip' });

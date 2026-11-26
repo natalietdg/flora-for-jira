@@ -746,11 +746,11 @@ const waitingFor = (since: string | null): string => {
 // Forge's iframe does not let a plain link open a tab; the bridge router does. The href stays for hover and copy.
 async function openIssue(key: string): Promise<void> { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(`/browse/${key}`); }
 // The PRD line's popup: the line, the changes behind it (decisions, scope, slips), and the one action.
-interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string; by: string }
+interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string; by: string; commentId?: string | null }
 interface PrdState { error?: string; keys: string[]; title: string | null; shown: PrdChange[]; more: number }
 const PRD_WORD: Record<PrdChange['kind'], string> = { decision: 'Decided', scope: 'Scope', slip: 'Slipped' };
 const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], title: 'Since v7 was approved: 1 decision, 1 scope change, 1 slip', more: 0, shown: [
-  { kind: 'decision', key: 'PAY-412', text: 'start production at 10%. Not taken: 1%.', at: '2026-11-21T10:00:00.000Z', by: 'Mei' },
+  { kind: 'decision', key: 'PAY-412', text: 'start production at 10%. Not taken: 1%.', at: '2026-11-21T10:00:00.000Z', by: 'Mei', commentId: 'c34' },
   { kind: 'scope', key: 'PAY-440', text: 'Added: Retry report for finance', at: '2026-11-22T09:00:00.000Z', by: 'Dana' },
   { kind: 'slip', key: 'PAY-431', text: 'Moved from Sprint 14 to Sprint 15', at: '2026-11-24T08:00:00.000Z', by: 'Arjun' },
 ] });
@@ -761,7 +761,12 @@ function prdView(state: PrdState): HTMLElement {
   box.append(el('p', 'prd-line', state.title ?? ''));
   for (const c of state.shown) {
     const row = el('div', 'prd-row');
-    row.append(lozenge(PRD_WORD[c.kind], c.kind === 'slip' ? 'warn' : c.kind === 'decision' ? 'decided' : 'neutral'), issueAnchor(c.key, 'key', c.key), el('span', 'focus-text', c.text), el('span', 'small muted', `${c.by} · ${dayMonthYear(c.at)}`));
+    // Why this: the exact comment a decision is, or the issue's history for a scope change or slip.
+    const why = el('a', 'row-link', 'Why this'); why.target = '_blank'; why.rel = 'noopener';
+    why.href = c.commentId ? `${siteUrl}/browse/${c.key}?focusedCommentId=${c.commentId}` : `${siteUrl}/browse/${c.key}`;
+    if (demo()) why.addEventListener('click', (e) => { e.preventDefault(); flash(`Demo · opens ${c.key}${c.commentId ? ' at the decision comment' : ''}`); });
+    const meta = el('span', 'small muted', `${c.by} · ${dayMonthYear(c.at)} · `); meta.append(why);
+    row.append(lozenge(PRD_WORD[c.kind], c.kind === 'slip' ? 'warn' : c.kind === 'decision' ? 'decided' : 'neutral'), issueAnchor(c.key, 'key', c.key), el('span', 'focus-text', c.text), meta);
     box.append(row);
   }
   if (state.more) box.append(el('p', 'small muted', `${state.more} more on the issues this page names`));

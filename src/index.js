@@ -706,7 +706,7 @@ async function prdIssue(key, client) {
   const [comments, overlay] = await Promise.all([readComments(key, client), readOverlay(key, client)]);
   return {
     key, summary: issue.fields.summary, created: issue.fields.created, createdBy: issue.fields.creator?.displayName ?? '',
-    decisions: statesOf(comments, overlay).decided.map((d) => ({ text: firstLine(d.markdown).replace(/^Decided:\s*/i, ''), at: d.created, by: d.author })),
+    decisions: statesOf(comments, overlay).decided.map((d) => ({ text: firstLine(d.markdown).replace(/^Decided:\s*/i, ''), at: d.created, by: d.author, commentId: d.id })),
     changelog: (issue.changelog?.histories ?? []).map((h) => ({ created: h.created, author: h.author?.displayName ?? '', items: h.items ?? [] })),
   };
 }
