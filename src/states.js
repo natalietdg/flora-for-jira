@@ -359,7 +359,7 @@ export const alertKey = (a) => `alert:${a.issueKey}:${a.decidedId}:${a.holdsUpTo
 
 // Changed under you: at most five things that moved under the person's work, each with its evidence, oldest first in
 // a fixed order (a decision to review, an anchor touched, a page changed, a follow-up gone quiet). The rest are counted.
-const CHANGED_ORDER = { review: 0, anchor: 1, page: 2, followup: 3 };
+const CHANGED_ORDER = { review: 0, anchor: 1, design: 2, page: 3, followup: 4 };
 // A decision shows once however many hits it has: its latest, with "· N earlier". Ids are anchor:ISSUE:DECISION:….
 // Putting away that row puts away the decision; Still holds clears every hit up to it.
 function foldAnchors(items) {

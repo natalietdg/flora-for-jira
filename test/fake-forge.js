@@ -58,7 +58,8 @@ export const requestJira = vi.fn(async (path, init = {}) => {
   if (issue && jira.issues[issue[1]]) return respond(200, jira.issues[issue[1]]);
   return respond(404, {});
 });
-export const fetch = vi.fn(async () => ({ ok: true }));
+const okFetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+export const fetch = vi.fn(okFetch);
 export const store = {
   get: async (k) => { await tick(); return plain[k] === undefined ? undefined : structuredClone(plain[k]); },
   set: async (k, v, options) => {
@@ -81,7 +82,7 @@ export function resetFake() {
   for (const k of Object.keys(plain)) delete plain[k];
   for (const k of Object.keys(secrets)) delete secrets[k];
   Object.assign(jira, FRESH());
-  fetch.mockClear();
+  fetch.mockReset(); fetch.mockImplementation(okFetch); // a test's own Figma or webhook replies never carry over
 }
 export const forgeApi = {
   default: { asApp: () => ({ requestJira }), asUser: () => ({ requestJira }), fetch },

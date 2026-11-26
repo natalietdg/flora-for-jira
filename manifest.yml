@@ -195,6 +195,7 @@ permissions:
         - address: https://hooks.slack.com
         - address: '*.webhook.office.com'
         - address: '*.logic.azure.com'
+        - address: https://api.figma.com
   scopes:
     - read:jira-user
     - read:jira-work

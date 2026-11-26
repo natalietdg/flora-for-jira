@@ -9,6 +9,7 @@ import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
 import { ALERT_MARK, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClauses } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
+import { designChange, figmaLinks, frameFingerprint } from './figma.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
@@ -21,10 +22,18 @@ resolver.define = (name, fn) => defineResolver(name, async (req) => {
 // One line per event for the Slack channel: the issue, the state word, the first line of the comment, who. Posted after the write.
 const firstLine = (markdown) => markdown.replace(/\*\*/g, '').split('\n')[0].trim().slice(0, 200);
 const slackIssue = (issueKey) => siteLink(`/browse/${issueKey}`, issueKey);
+const FIGMA_TOKEN = 'figma'; // secret: a Figma personal access token with file_content:read and file_versions:read
 const APP_ID = '22d5b377-8f23-4420-83dc-213acd5d1bd2'; // manifest app.id; My focus lives at /jira/apps/{appId}/{envId}
 resolver.define('channelSettings', async ({ context }) => {
   if (context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/jira/apps/${APP_ID}/${context.environmentId}`);
-  return channelSettings((await currentUser()).accountId, 'Flora');
+  return { ...(await channelSettings((await currentUser()).accountId, 'Flora')), figma: Boolean(await kvs.getSecret(FIGMA_TOKEN)) };
+});
+// The Figma token for Design changed: pasted once by a Jira admin, kept as a Forge secret, never sent back to the page.
+resolver.define('figmaTokenSet', async ({ payload, context }) => {
+  if (!isAdminSurface(context)) return { error: 'The Figma token is set by a Jira admin under Apps → Flora.' };
+  const token = String(payload.token ?? '').trim();
+  await kvs.setSecret(FIGMA_TOKEN, token);
+  return { figma: Boolean(token) };
 });
 resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(context) ? setChannels({ ...payload, appName: 'Flora' }) : { error: 'Channels are set by a Jira admin under Apps → Flora.' }));
 // Linking replays the /decided that Slack was holding, as the person who just linked, and tells the channel.
@@ -620,8 +629,60 @@ export async function backfillAnchored(client = api.asApp()) {
   await kvs.set(BACKFILL, done ? { done: true, at: new Date().toISOString() } : { projects, at, afterKey });
   return { refreshed, done };
 }
+// Design changed: once a day, each Figma frame linked on an open issue is compared with the last look.
+// The version list is the cheap call; the frame is read only when its file has a version not seen before.
+const FIGMA_FILES_PER_RUN = 10; // a View seat's token gets few frame reads a month
+const designKey = (issueKey, link) => `design:${issueKey}:${link.fileKey}:${link.nodeId}`;
+const figmaGet = async (path, token) => {
+  const res = await api.fetch(`https://api.figma.com${path}`, { headers: { 'X-Figma-Token': token } });
+  if (!res.ok) throw new Error(`Figma ${res.status} on ${path.split('?')[0]}`);
+  return res.json();
+};
+export async function checkDesigns(now = new Date().toISOString()) {
+  const token = await kvs.getSecret(FIGMA_TOKEN);
+  if (!token) return { checked: 0, reason: 'no Figma token' };
+  const jql = '(description ~ "figma" OR comment ~ "figma") AND statusCategory != Done ORDER BY updated DESC';
+  const res = await api.asApp().requestJira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,description,comment&maxResults=50`);
+  const { issues = [] } = res.ok ? await res.json() : {};
+  const byFile = new Map(); // fileKey → [{ issueKey, link }]
+  for (const issue of issues) {
+    for (const link of figmaLinks(JSON.stringify([issue.fields.description, issue.fields.comment?.comments ?? []]))) byFile.set(link.fileKey, [...(byFile.get(link.fileKey) ?? []), { issueKey: issue.key, link }]);
+  }
+  let checked = 0;
+  for (const [fileKey, uses] of [...byFile].slice(0, FIGMA_FILES_PER_RUN)) {
+    try {
+      const { versions = [] } = await figmaGet(`/v1/files/${fileKey}/versions`, token);
+      const newest = versions[0]?.id ?? null;
+      const seen = await Promise.all(uses.map(({ issueKey, link }) => kvs.get(designKey(issueKey, link))));
+      if (seen.every((rec) => rec && rec.versionId === newest)) continue;
+      const ids = [...new Set(uses.map((u) => u.link.nodeId))].join(',');
+      const { nodes = {} } = await figmaGet(`/v1/files/${fileKey}/nodes?ids=${encodeURIComponent(ids)}`, token);
+      await Promise.all(uses.map(async ({ issueKey, link }, i) => {
+        const doc = nodes[link.nodeId]?.document;
+        if (!doc) return; // the frame was deleted or the id is wrong: nothing to compare
+        const rec = seen[i];
+        const fingerprint = frameFingerprint(doc);
+        const change = designChange({ seen: rec?.fingerprint ?? null, now: fingerprint, versions, since: rec?.seenAt ?? now, name: doc.name });
+        await kvs.set(designKey(issueKey, link), { fingerprint, versionId: newest, seenAt: now, name: doc.name, url: link.url, change: change ?? rec?.change ?? null });
+      }));
+      checked += 1;
+    } catch (e) { console.warn(`design check ${fileKey}: ${e.message}`); } // one file failing never stops the others
+  }
+  return { checked };
+}
+// The Changed rows for design changes on these issues: one per changed frame, cleared like any other row.
+export async function designItems(issueKeys) {
+  const rows = await Promise.all(issueKeys.map(async (key) => (await kvs.query().where('key', WhereConditions.beginsWith(`design:${key}:`)).limit(50).getMany()).results ?? []));
+  return rows.flat().filter(({ value }) => value.change).map(({ key, value }) => {
+    const issueKey = key.split(':')[1];
+    const { by, at, label } = value.change;
+    return { id: `${key}:${at}`, kind: 'design', key: issueKey, text: `Design changed · ${value.change.frame}`, evidence: [by, label ? `“${label}”` : '', at ? dayMonthYear(at) : ''].filter(Boolean).join(' · '), url: value.url, at, clear: { action: 'stillMatches' } };
+  });
+}
+
 export async function morningDigest() {
   try { await backfillAnchored(); } catch (e) { console.warn(`floraAnchored backfill: ${e.message}`); } // never blocks the digest
+  try { await checkDesigns(); } catch (e) { console.warn(`design check: ${e.message}`); }
   const projects = await savedTeamProjects();
   if (!projects.length) return { posted: false, reason: 'no saved team projects' };
   const { rows, roots, error } = await stuckReport(projects, { client: api.asApp() });
@@ -749,7 +810,7 @@ async function changedUnderYou(me, loaded, read, sourcesP = Promise.resolve([]))
       items.push({ id: `review:${source.key}:${d.id}:${key}`, kind: 'review', key, decision: `${source.key}:${d.id}`, text: `${source.key} decided: ${firstLine(d.text)}`, evidence: `${d.author} · ${dayMonthYear(d.created)}`, url: null, at: d.created, clear: { action: 'review', issueKey: source.key, dependentKey: key, sourceId: d.id } });
     }
   }
-  items.push(...(await anchorsElsewhere));
+  items.push(...(await anchorsElsewhere), ...(await designItems(loaded.map((l) => l.issue.key))));
   const cleared = (await kvs.get(clearedKey(me.accountId))) ?? {};
   const projects = [...new Set(loaded.map((l) => l.issue.key.split('-')[0]))].slice(0, 8);
   const scans = (await Promise.all(projects.map(async (project) => ({ project, ...((await kvs.get(scanKey(project))) ?? {}) })))).filter((s) => s.checked);
