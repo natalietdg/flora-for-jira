@@ -1,6 +1,6 @@
 // Round 16 · D: on a Confluence PRD, what changed in the Jira work it names since its approved version.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { issueChanges, issueKeysOnPage, jqlQueriesOnPage, prdBaseline, prdLine } from '../src/prd.js';
+import { dueAfterScheduledVersion, issueChanges, issueKeysOnPage, jqlQueriesOnPage, prdBaseline, prdLine, withScheduledSlips } from '../src/prd.js';
 import { comment, jira, resetFake } from './fake-forge.js';
 
 vi.mock('@forge/api', async () => (await import('./fake-forge.js')).forgeApi);
@@ -145,5 +145,27 @@ describe('round 16 QA · Flora minors', () => {
   it('a sprint carry-over says so', () => {
     const out = issueChanges({ key: 'KAN-1', summary: 'x', created: '2026-11-01T00:00:00.000Z', decisions: [], changelog: [{ created: '2026-11-22T00:00:00.000Z', author: 'A', items: [{ field: 'Sprint', from: '14', to: '14, 15', fromString: 'Sprint 14', toString: 'Sprint 14, Sprint 15' }] }] }, '2026-11-20T00:00:00.000Z', categoryOf);
     expect(out[0].text).toBe('Carried over: Sprint 14 → Sprint 14, Sprint 15');
+  });
+});
+
+describe('slips against an approved version waiting for its date (round 17, Hui Min)', () => {
+  const next = { version: 7, effectiveDate: '2027-01-01' };
+  it('open work due after the date is a slip, naming both dates', () => {
+    expect(dueAfterScheduledVersion({ key: 'KAN-11', due: '2027-01-15', done: false }, next)).toBe('Due 15 Jan 2027, after v7 takes effect 1 Jan 2027');
+  });
+  it('work due on or before the date, done work, undated work, or no scheduled version: no slip', () => {
+    expect(dueAfterScheduledVersion({ key: 'A-1', due: '2027-01-01', done: false }, next)).toBeNull();
+    expect(dueAfterScheduledVersion({ key: 'A-2', due: '2027-02-01', done: true }, next)).toBeNull();
+    expect(dueAfterScheduledVersion({ key: 'A-3', due: null, done: false }, next)).toBeNull();
+    expect(dueAfterScheduledVersion({ key: 'A-4', due: '2027-02-01', done: false }, null)).toBeNull();
+  });
+  it('one issue gives one row: the date joins its own due-date slip when there is one', () => {
+    const moved = { kind: 'slip', key: 'KAN-11', text: 'Due date moved from 2026-12-15 to 2027-01-15', at: '2026-11-27T01:00:00.000Z', by: 'Natalie' };
+    const out = withScheduledSlips([moved], [{ key: 'KAN-11', due: '2027-01-15', done: false }, { key: 'KAN-12', due: '2027-03-01', done: false }], next);
+    expect(out.map((c) => [c.key, c.text])).toEqual([
+      ['KAN-11', 'Due date moved from 2026-12-15 to 2027-01-15 · Due 15 Jan 2027, after v7 takes effect 1 Jan 2027'],
+      ['KAN-12', 'Due 1 Mar 2027, after v7 takes effect 1 Jan 2027'],
+    ]);
+    expect(prdLine({ version: 6, approved: true }, out).title).toBe('Since v6 was approved: 2 slips');
   });
 });

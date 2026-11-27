@@ -10,7 +10,7 @@ import { ALERT_MARK, blockedSince, dayMonthYear, ownerInText, ownState, alertKey
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
-import { issueChanges, issueKeysOnPage, jqlQueriesOnPage, prdBaseline, prdLine } from './prd.js';
+import { issueChanges, issueKeysOnPage, jqlQueriesOnPage, prdBaseline, prdLine, withScheduledSlips } from './prd.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
@@ -715,14 +715,15 @@ async function prdChangelog(key, client) {
   }
   return all;
 }
-async function prdIssue(key, client) {
-  const res = await client.requestJira(route`/rest/api/3/issue/${key}?fields=summary,created,creator&properties=${POLICY_FLAGS}`);
+async function prdIssue(key, client, categoryOf) {
+  const res = await client.requestJira(route`/rest/api/3/issue/${key}?fields=summary,created,creator,duedate,status&properties=${POLICY_FLAGS}`);
   if (!res.ok) return null;
   const issue = await res.json();
   issue.changelog = { histories: await prdChangelog(key, client) };
   const [comments, overlay] = await Promise.all([readComments(key, client), readOverlay(key, client)]);
   return {
     key, summary: issue.fields.summary, created: issue.fields.created, createdBy: issue.fields.creator?.displayName ?? '',
+    due: issue.fields.duedate ?? null, done: categoryOf(issue.fields.status?.id) === 'done',
     policyFlags: issue.properties?.[POLICY_FLAGS]?.flags ?? [],
     decisions: statesOf(comments, overlay).decided.map((d) => ({ text: firstLine(d.markdown).replace(/^Decided:\s*/i, ''), at: d.created, by: d.author, commentId: d.id })),
     changelog: (issue.changelog?.histories ?? []).map((h) => ({ created: h.created, author: h.author?.displayName ?? '', items: h.items ?? [] })),
@@ -742,11 +743,12 @@ export async function prdState(pageId, client = api.asUser()) {
   if (!keys.length) return { keys: [], title: null, shown: [], more: 0 }; // the byline keeps its plain title
   const [receipts, stillHolds, categoryOf] = await Promise.all([policyReceipts(pageId, client), kvs.get(prdHeldKey(pageId)), statusCategories(client)]);
   const baseline = prdBaseline({ receipts, page: { version: page.version?.number ?? 0, versionAt: page.version?.createdAt ?? null }, stillHolds });
-  const issues = await Promise.all(keys.slice(0, PRD_ISSUES_MAX).map((k) => prdIssue(k, client).catch(() => null)));
+  const issues = await Promise.all(keys.slice(0, PRD_ISSUES_MAX).map((k) => prdIssue(k, client, categoryOf).catch(() => null)));
   const read = issues.filter(Boolean);
-  const changes = read.flatMap((i) => issueChanges(i, baseline.at, categoryOf));
-  // A newer version Policy Approvals has approved but not yet published: the line keeps counting from the one in force.
+  // A newer version Policy Approvals has approved but not yet published: the line keeps counting from the one in force,
+  // and open work due after its date is a slip against it.
   const next = read.flatMap((i) => i.policyFlags ?? []).filter((f) => f.pageId === String(pageId) && f.state === 'scheduled').sort((a, b) => b.version - a.version)[0];
+  const changes = withScheduledSlips(read.flatMap((i) => issueChanges(i, baseline.at, categoryOf)), read, next);
   const held = stillHolds?.at ? { by: stillHolds.by, at: stillHolds.at, earlier: Math.max(0, (stillHolds.history?.length ?? 1) - 1) } : null;
   return { keys, read: read.length, baseline, ...prdLine(baseline, changes), queriesSkipped: Math.max(0, queries.length - PRD_QUERIES_MAX), next: next ? { version: next.version, effectiveDate: next.effectiveDate } : null, held };
 }

@@ -57,11 +57,33 @@ export function issueChanges(issue, since, categoryOf) {
   return out;
 }
 
+// An approved version waiting for its date: open work due after that date is a slip against it, whatever the
+// changelog says. `issue.due` is YYYY-MM-DD or null; `issue.done` is true when its status is in the done category.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayMonthYear = (ymd) => { const [y, m, d] = ymd.slice(0, 10).split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
+export function dueAfterScheduledVersion(issue, next) {
+  if (!next?.effectiveDate || !issue.due || issue.done || issue.due.slice(0, 10) <= next.effectiveDate.slice(0, 10)) return null;
+  return `Due ${dayMonthYear(issue.due)}, after v${next.version} takes effect ${dayMonthYear(next.effectiveDate)}`;
+}
+// Adds that line to the issue's own due-date slip when it has one, else as a slip of its own: one issue, one row.
+export function withScheduledSlips(changes, issues, next) {
+  const out = [...changes];
+  for (const issue of issues) {
+    const late = dueAfterScheduledVersion(issue, next);
+    if (!late) continue;
+    const i = out.findIndex((c) => c.key === issue.key && c.kind === 'slip' && c.text.startsWith('Due date moved'));
+    if (i >= 0) out[i] = { ...out[i], text: `${out[i].text} · ${late}` };
+    else out.push({ kind: 'slip', key: issue.key, text: late, at: null, by: '' });
+  }
+  return out;
+}
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // The line under the PRD title, and the rows behind it: decisions first, then scope, then slips, newest first in each.
 export function prdLine(baseline, changes) {
   const order = { decision: 0, scope: 1, slip: 2 };
-  const sorted = [...changes].sort((a, b) => order[a.kind] - order[b.kind] || ms(b.at) - ms(a.at));
+  const recency = (c) => (c.at ? ms(c.at) : Number.MAX_SAFE_INTEGER); // a date slip is the state now: first among slips
+  const sorted = [...changes].sort((a, b) => order[a.kind] - order[b.kind] || recency(b) - recency(a));
   const count = (k) => changes.filter((c) => c.kind === k).length;
   const parts = [[count('decision'), 'decision'], [count('scope'), 'scope change'], [count('slip'), 'slip']].filter(([n]) => n).map(([n, w]) => plural(n, w));
   const since = baseline.heldBy ? `Since ${baseline.heldBy} confirmed it` : baseline.approved ? `Since v${baseline.version} was approved` : `Since v${baseline.version}`;

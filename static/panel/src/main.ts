@@ -746,7 +746,7 @@ const waitingFor = (since: string | null): string => {
 // Forge's iframe does not let a plain link open a tab; the bridge router does. The href stays for hover and copy.
 async function openIssue(key: string): Promise<void> { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(`/browse/${key}`); }
 // The PRD line's popup: the line, the changes behind it (decisions, scope, slips), and the one action.
-interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string; by: string; commentId?: string | null }
+interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string | null; by: string; commentId?: string | null }
 interface PrdState { error?: string; keys: string[]; read?: number; title: string | null; shown: PrdChange[]; more: number; queriesSkipped?: number; next?: { version: number; effectiveDate: string | null } | null; held?: { by: string; at: string; earlier: number } | null }
 const PRD_WORD: Record<PrdChange['kind'], string> = { decision: 'Decided', scope: 'Scope', slip: 'Slipped' };
 const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 1 decision, 1 scope change, 1 slip', more: 0, shown: [
@@ -766,12 +766,12 @@ function prdView(state: PrdState): HTMLElement {
     why.href = c.commentId ? `${siteUrl}/browse/${c.key}?focusedCommentId=${c.commentId}` : `${siteUrl}/browse/${c.key}`;
     // A plain link does not open from inside the app frame; the bridge router does.
     why.addEventListener('click', (e) => { e.preventDefault(); if (demo()) flash(`Demo · opens ${c.key}${c.commentId ? ' at the decision comment' : ''}`); else void (async () => { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(why.href); })(); });
-    const meta = el('span', 'small muted', `${c.by} · ${dayMonthYear(c.at)} · `); meta.append(why);
+    const meta = el('span', 'small muted', [c.by, c.at ? dayMonthYear(c.at) : ''].filter(Boolean).map((part) => `${part} · `).join('')); meta.append(why); // a date slip has no author or time
     row.append(lozenge(PRD_WORD[c.kind], c.kind === 'slip' ? 'warn' : c.kind === 'decision' ? 'decided' : 'neutral'), issueAnchor(c.key, 'key', c.key), el('span', 'focus-text', c.text), meta);
     box.append(row);
   }
   if (state.more) box.append(el('p', 'small muted', `${state.more} more on the issues this page names`));
-  if (state.next) box.append(el('p', 'small muted', `Version ${state.next.version} is approved${state.next.effectiveDate ? ` and takes effect ${dayMonthYear(state.next.effectiveDate)}` : ''}; this line counts from the version in force until then.`));
+  if (state.next) box.append(el('p', 'small muted', `Version ${state.next.version} is approved${state.next.effectiveDate ? ` and takes effect ${dayMonthYear(state.next.effectiveDate)}` : ''}; this line counts from the version in force until then, and open work due after that date is a slip.`));
   // Who said it still holds, and that it has been said before: the history stays with the page.
   if (state.held) box.append(el('p', 'small muted', `Still holds · confirmed by ${state.held.by} · ${dayMonthYear(state.held.at)}${state.held.earlier ? ` · ${state.held.earlier} earlier` : ''}`));
   if (state.shown.length) {
