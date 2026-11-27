@@ -747,7 +747,7 @@ const waitingFor = (since: string | null): string => {
 async function openIssue(key: string): Promise<void> { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(`/browse/${key}`); }
 // The PRD line's popup: the line, the changes behind it (decisions, scope, slips), and the one action.
 interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string; by: string; commentId?: string | null }
-interface PrdState { error?: string; keys: string[]; read?: number; title: string | null; shown: PrdChange[]; more: number }
+interface PrdState { error?: string; keys: string[]; read?: number; title: string | null; shown: PrdChange[]; more: number; queriesSkipped?: number; next?: { version: number; effectiveDate: string | null } | null; held?: { by: string; at: string; earlier: number } | null }
 const PRD_WORD: Record<PrdChange['kind'], string> = { decision: 'Decided', scope: 'Scope', slip: 'Slipped' };
 const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 1 decision, 1 scope change, 1 slip', more: 0, shown: [
   { kind: 'decision', key: 'PAY-412', text: 'start production at 10%. Not taken: 1%.', at: '2026-11-21T10:00:00.000Z', by: 'Mei', commentId: 'c34' },
@@ -771,6 +771,9 @@ function prdView(state: PrdState): HTMLElement {
     box.append(row);
   }
   if (state.more) box.append(el('p', 'small muted', `${state.more} more on the issues this page names`));
+  if (state.next) box.append(el('p', 'small muted', `Version ${state.next.version} is approved${state.next.effectiveDate ? ` and takes effect ${dayMonthYear(state.next.effectiveDate)}` : ''}; this line counts from the version in force until then.`));
+  // Who said it still holds, and that it has been said before: the history stays with the page.
+  if (state.held) box.append(el('p', 'small muted', `Still holds · confirmed by ${state.held.by} · ${dayMonthYear(state.held.at)}${state.held.earlier ? ` · ${state.held.earlier} earlier` : ''}`));
   if (state.shown.length) {
     const hold = el('button', 'button', 'Still holds'); hold.type = 'button';
     hold.title = 'The page still says what the work does; count changes from now';
@@ -782,7 +785,7 @@ function prdView(state: PrdState): HTMLElement {
     box.append(hold);
   }
   const read = state.read ?? state.keys.length;
-  box.append(el('p', 'small muted', `Read ${read} of the ${state.keys.length} issue${state.keys.length === 1 ? '' : 's'} this page names${read < state.keys.length ? ' (the rest are past the first 20 or not open to you)' : ''}: ${state.keys.slice(0, 6).join(', ')}${state.keys.length > 6 ? ', …' : ''}`));
+  box.append(el('p', 'small muted', `Read ${read} of the ${state.keys.length} issue${state.keys.length === 1 ? '' : 's'} this page names${read < state.keys.length ? ' (the rest are past the first 20 or not open to you)' : ''}: ${state.keys.slice(0, 6).join(', ')}${state.keys.length > 6 ? ', …' : ''}${state.queriesSkipped ? ` · ${state.queriesSkipped} more Jira list${state.queriesSkipped === 1 ? '' : 's'} on this page not read` : ''}`));
   return box;
 }
 function issueAnchor(key: string, className: string, text?: string): HTMLAnchorElement {

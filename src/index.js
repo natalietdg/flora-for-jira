@@ -688,6 +688,7 @@ export async function designItems(issueKeys) {
 
 // PRD line: a Confluence page, the Jira issues it names, and what changed in them since its approved version.
 const PRD_ISSUES_MAX = 20; // issues read per page; a bigger PRD shows the first twenty it names
+const PRD_QUERIES_MAX = 3; // Jira issue lists (JQL macros) run per page; more are named as not read
 const prdHeldKey = (pageId) => `prd-held:${pageId}`;
 const POLICY_RECEIPTS = 'policy-review-receipts'; // the page property Policy Approvals writes at each publish
 async function policyReceipts(pageId, client) {
@@ -715,13 +716,14 @@ async function prdChangelog(key, client) {
   return all;
 }
 async function prdIssue(key, client) {
-  const res = await client.requestJira(route`/rest/api/3/issue/${key}?fields=summary,created,creator`);
+  const res = await client.requestJira(route`/rest/api/3/issue/${key}?fields=summary,created,creator&properties=${POLICY_FLAGS}`);
   if (!res.ok) return null;
   const issue = await res.json();
   issue.changelog = { histories: await prdChangelog(key, client) };
   const [comments, overlay] = await Promise.all([readComments(key, client), readOverlay(key, client)]);
   return {
     key, summary: issue.fields.summary, created: issue.fields.created, createdBy: issue.fields.creator?.displayName ?? '',
+    policyFlags: issue.properties?.[POLICY_FLAGS]?.flags ?? [],
     decisions: statesOf(comments, overlay).decided.map((d) => ({ text: firstLine(d.markdown).replace(/^Decided:\s*/i, ''), at: d.created, by: d.author, commentId: d.id })),
     changelog: (issue.changelog?.histories ?? []).map((h) => ({ created: h.created, author: h.author?.displayName ?? '', items: h.items ?? [] })),
   };
@@ -731,7 +733,8 @@ export async function prdState(pageId, client = api.asUser()) {
   if (!res.ok) return { error: `Confluence ${res.status} reading this page` };
   const page = await res.json();
   const storage = page.body?.storage?.value;
-  const fromQueries = await Promise.all(jqlQueriesOnPage(storage).slice(0, 3).map(async (jql) => {
+  const queries = jqlQueriesOnPage(storage);
+  const fromQueries = await Promise.all(queries.slice(0, PRD_QUERIES_MAX).map(async (jql) => {
     const r = await client.requestJira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary&maxResults=${PRD_ISSUES_MAX}`);
     return r.ok ? ((await r.json()).issues ?? []).map((i) => i.key) : [];
   }));
@@ -742,7 +745,10 @@ export async function prdState(pageId, client = api.asUser()) {
   const issues = await Promise.all(keys.slice(0, PRD_ISSUES_MAX).map((k) => prdIssue(k, client).catch(() => null)));
   const read = issues.filter(Boolean);
   const changes = read.flatMap((i) => issueChanges(i, baseline.at, categoryOf));
-  return { keys, read: read.length, baseline, ...prdLine(baseline, changes) };
+  // A newer version Policy Approvals has approved but not yet published: the line keeps counting from the one in force.
+  const next = read.flatMap((i) => i.policyFlags ?? []).filter((f) => f.pageId === String(pageId) && f.state === 'scheduled').sort((a, b) => b.version - a.version)[0];
+  const held = stillHolds?.at ? { by: stillHolds.by, at: stillHolds.at, earlier: Math.max(0, (stillHolds.history?.length ?? 1) - 1) } : null;
+  return { keys, read: read.length, baseline, ...prdLine(baseline, changes), queriesSkipped: Math.max(0, queries.length - PRD_QUERIES_MAX), next: next ? { version: next.version, effectiveDate: next.effectiveDate } : null, held };
 }
 // The byline title is the line itself, read as the viewer, so it never counts work they cannot see and always
 // agrees with the popup.

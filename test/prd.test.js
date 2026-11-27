@@ -123,6 +123,14 @@ describe('prdState and the byline title, against fake Jira and Confluence', () =
   it('a key quoted in a code block is not work the page names', () => {
     expect(issueKeysOnPage(`${MACRO('KAN-1')}<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[curl /browse/KAN-99]]></ac:plain-text-body></ac:structured-macro>`)).toEqual(['KAN-1']);
   });
+  it('names a newer approved version waiting for its date, and keeps who confirmed it', async () => {
+    jira.issues['KAN-1'].properties = { 'policy-review-flags': { flags: [{ pageId: '42', state: 'scheduled', version: 8, effectiveDate: '2027-01-01' }] } };
+    expect((await prdState('42')).next).toEqual({ version: 8, effectiveDate: '2027-01-01' });
+    jira.me = { accountId: 'mei', displayName: 'Mei' };
+    await handler.prdStillHolds({ context: { extension: { content: { id: '42' } } } });
+    await handler.prdStillHolds({ context: { extension: { content: { id: '42' } } } });
+    expect((await prdState('42')).held).toMatchObject({ by: 'Mei', earlier: 1 });
+  });
   it('the byline shows the line; a page with no issues keeps its plain title', async () => {
     expect(await prdTitle({ extension: { content: { id: '42' } } })).toEqual({ title: 'Since v7 was approved: 1 decision, 1 slip' });
     jira.pages['43'] = { version: 1, versionAt: '2026-11-25T00:00:00.000Z', storage: '<p>Nothing</p>' };
