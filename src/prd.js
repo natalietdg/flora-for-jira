@@ -31,6 +31,8 @@ export function prdBaseline({ receipts = [], page, stillHolds = null }) {
 // Sprint ids grow as sprints are created; a move to a higher id is a move later. `from`/`to` list ids, comma-separated.
 const newestSprint = (ids) => Math.max(...String(ids).split(',').map((x) => Number(x.trim())).filter(Number.isFinite));
 const laterSprint = (from, to) => newestSprint(to) > newestSprint(from);
+// Unfinished at sprint close, kept in the old sprint too: routine, not a slip. A late due date still shows.
+const carriedOver = (item) => String(item.fromString).split(',').length < String(item.toString).split(',').length;
 const CATEGORY_ORDER = { new: 0, indeterminate: 1, done: 2 };
 const after = (since) => (at) => ms(at) > ms(since);
 
@@ -50,7 +52,7 @@ export function issueChanges(issue, since, categoryOf) {
       const by = h.author ?? '';
       if (item.field === 'description' || item.field === 'summary') out.push({ kind: 'scope', key: issue.key, text: `${item.field === 'summary' ? 'Title' : 'Description'} edited`, at: h.created, by });
       else if (item.field === 'duedate' && item.from && item.to && item.to > item.from) out.push({ kind: 'slip', key: issue.key, text: `Due date moved from ${item.from} to ${item.to}`, at: h.created, by }); // from/to are YYYY-MM-DD
-      else if (item.field === 'Sprint' && item.from && item.to && laterSprint(item.from, item.to)) out.push({ kind: 'slip', key: issue.key, text: String(item.fromString).split(',').length < String(item.toString).split(',').length ? `Carried over: ${item.fromString} → ${item.toString}` : `Moved from ${item.fromString} to ${item.toString}`, at: h.created, by }); // carried over = unfinished, kept in the old sprint too
+      else if (item.field === 'Sprint' && item.from && item.to && laterSprint(item.from, item.to) && !carriedOver(item)) out.push({ kind: 'slip', key: issue.key, text: `Moved from ${item.fromString} to ${item.toString}`, at: h.created, by });
       else if (item.field === 'status' && (CATEGORY_ORDER[categoryOf(item.to)] ?? 1) < (CATEGORY_ORDER[categoryOf(item.from)] ?? 1)) out.push({ kind: 'slip', key: issue.key, text: `Moved back from ${item.fromString} to ${item.toString}`, at: h.created, by });
     }
   }
@@ -78,14 +80,36 @@ export function withScheduledSlips(changes, issues, next) {
   return out;
 }
 
+// Scope-story row: a decision that names the spec text it overrides ("Spec said: 100-user pilot"). The recorder names
+// it; Flora only checks it against the approved version, then the live page, and never guesses a nearby sentence.
+const SPEC_SAID = /\s*\**\bspec said:\**\s*(.+?)\s*(?=\**\b(?:because|not taken):|$)/is; // ** when typed in bold
+const NBSP = /&nbsp;|&#160;|\u00a0/g;
+const CURLY = /[\u2018\u2019\u201c\u201d]/g;
+const comparable = (text) => unescapeXml(String(text ?? '').replace(NBSP, ' ')).replace(CURLY, (q) => (q === '\u2018' || q === '\u2019' ? "'" : '"')).replace(/\s+/g, ' ').trim().toLowerCase();
+// A page's words as one line: tags dropped, so bold or a table cell never splits a sentence.
+export const pageText = (storage) => comparable(String(storage ?? '').replace(/<[^>]+>/g, ' '));
+export function withSpecSaid(changes, { approvedText = null, approvedVersion = null, liveText = '' }) {
+  return changes.map((c) => {
+    const said = c.kind === 'decision' ? SPEC_SAID.exec(c.text)?.[1]?.replace(/["'\u201c\u201d.]+$|^["'\u201c\u201d]+/g, '') : '';
+    if (!said) return c;
+    const needle = comparable(said);
+    const text = c.text.replace(SPEC_SAID, '').trim().replace(/\.$/, '');
+    const where = approvedText?.includes(needle) ? `spec v${approvedVersion} said` : liveText.includes(needle) ? 'page says' : null;
+    return { ...c, specSaid: said, text: where ? `${text} · ${where} "${said}"` : `${text} · ${c.by || 'the recorder'} says the spec said "${said}" · not found on this page` };
+  });
+}
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // The line under the PRD title, and the rows behind it: decisions first, then scope, then slips, newest first in each.
 export function prdLine(baseline, changes) {
   const order = { decision: 0, scope: 1, slip: 2 };
   const recency = (c) => (c.at ? ms(c.at) : Number.MAX_SAFE_INTEGER); // a date slip is the state now: first among slips
-  const sorted = [...changes].sort((a, b) => order[a.kind] - order[b.kind] || recency(b) - recency(a));
+  const againstSpec = (c) => (c.specSaid ? 0 : 1);
+  const sorted = [...changes].sort((a, b) => order[a.kind] - order[b.kind] || againstSpec(a) - againstSpec(b) || recency(b) - recency(a));
   const count = (k) => changes.filter((c) => c.kind === k).length;
   const parts = [[count('decision'), 'decision'], [count('scope'), 'scope change'], [count('slip'), 'slip']].filter(([n]) => n).map(([n, w]) => plural(n, w));
+  const spec = changes.filter((c) => c.specSaid).length;
+  if (spec) parts[0] += ` (${spec} against the spec)`; // decisions come first whenever one is counted
   const since = baseline.heldBy ? `Since ${baseline.heldBy} confirmed it` : baseline.approved ? `Since v${baseline.version} was approved` : `Since v${baseline.version}`;
   return { title: parts.length ? `${since}: ${parts.join(', ')}` : `${since}: nothing changed`, shown: sorted.slice(0, PRD_SHOWN), more: Math.max(0, sorted.length - PRD_SHOWN) };
 }

@@ -420,7 +420,7 @@ export function filterDecisions(rows, { project = '', from = '', to = '' } = {})
     && (!from || (r.at ?? '').slice(0, 10) >= from)
     && (!to || (r.at ?? '').slice(0, 10) <= to));
 }
-const CSV_COLUMNS = [['Issue', 'key'], ['Issue type', 'issueType'], ['Project', 'project'], ['Decision', 'text'], ['Who', 'who'], ['Recorded by', 'recordedBy'], ['When', 'at'], ['Because', 'because'], ['Not taken', 'notTaken'], ['Settles', 'settles'], ['Source', 'source'], ['Edit history', 'history']];
+const CSV_COLUMNS = [['Issue', 'key'], ['Issue type', 'issueType'], ['Project', 'project'], ['Decision', 'text'], ['Who', 'who'], ['Recorded by', 'recordedBy'], ['When', 'at'], ['Because', 'because'], ['Not taken', 'notTaken'], ['Spec said', 'specSaid'], ['Settles', 'settles'], ['Source', 'source'], ['Edit history', 'history']];
 const csvCell = (value) => { const v = String(value ?? ''); return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
 // A decision nobody tagged was recorded by the person who wrote it, so "Recorded by" is never blank evidence.
 const cellOf = (r, field) => (field === 'recordedBy' ? r.recordedBy || r.who : r[field]);
@@ -444,13 +444,13 @@ export function chainLine(chain, rows) {
   const edits = rows.reduce((n, r) => n + (r.edits ?? 0), 0);
   return `Edit history chain verified · ${rows.length} decision${rows.length === 1 ? '' : 's'} · ${edits} edit${edits === 1 ? '' : 's'}`;
 }
-// "Because: …" and "Not taken: …" in a decision's text, read the same way by the register and the panel. A clause ends at
+// "Because: …", "Not taken: …" and "Spec said: …" in a decision's text, read the same way by the register and the panel. A clause ends at
 // the next clause or the paragraph break, so "Recorded from Slack by …" stays out of it.
-const CLAUSE_END = '(?=\\b(?:because|not taken):|\\n\\s*\\n|$)';
-/** @param {string} text @param {'because' | 'not taken'} name */
+const CLAUSE_END = '(?=\\b(?:because|not taken|spec said):|\\n\\s*\\n|$)';
+/** @param {string} text @param {'because' | 'not taken' | 'spec said'} name */
 export const clauseOf = (text, name) => new RegExp(`\\b${name}:\\s*(.+?)\\s*${CLAUSE_END}`, 'is').exec(text ?? '')?.[1]?.trim().replace(/\.$/, '') ?? '';
 /** @param {string} text */
-export const withoutClauses = (text) => (text ?? '').replace(new RegExp(`\\s*\\b(?:because|not taken):\\s*.+?${CLAUSE_END}`, 'gis'), '').trim();
+export const withoutClauses = (text) => (text ?? '').replace(new RegExp(`\\s*\\b(?:because|not taken|spec said):\\s*.+?${CLAUSE_END}`, 'gis'), '').trim();
 // Who recorded a decision: the person, never the app. A Slack decision is posted by the app and names its recorder in
 // its last line; failing that, the decision's owner.
 const RECORDED_FROM_SLACK = /Recorded from Slack by (.+?)\.?\s*$/;

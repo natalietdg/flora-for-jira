@@ -69,7 +69,11 @@ export const requestConfluence = vi.fn(async (path) => {
   const ops = /\/wiki\/api\/v2\/pages\/(\d+)\/operations/.exec(path);
   if (ops) return respond(200, { operations: (jira.pages[ops[1]]?.ops ?? ['read', 'update']).map((operation) => ({ operation })) });
   const page = /\/wiki\/api\/v2\/pages\/(\d+)\?/.exec(path);
-  if (page && jira.pages[page[1]]) { const p = jira.pages[page[1]]; return respond(200, { id: page[1], title: p.title ?? 'PRD', version: { number: p.version, createdAt: p.versionAt }, body: { storage: { value: p.storage } } }); }
+  if (page && jira.pages[page[1]]) {
+    const p = jira.pages[page[1]];
+    const asked = Number(/[?&]version=(\d+)/.exec(path)?.[1] ?? p.version); // an older version a test sets in p.versions
+    return respond(200, { id: page[1], title: p.title ?? 'PRD', version: { number: asked, createdAt: p.versionAt }, body: { storage: { value: asked === p.version ? p.storage : p.versions?.[asked] ?? '' } } });
+  }
   return respond(404, {});
 });
 const okFetch = async () => ({ ok: true, status: 200, json: async () => ({}) });

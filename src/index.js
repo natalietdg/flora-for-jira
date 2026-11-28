@@ -10,7 +10,7 @@ import { ALERT_MARK, blockedSince, dayMonthYear, ownerInText, ownState, alertKey
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
-import { issueChanges, issueKeysOnPage, jqlQueriesOnPage, prdBaseline, prdLine, withScheduledSlips } from './prd.js';
+import { issueChanges, issueKeysOnPage, jqlQueriesOnPage, pageText, prdBaseline, prdLine, withScheduledSlips, withSpecSaid } from './prd.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
@@ -729,6 +729,12 @@ async function prdIssue(key, client, categoryOf) {
     changelog: (issue.changelog?.histories ?? []).map((h) => ({ created: h.created, author: h.author?.displayName ?? '', items: h.items ?? [] })),
   };
 }
+// The words of the approved version, for a scope-story row's "spec v6 said". The live page when that is the version.
+async function approvedPageText(pageId, version, page, client) {
+  if (version === page.version?.number) return pageText(page.body?.storage?.value);
+  const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?version=${version}&body-format=storage`);
+  return res.ok ? pageText((await res.json()).body?.storage?.value) : null;
+}
 export async function prdState(pageId, client = api.asUser()) {
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
   if (!res.ok) return { error: `Confluence ${res.status} reading this page` };
@@ -748,7 +754,8 @@ export async function prdState(pageId, client = api.asUser()) {
   // A newer version Policy Approvals has approved but not yet published: the line keeps counting from the one in force,
   // and open work due after its date is a slip against it.
   const next = read.flatMap((i) => i.policyFlags ?? []).filter((f) => f.pageId === String(pageId) && f.state === 'scheduled').sort((a, b) => b.version - a.version)[0];
-  const changes = withScheduledSlips(read.flatMap((i) => issueChanges(i, baseline.at, categoryOf)), read, next);
+  const approvedText = baseline.approved ? await approvedPageText(pageId, baseline.version, page, client) : null;
+  const changes = withSpecSaid(withScheduledSlips(read.flatMap((i) => issueChanges(i, baseline.at, categoryOf)), read, next), { approvedText, approvedVersion: baseline.version, liveText: pageText(storage) });
   const held = stillHolds?.at ? { by: stillHolds.by, at: stillHolds.at, earlier: Math.max(0, (stillHolds.history?.length ?? 1) - 1) } : null;
   return { keys, read: read.length, baseline, ...prdLine(baseline, changes), queriesSkipped: Math.max(0, queries.length - PRD_QUERIES_MAX), next: next ? { version: next.version, effectiveDate: next.effectiveDate } : null, held };
 }
@@ -1067,7 +1074,7 @@ resolver.define('decisionRegister', async ({ payload }) => {
       return statesOf(await read(issue.key), overlay).decided.map((d) => ({
         key: issue.key, issueType: issue.fields?.issuetype?.name ?? '', summary: issue.fields?.summary ?? '', project: issue.fields?.project?.key ?? '', text: decisionText(d.text), who: recorderOf(d, overlay), recordedBy: d.taggedBy ?? recorderOf(d, overlay), at: d.created,
         history: historyOf(d.id).map(historyLine).join('; '), edits: records.filter((r) => r.commentId === d.id).length,
-        because: clauseOf(d.text, 'because'), notTaken: clauseOf(d.text, 'not taken'), settles: d.settles ? firstLine(d.settles.text) : '', source: overlay.sources?.[d.id]?.url ?? '',
+        because: clauseOf(d.text, 'because'), notTaken: clauseOf(d.text, 'not taken'), specSaid: clauseOf(d.text, 'spec said'), settles: d.settles ? firstLine(d.settles.text) : '', source: overlay.sources?.[d.id]?.url ?? '',
       }));
     } catch { return []; }
   }));

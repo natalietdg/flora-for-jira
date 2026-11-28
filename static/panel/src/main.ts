@@ -479,7 +479,7 @@ async function addClause(item: Stated, reason: string, notTaken: string): Promis
   if (demo()) {
     const c = discussion.comments.find((x) => x.id === item.id);
     const clause = (name: string, value: string | null): string => (value?.trim() ? ` ${name}: ${value.trim().replace(/\.$/, '')}.` : '');
-    if (c) c.markdown = `**Decided:** ${withoutReason(c.markdown.replace(/^\*\*[^*]+\*\*\s*/, ''))}${clause('Because', reason || reasonOf(item.text))}${clause('Not taken', notTaken || ruledOut(item.text))}`;
+    if (c) c.markdown = `**Decided:** ${withoutReason(c.markdown.replace(/^\*\*[^*]+\*\*\s*/, ''))}${clause('Because', reason || reasonOf(item.text))}${clause('Not taken', notTaken || ruledOut(item.text))}${clause('Spec said', clauseOf(item.text, 'spec said'))}`;
     render(); return null;
   }
   const result = (await invoke('markOwn', { issueKey, commentId: item.id, label: 'Decided', reason, notTaken })) as { error?: string };
@@ -491,6 +491,7 @@ function clauseRows(item: Stated): RowSpec[] {
   const mine = item.authorId === discussion?.me.accountId;
   const why = reasonOf(item.text);
   const out = ruledOut(item.text);
+  const spec = clauseOf(item.text, 'spec said') || null;
   const add = (name: 'Because' | 'Not taken', placeholder: string) => (close: () => void): HTMLElement => {
     const input = el('input'); input.placeholder = placeholder;
     return editor(input, async () => { const error = await addClause(item, name === 'Because' ? input.value : '', name === 'Not taken' ? input.value : ''); if (error) input.after(el('span', 'error', error)); }, close);
@@ -498,6 +499,7 @@ function clauseRows(item: Stated): RowSpec[] {
   return [
     { tag: 'Why', value: why, empty: 'not yet', editor: mine && !why ? add('Because', 'e.g. partner allows 10 requests a second') : undefined },
     { tag: 'Not taken', value: out ? (notTakenOptions(out) as string[]).join(' · ') : null, empty: 'not yet', editor: mine && !out ? add('Not taken', 'e.g. 5 retries · a separate webhook budget') : undefined },
+    ...(spec ? [{ tag: 'Spec said', value: spec, empty: '' }] : []), // the spec text this decision overrides, as the recorder wrote it
   ];
 }
 function ownerRow(item: Stated): RowSpec {
@@ -1442,7 +1444,7 @@ function howTo(): HTMLElement {
   strip.append(el('p', 'label', 'How to start'));
   const ex = el('p', 'howto-example');
   ex.append(el('b', undefined, 'Decided:'), document.createTextNode(' hold refunds 7 days. '), el('b', undefined, 'Because:'), document.createTextNode(' chargebacks land inside the hold. '), el('b', undefined, 'Not taken:'), document.createTextNode(' a 3-day hold.'));
-  strip.append(el('p', 'small', 'Start a comment with Decided:, Next:, Open:, Blocked: or Done:'), ex, el('p', 'small', 'Or pick Mark as / Tag as on a card'));
+  strip.append(el('p', 'small', 'Start a comment with Decided:, Next:, Open:, Blocked: or Done:'), ex, el('p', 'small', 'Changes the spec? Add Spec said: and the old words, and the spec page lists it'), el('p', 'small', 'Or pick Mark as / Tag as on a card'));
   const got = el('button', 'link', 'Got it'); got.type = 'button';
   got.addEventListener('click', () => { try { localStorage.setItem(HOWTO_KEY, '1'); } catch { /* private mode */ } render(); });
   strip.append(got);

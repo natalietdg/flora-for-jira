@@ -1,6 +1,7 @@
 // Round 16 · D: on a Confluence PRD, what changed in the Jira work it names since its approved version.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { dueAfterScheduledVersion, issueChanges, issueKeysOnPage, jqlQueriesOnPage, prdBaseline, prdLine, withScheduledSlips } from '../src/prd.js';
+import { dueAfterScheduledVersion, issueChanges, issueKeysOnPage, jqlQueriesOnPage, pageText, prdBaseline, prdLine, withScheduledSlips, withSpecSaid } from '../src/prd.js';
+import { clauseOf, decisionsCsv, withoutClauses } from '../src/states.js';
 import { comment, jira, resetFake } from './fake-forge.js';
 
 vi.mock('@forge/api', async () => (await import('./fake-forge.js')).forgeApi);
@@ -142,9 +143,10 @@ describe('round 16 QA · Flora minors', () => {
   it('reads the query of a Jira macro that lists issues by JQL', () => {
     expect(jqlQueriesOnPage('<ac:structured-macro ac:name="jira"><ac:parameter ac:name="jqlQuery">project = KAN AND labels = &quot;prd&quot;</ac:parameter></ac:structured-macro>')).toEqual(['project = KAN AND labels = "prd"']);
   });
-  it('a sprint carry-over says so', () => {
-    const out = issueChanges({ key: 'KAN-1', summary: 'x', created: '2026-11-01T00:00:00.000Z', decisions: [], changelog: [{ created: '2026-11-22T00:00:00.000Z', author: 'A', items: [{ field: 'Sprint', from: '14', to: '14, 15', fromString: 'Sprint 14', toString: 'Sprint 14, Sprint 15' }] }] }, '2026-11-20T00:00:00.000Z', categoryOf);
-    expect(out[0].text).toBe('Carried over: Sprint 14 → Sprint 14, Sprint 15');
+  it('a sprint carry-over is not a slip (round 19, Ben); a move to a later sprint is', () => {
+    const sprintMove = (fromString, toString, to) => issueChanges({ key: 'KAN-1', summary: 'x', created: '2026-11-01T00:00:00.000Z', decisions: [], changelog: [{ created: '2026-11-22T00:00:00.000Z', author: 'A', items: [{ field: 'Sprint', from: '14', to, fromString, toString }] }] }, '2026-11-20T00:00:00.000Z', categoryOf);
+    expect(sprintMove('Sprint 14', 'Sprint 14, Sprint 15', '14, 15')).toEqual([]);
+    expect(sprintMove('Sprint 14', 'Sprint 15', '15')[0]).toMatchObject({ kind: 'slip', text: 'Moved from Sprint 14 to Sprint 15' });
   });
 });
 
@@ -167,5 +169,44 @@ describe('slips against an approved version waiting for its date (round 17, Hui 
       ['KAN-12', 'Due 1 Mar 2027, after v7 takes effect 1 Jan 2027'],
     ]);
     expect(prdLine({ version: 6, approved: true }, out).title).toBe('Since v6 was approved: 2 slips');
+  });
+});
+
+describe('scope-story row: a decision names the spec text it overrides (round 19)', () => {
+  const decision = (text) => ({ kind: 'decision', key: 'KAN-12', text, at: '2026-11-21T00:00:00.000Z', by: 'Mei', commentId: 'c9' });
+  const approvedText = pageText('<table><tr><td>Pilot: <strong>100-user</strong>&nbsp;pilot.</td></tr></table>');
+  it('matches the approved version, through tags, bold and a non-breaking space, ignoring case and quotes', () => {
+    const [row] = withSpecSaid([decision('500-user pilot. Spec said: \u201c100-User Pilot\u201d')], { approvedText, approvedVersion: 6, liveText: '' });
+    expect(row).toMatchObject({ specSaid: '100-User Pilot', text: '500-user pilot · spec v6 said "100-User Pilot"' });
+  });
+  it('found only on the live page says so; found nowhere keeps the claim and names who made it', () => {
+    expect(withSpecSaid([decision('500-user pilot. Spec said: 100-user pilot')], { approvedText: '', approvedVersion: 6, liveText: approvedText })[0].text).toBe('500-user pilot · page says "100-user pilot"');
+    expect(withSpecSaid([decision('500-user pilot. Spec said: 100 user pilot')], { approvedText, approvedVersion: 6, liveText: approvedText })[0].text).toBe('500-user pilot · Mei says the spec said "100 user pilot" · not found on this page');
+  });
+  it('a decision without the clause, or a slip, is left alone', () => {
+    const plain = decision('max 3 retries. Because: partner limit');
+    expect(withSpecSaid([plain], { approvedText, approvedVersion: 6 })).toEqual([plain]);
+  });
+  it('sorts first among decisions and is counted in the title', () => {
+    const rows = withSpecSaid([decision('max 3 retries'), { ...decision('500-user pilot. Spec said: 100-user pilot'), at: '2026-11-01T00:00:00.000Z' }], { approvedText, approvedVersion: 6 });
+    const line = prdLine({ version: 6, approved: true }, rows);
+    expect(line.title).toBe('Since v6 was approved: 2 decisions (1 against the spec)');
+    expect(line.shown[0].specSaid).toBe('100-user pilot');
+  });
+  it('the clause ends at Because, is read by the register, and goes in its own CSV column', () => {
+    const text = 'Decided: 500-user pilot. Spec said: 100-user pilot. Because: legal cleared it';
+    expect(clauseOf(text, 'spec said')).toBe('100-user pilot');
+    expect(clauseOf(text, 'because')).toBe('legal cleared it');
+    expect(withoutClauses(text)).toBe('Decided: 500-user pilot.');
+    expect(decisionsCsv([{ key: 'KAN-12', text: '500-user pilot', specSaid: '100-user pilot' }]).split('\r\n')[0]).toContain('Not taken,Spec said,Settles');
+  });
+  it('prdState reads the approved version of the page, not the live one', async () => {
+    resetFake();
+    jira.pages['42'] = { version: 8, versionAt: '2026-11-25T00:00:00.000Z', storage: `<p>Pilot: 500 users</p>${MACRO('KAN-12')}`, versions: { 7: `<p>Pilot: 100-user pilot</p>${MACRO('KAN-12')}` }, properties: { 'policy-review-receipts': { receipts: [{ version: 7, mergedAt: '2026-11-20T00:00:00.000Z' }] } } };
+    jira.issues['KAN-12'] = { key: 'KAN-12', fields: { summary: 'Pilot', created: '2026-11-01T00:00:00.000Z', creator: { displayName: 'Dana' } }, changelog: { histories: [] } };
+    jira.comments['KAN-12'] = [comment('c9', 'mei', 'Mei', 21, '**Decided:** 500-user pilot. **Spec said:** 100-user pilot')];
+    const state = await prdState('42');
+    expect(state.title).toBe('Since v7 was approved: 1 decision (1 against the spec)');
+    expect(state.shown[0].text).toBe('500-user pilot · spec v7 said "100-user pilot"');
   });
 });

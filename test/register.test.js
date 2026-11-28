@@ -35,8 +35,8 @@ describe('decision register', () => {
   });
   it('writes CSV with a header and quoted cells where needed', () => {
     const lines = decisionsCsv(rows).split('\r\n');
-    expect(lines[0]).toBe('Issue,Issue type,Project,Decision,Who,Recorded by,When,Because,Not taken,Settles,Source,Edit history');
-    expect(lines[1]).toBe('PAY-1,,PAY,"a, ""quoted""",Mei,Mei,2026-11-04T10:00:00Z,x,,,,');
+    expect(lines[0]).toBe('Issue,Issue type,Project,Decision,Who,Recorded by,When,Because,Not taken,Spec said,Settles,Source,Edit history');
+    expect(lines[1]).toBe('PAY-1,,PAY,"a, ""quoted""",Mei,Mei,2026-11-04T10:00:00Z,x,,,,,');
     expect(lines).toHaveLength(3);
   });
 });
