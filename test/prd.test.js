@@ -1,7 +1,7 @@
 // Round 16 · D: on a Confluence PRD, what changed in the Jira work it names since its approved version.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { dueAfterScheduledVersion, issueChanges, issueKeysOnPage, jqlQueriesOnPage, pageText, prdBaseline, prdLine, withScheduledSlips, withSpecSaid } from '../src/prd.js';
-import { clauseOf, decisionsCsv, withoutClauses } from '../src/states.js';
+import { clauseOf, decisionsCsv, withoutClause, withoutClauses } from '../src/states.js';
 import { comment, jira, resetFake } from './fake-forge.js';
 
 vi.mock('@forge/api', async () => (await import('./fake-forge.js')).forgeApi);
@@ -245,5 +245,26 @@ describe('round 20 · Spec said and slips, as the personas found them', () => {
     const out = withScheduledSlips(added, [{ key: 'KAN-11', due: '2027-01-15', done: false }], { version: 7, effectiveDate: '2027-01-01' });
     expect(out).toHaveLength(1);
     expect(out[0].text).toBe('Added: Retry report · Due 15 Jan 2027, after v7 takes effect 1 Jan 2027');
+  });
+});
+
+describe('round 21 · PRD line (Hui Min, Aisha, Rahul, Rashid)', () => {
+  const cat = () => 'indeterminate';
+  it('an added issue due after the scheduled version counts as a slip too', () => {
+    const issue = { key: 'PAY-450', summary: 'Refund API', created: '2026-12-01T00:00:00Z', due: '2027-02-01', done: false };
+    const changes = withScheduledSlips(issueChanges(issue, '2026-11-01T00:00:00Z', cat), [issue], { version: 8, effectiveDate: '2027-01-01' });
+    expect(prdLine({ version: 7, approved: true }, changes).title).toBe('Since v7 was approved: 1 scope change, 1 slip');
+  });
+  it('a bold label keeps its space', () => {
+    expect(withoutClause('start at 10%. **Not taken:**1%.', 'because')).toBe('start at 10%. Not taken: 1%.');
+  });
+  it('a claim too short to match says so instead of "not found"', () => {
+    const [c] = withSpecSaid([{ kind: 'decision', text: 'ship in 5 days. Spec said: 3 days', by: 'Mei' }], { liveText: 'we ship in 3 days' });
+    expect(c.text).toMatch(/too short to check against the page$/);
+  });
+  it('Still holds keeps a decision against the spec made after the approval', () => {
+    const base = prdBaseline({ receipts: [{ version: 7, mergedAt: '2026-11-01T00:00:00Z' }], page: {}, stillHolds: { at: '2026-11-20T00:00:00Z', by: 'Mei' } });
+    const issue = { key: 'PAY-412', created: '2026-10-01T00:00:00Z', decisions: [{ text: 'retry 5 times', at: '2026-11-10T00:00:00Z', by: 'Mei', spec: '3 retries per webhook' }, { text: 'plain', at: '2026-11-10T00:00:00Z', by: 'Mei' }] };
+    expect(issueChanges(issue, base.at, cat, base.approvedAt).map((c) => c.text)).toEqual(['retry 5 times']);
   });
 });

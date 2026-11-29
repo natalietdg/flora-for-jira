@@ -27,7 +27,8 @@ const ms = (iso) => (iso ? Date.parse(iso) : NaN);
 export function prdBaseline({ receipts = [], page, stillHolds = null }) {
   const approved = [...receipts].filter((r) => r.mergedAt).sort((a, b) => b.version - a.version)[0]; // a receipt with no time cannot be a baseline
   const base = approved ? { version: approved.version, at: approved.mergedAt, approved: true } : { version: page.version, at: page.versionAt, approved: false };
-  return stillHolds && ms(stillHolds.at) > ms(base.at) ? { ...base, at: stillHolds.at, heldBy: stillHolds.by } : base;
+  // `approvedAt` stays: a Still holds confirms the page, not that a decision against its spec went away.
+  return stillHolds && ms(stillHolds.at) > ms(base.at) ? { ...base, at: stillHolds.at, approvedAt: base.at, heldBy: stillHolds.by } : base;
 }
 
 // Sprint ids grow as sprints are created; a move to a higher id is a move later. `from`/`to` list ids, comma-separated.
@@ -42,12 +43,14 @@ const after = (since) => (at) => ms(at) > ms(since);
 // The changes on one issue since the baseline: decisions recorded, scope added or edited, and slips (backward moves only).
 // `issue`: { key, summary, created, decisions: [{ text, at, by }], changelog: [{ created, author, items: [{ field, fromString, toString }] }] }
 // `categoryOf`: status id → 'new' | 'indeterminate' | 'done'.
-export function issueChanges(issue, since, categoryOf) {
+// `specSince`: decisions naming the spec they override count from the approval, even past a Still holds.
+export function issueChanges(issue, since, categoryOf, specSince = since) {
   const isNew = after(since);
+  const isNewAgainstSpec = after(specSince);
   const out = [];
   const added = isNew(issue.created);
   if (added) out.push({ kind: 'scope', key: issue.key, text: `Added: ${issue.summary}`, at: issue.created, by: issue.createdBy ?? '' });
-  for (const d of issue.decisions ?? []) if (isNew(d.at)) out.push({ kind: 'decision', key: issue.key, text: d.text, at: d.at, by: d.by, commentId: d.commentId ?? null, ...(d.spec ? { spec: d.spec } : {}) });
+  for (const d of issue.decisions ?? []) if (isNew(d.at) || (d.spec && isNewAgainstSpec(d.at))) out.push({ kind: 'decision', key: issue.key, text: d.text, at: d.at, by: d.by, commentId: d.commentId ?? null, ...(d.spec ? { spec: d.spec } : {}) });
   // An issue added since the baseline is one change: its own edits and moves are part of being new, not more rows.
   for (const h of added ? [] : issue.changelog ?? []) {
     if (!isNew(h.created)) continue;
@@ -77,7 +80,7 @@ export function withScheduledSlips(changes, issues, next) {
     const late = dueAfterScheduledVersion(issue, next);
     if (!late) continue;
     const i = out.findIndex((c) => c.key === issue.key && ((c.kind === 'slip' && c.text.startsWith('Due date moved')) || (c.kind === 'scope' && c.text.startsWith('Added: '))));
-    if (i >= 0) out[i] = { ...out[i], text: `${out[i].text} · ${late}` };
+    if (i >= 0) out[i] = { ...out[i], text: `${out[i].text} · ${late}`, late: out[i].kind !== 'slip' }; // an added issue that is late is a slip as well
     else out.push({ kind: 'slip', key: issue.key, text: late, at: null, by: '' });
   }
   return out;
@@ -98,7 +101,8 @@ export function withSpecSaid(changes, { approvedText = null, approvedVersion = n
     const needle = comparable(said);
     const text = withoutClause(c.text, 'spec said').replace(/\.$/, '');
     const where = needle.length < SPEC_MIN ? null : approvedText?.includes(needle) ? `spec v${approvedVersion} said` : liveText.includes(needle) ? 'page says' : null;
-    return { ...c, specSaid: said, specFound: Boolean(where), text: where ? `${text} · ${where} "${said}"` : `${text} · ${c.by || 'the recorder'} says the spec said "${said}" · not found on this page` };
+    const missing = needle.length < SPEC_MIN ? 'too short to check against the page' : 'not found on this page';
+    return { ...c, specSaid: said, specFound: Boolean(where), text: where ? `${text} · ${where} "${said}"` : `${text} · ${c.by || 'the recorder'} says the spec said "${said}" · ${missing}` };
   });
 }
 
@@ -109,7 +113,7 @@ export function prdLine(baseline, changes) {
   const recency = (c) => (c.at ? ms(c.at) : Number.MAX_SAFE_INTEGER); // a date slip is the state now: first among slips
   const againstSpec = (c) => (c.specFound ? 0 : 1);
   const sorted = [...changes].sort((a, b) => order[a.kind] - order[b.kind] || againstSpec(a) - againstSpec(b) || recency(b) - recency(a));
-  const count = (k) => changes.filter((c) => c.kind === k).length;
+  const count = (k) => changes.filter((c) => c.kind === k || (k === 'slip' && c.late)).length;
   const parts = [[count('decision'), 'decision'], [count('scope'), 'scope change'], [count('slip'), 'slip']].filter(([n]) => n).map(([n, w]) => plural(n, w));
   const spec = changes.filter((c) => c.specFound).length; // a claim not found on the page is shown, never counted
   if (spec) parts[0] += ` (${spec} against the spec)`; // decisions come first whenever one is counted

@@ -451,8 +451,8 @@ const SPEC_LABEL = '(?<=^|[.!?;]\\s{0,3}|\\n\\s{0,3})spec said:';
 const CLAUSE_LABEL = (name) => (name === 'spec said' ? SPEC_LABEL : `\\b${name}:`);
 const CLAUSE_END = `(?=\\b(?:because|not taken):|${SPEC_LABEL}|\\n\\s*\\n|$)`;
 // Jira bold arrives as **Because:** (adf.js); the label reads the same with or without it.
-const BOLD_LABEL = /\*\*\s*(because|not taken|spec said)\s*(:?)\s*\*\*\s*(:?)/gi;
-const plainLabels = (text) => String(text ?? '').replace(BOLD_LABEL, (_, name, a, b) => `${name}${a || b}`);
+const BOLD_LABEL = /\*\*\s*(because|not taken|spec said)\s*(:?)\s*\*\*\s*(:?)[ \t]*/gi;
+const plainLabels = (text) => String(text ?? '').replace(BOLD_LABEL, (_, name, a, b) => `${name}${a || b} `); // one space after, so "Not taken: 1%" never reads "Not taken:1%"
 /** @param {string} text @param {'because' | 'not taken' | 'spec said'} name */
 export const clauseOf = (text, name) => new RegExp(`${CLAUSE_LABEL(name)}\\s*(.+?)\\s*${CLAUSE_END}`, 'is').exec(plainLabels(text))?.[1]?.trim().replace(/\.$/, '') ?? '';
 /** One clause out of the text, the rest kept as written. @param {string} text @param {'because' | 'not taken' | 'spec said'} name */

@@ -755,7 +755,7 @@ export async function prdState(pageId, client = api.asUser()) {
   // and open work due after its date is a slip against it.
   const next = read.flatMap((i) => i.policyFlags ?? []).filter((f) => f.pageId === String(pageId) && f.state === 'scheduled').sort((a, b) => b.version - a.version)[0];
   const approvedText = baseline.approved ? await approvedPageText(pageId, baseline.version, page, client) : null;
-  const changes = withSpecSaid(withScheduledSlips(read.flatMap((i) => issueChanges(i, baseline.at, categoryOf)), read, next), { approvedText, approvedVersion: baseline.version, liveText: pageText(storage) });
+  const changes = withSpecSaid(withScheduledSlips(read.flatMap((i) => issueChanges(i, baseline.at, categoryOf, baseline.approvedAt ?? baseline.at)), read, next), { approvedText, approvedVersion: baseline.version, liveText: pageText(storage) });
   const held = stillHolds?.at ? { by: stillHolds.by, at: stillHolds.at, earlier: Math.max(0, (stillHolds.history?.length ?? 1) - 1) } : null;
   return { keys, read: read.length, baseline, ...prdLine(baseline, changes), queriesSkipped: Math.max(0, queries.length - PRD_QUERIES_MAX), next: next ? { version: next.version, effectiveDate: next.effectiveDate } : null, held };
 }
