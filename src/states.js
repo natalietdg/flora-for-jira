@@ -421,7 +421,8 @@ export function filterDecisions(rows, { project = '', from = '', to = '' } = {})
     && (!to || (r.at ?? '').slice(0, 10) <= to));
 }
 const CSV_COLUMNS = [['Issue', 'key'], ['Issue type', 'issueType'], ['Project', 'project'], ['Decision', 'text'], ['Who', 'who'], ['Recorded by', 'recordedBy'], ['When', 'at'], ['Because', 'because'], ['Not taken', 'notTaken'], ['Spec said', 'specSaid'], ['Settles', 'settles'], ['Source', 'source'], ['Edit history', 'history']];
-const csvCell = (value) => { const v = String(value ?? ''); return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+const formulaSafe = (v) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v); // Excel runs a cell starting = + - @ as a formula
+const csvCell = (value) => { const v = formulaSafe(String(value ?? '')); return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
 // A decision nobody tagged was recorded by the person who wrote it, so "Recorded by" is never blank evidence.
 const cellOf = (r, field) => (field === 'recordedBy' ? r.recordedBy || r.who : r[field]);
 export function decisionsCsv(rows) {

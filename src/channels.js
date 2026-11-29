@@ -105,14 +105,27 @@ export async function rememberWorkspace(accountId, teamDomain) {
 }
 
 // Post one line everywhere that is set. Slack gets <url|label> links and optional blocks; Teams gets markdown.
+// Slack reads & < > as control characters: a typed "<!channel>" would ping everyone. Only links to this site stay
+// live; anything else typed into a decision or reason is escaped, in Slack and in Teams.
+const SLACK_LINK = /(<https?:[^|>\s]+\|[^>]*>)/;
+const escapeSlack = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const originOf = (url) => { try { return new URL(url).origin; } catch { return null; } };
+const isSiteLink = (link, site) => Boolean(site) && originOf(link.slice(1, link.indexOf('|'))) === originOf(site);
+export const slackSafe = (text, site = '') => String(text).split(SLACK_LINK).map((part, i) => (i % 2 && isSiteLink(part, site) ? part : escapeSlack(part))).join('');
+const safeBlocks = (node, site) => (Array.isArray(node) ? node.map((n) => safeBlocks(n, site)) : node && typeof node === 'object' ? Object.fromEntries(Object.entries(node).map(([k, v]) => [k, k === 'text' && typeof v === 'string' && node.type === 'mrkdwn' ? slackSafe(v, site) : safeBlocks(v, site)])) : node);
+const plainMarkdown = (t) => t.replace(/\]\s*\(/g, '] (');
+export const toMarkdown = (text, site = '') => String(text).split(SLACK_LINK).map((part, i) => {
+  if (!(i % 2) || !isSiteLink(part, site)) return plainMarkdown(part);
+  const [, url, label] = part.match(/^<(https?:[^|>]+)\|([^>]*)>$/);
+  return `[${label.replace(/[[\]]/g, '')}](${url})`;
+}).join('');
 export async function notify(text, { blocks, skipSlack = false } = {}) {
   const c = await read();
   const out = {};
-  if (c.slackUrl && !skipSlack) out.slack = await post(c.slackUrl, blocks ? { text, blocks } : { text });
-  if (c.teamsUrl) out.teams = await post(c.teamsUrl, teamsCard(toMarkdown(text)));
+  if (c.slackUrl && !skipSlack) out.slack = await post(c.slackUrl, blocks ? { text: slackSafe(text, c.siteUrl), blocks: safeBlocks(blocks, c.siteUrl) } : { text: slackSafe(text, c.siteUrl) });
+  if (c.teamsUrl) out.teams = await post(c.teamsUrl, teamsCard(toMarkdown(text, c.siteUrl)));
   return out;
 }
-export const toMarkdown = (text) => text.replace(/<(https?:[^|>]+)\|([^>]+)>/g, '[$2]($1)');
 const teamsCard = (text) => ({ type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content: { type: 'AdaptiveCard', version: '1.4', body: [{ type: 'TextBlock', text, wrap: true }] } }] });
 
 async function post(url, payload) {
