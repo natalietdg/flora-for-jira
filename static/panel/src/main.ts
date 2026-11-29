@@ -386,7 +386,7 @@ async function markMine(item: Stated, state: State | '', reason = '', notTaken =
   if (demo()) {
     const c = discussion.comments.find((x) => x.id === item.id);
     if (c && (toText || inText)) c.markdown = c.markdown.replace(/^\s*\*\*[^*]+\*\*\s*:?\s*/, '');
-    if (state && toText && c) { const clause = (name: string, value: string): string => (value.trim() ? ` ${name}: ${value.trim().replace(/\.$/, '')}.` : ''); c.markdown = `**${STATE_WORDS[state]}:** ${withoutReason(c.markdown)}${clause('Because', reason)}${clause('Not taken', notTaken)}`; }
+    if (state && toText && c) { const clause = (name: string, value: string): string => (value.trim() ? ` ${name}: ${value.trim().replace(/\.$/, '')}.` : ''); c.markdown = `**${STATE_WORDS[state]}:** ${withoutReason(c.markdown)}${clause('Because', reason)}${clause('Not taken', notTaken)}${clause('Spec said', clauseOf(c.markdown, 'spec said'))}`; }
     if (state && !toText) discussion.overlay.tags[item.id] = { label: state, by: discussion.me.displayName, at: new Date().toISOString(), ...(reason.trim() ? { reason: reason.trim() } : {}), ...(notTaken.trim() ? { notTaken: notTaken.trim() } : {}) };
     else delete discussion.overlay.tags[item.id];
     render(); return null;
@@ -751,7 +751,8 @@ async function openIssue(key: string): Promise<void> { const b = (bridge ??= (aw
 interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string | null; by: string; commentId?: string | null }
 interface PrdState { error?: string; keys: string[]; read?: number; title: string | null; shown: PrdChange[]; more: number; queriesSkipped?: number; next?: { version: number; effectiveDate: string | null } | null; held?: { by: string; at: string; earlier: number } | null }
 const PRD_WORD: Record<PrdChange['kind'], string> = { decision: 'Decided', scope: 'Scope', slip: 'Slipped' };
-const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 1 decision, 1 scope change, 1 slip', more: 0, shown: [
+const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 2 decisions (1 against the spec), 1 scope change, 1 slip', more: 0, shown: [
+  { kind: 'decision', key: 'PAY-412', text: 'retry webhooks up to 5 times · spec v7 said "3 retries per webhook"', at: '2026-11-23T10:00:00.000Z', by: 'Mei', commentId: 'c35' },
   { kind: 'decision', key: 'PAY-412', text: 'start production at 10%. Not taken: 1%.', at: '2026-11-21T10:00:00.000Z', by: 'Mei', commentId: 'c34' },
   { kind: 'scope', key: 'PAY-440', text: 'Added: Retry report for finance', at: '2026-11-22T09:00:00.000Z', by: 'Dana' },
   { kind: 'slip', key: 'PAY-431', text: 'Moved from Sprint 14 to Sprint 15', at: '2026-11-24T08:00:00.000Z', by: 'Arjun' },
@@ -768,7 +769,7 @@ function prdView(state: PrdState): HTMLElement {
     why.href = c.commentId ? `${siteUrl}/browse/${c.key}?focusedCommentId=${c.commentId}` : `${siteUrl}/browse/${c.key}`;
     // A plain link does not open from inside the app frame; the bridge router does.
     why.addEventListener('click', (e) => { e.preventDefault(); if (demo()) flash(`Demo · opens ${c.key}${c.commentId ? ' at the decision comment' : ''}`); else void (async () => { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(why.href); })(); });
-    const meta = el('span', 'small muted', [c.by, c.at ? dayMonthYear(c.at) : ''].filter(Boolean).map((part) => `${part} · `).join('')); meta.append(why); // a date slip has no author or time
+    const meta = el('span', 'small muted', [c.by, c.at ? dayMonthYear(c.at) : ''].filter(Boolean).join(' · ')); const tail = el('span', 'nowrap', meta.textContent ? ' · ' : ''); tail.append(why); meta.append(tail); // "· Why this" wraps as one // a date slip has no author or time
     row.append(lozenge(PRD_WORD[c.kind], c.kind === 'slip' ? 'warn' : c.kind === 'decision' ? 'decided' : 'neutral'), issueAnchor(c.key, 'key', c.key), el('span', 'focus-text', c.text), meta);
     box.append(row);
   }
@@ -1071,7 +1072,7 @@ function teamSection(): HTMLElement {
   return box;
 }
 // The decision register: every Decided in your projects, filtered by project and date, one CSV away. Read on first open.
-interface DecisionRow { key: string; issueType: string; summary: string; project: string; text: string; who: string; recordedBy?: string; at: string; because: string; notTaken: string; settles: string; source: string; history: string; edits?: number }
+interface DecisionRow { key: string; issueType: string; summary: string; project: string; text: string; who: string; recordedBy?: string; at: string; because: string; notTaken: string; specSaid?: string; settles: string; source: string; history: string; edits?: number }
 let register: { projects: string[]; rows: DecisionRow[]; error?: string; chain?: Chain } | null = null;
 let registerOpen = false;
 // The filter is kept per viewer across reloads, so a cut is never silently replaced by all time.
@@ -1131,7 +1132,7 @@ function registerSection(): HTMLElement {
     const line = el('span', 'focus-text', r.text); top.append(line);
     item.append(top, el('p', 'small muted', `${r.issueType ? `${r.issueType} · ` : ''}${r.summary} · ${r.who}${r.recordedBy && r.recordedBy !== r.who ? ` · recorded by ${r.recordedBy}` : ''} · ${when(r.at)}`));
     const detail = (name: string, value: string): void => { if (value) { const p = el('p', 'small'); p.append(el('b', undefined, `${name} `), value); item.append(p); } };
-    detail('Because', r.because); detail('Not taken', r.notTaken); detail('Settles', r.settles);
+    detail('Because', r.because); detail('Not taken', r.notTaken); detail('Spec said', r.specSaid ?? ''); detail('Settles', r.settles);
     if (r.source) { const p = el('p', 'small'); const a = el('a', 'row-link', 'Source ↗'); a.href = r.source; a.target = '_blank'; a.rel = 'noopener'; a.setAttribute('aria-label', 'Source, opens in a new tab'); p.append(a); item.append(p); }
     box.append(item);
   }

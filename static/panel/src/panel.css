@@ -400,3 +400,4 @@ body.demo .panel { padding: 12px 0 24px; }
 .prd-row { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 8px; align-items: baseline; }
 .prd-row > .small { grid-column: 3; }
 .prd .button { justify-self: start; }
+.nowrap { white-space: nowrap; }

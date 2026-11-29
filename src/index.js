@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClauses } from './states.js';
+import { ALERT_MARK, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
@@ -725,7 +725,7 @@ async function prdIssue(key, client, categoryOf) {
     key, summary: issue.fields.summary, created: issue.fields.created, createdBy: issue.fields.creator?.displayName ?? '',
     due: issue.fields.duedate ?? null, done: categoryOf(issue.fields.status?.id) === 'done',
     policyFlags: issue.properties?.[POLICY_FLAGS]?.flags ?? [],
-    decisions: statesOf(comments, overlay).decided.map((d) => ({ text: firstLine(d.markdown).replace(/^Decided:\s*/i, ''), at: d.created, by: d.author, commentId: d.id })),
+    decisions: statesOf(comments, overlay).decided.map((d) => ({ text: firstLine(withoutClause(d.markdown, 'spec said')).replace(/^Decided:\s*/i, ''), spec: clauseOf(d.markdown, 'spec said'), at: d.created, by: d.author, commentId: d.id })), // Spec said is read from the whole comment, not only its first line
     changelog: (issue.changelog?.histories ?? []).map((h) => ({ created: h.created, author: h.author?.displayName ?? '', items: h.items ?? [] })),
   };
 }
@@ -1396,7 +1396,7 @@ export async function slackEvents(request) {
   const form = parseForm(request.body);
   if (form.payload) return plain(200, ''); // buttons belong to Policy review's trigger
   const m = /^\s*([A-Za-z][A-Za-z0-9]+-\d+)\s+(.+)$/s.exec(form.text ?? '');
-  if (!m) return slackResponse('Usage: /decided KAN-9 what was decided. Because: why. Not taken: the other option. Paste the message link to keep it as the source.');
+  if (!m) return slackResponse('Usage: /decided KAN-9 what was decided. Because: why. Not taken: the other option. Spec said: the old words it replaces. Paste the message link to keep it as the source.');
   const pending = { issueKey: m[1].toUpperCase(), text: m[2].trim(), teamDomain: form.team_domain, channelId: form.channel_id, responseUrl: form.response_url };
   const person = await pairedAccount(form.user_id);
   if (!person) {

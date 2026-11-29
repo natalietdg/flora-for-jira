@@ -241,3 +241,12 @@ describe('register cover and columns', () => {
     expect(decisionsCsv([{ key: 'PAY-1', who: 'Arjun', recordedBy: 'Mei' }]).split('\r\n')[0]).toContain('Who,Recorded by,');
   });
 });
+
+describe('round 20 · a root not on this site is never the top root (Daniel)', () => {
+  it('skips a missing root and names the next one', async () => {
+    const { teamSummary } = await import('../src/states.js');
+    const rows = [{ key: 'PAY-1', project: 'PAY', since: null }];
+    expect(teamSummary(rows, [{ key: 'OPS-9', missing: true, holding: ['PAY-1'] }])[0].topRoot).toBeNull();
+    expect(teamSummary(rows, [{ key: 'OPS-9', missing: true, holding: ['PAY-1'] }, { key: 'PAY-2', holding: ['PAY-1'] }])[0].topRoot).toBe('PAY-2');
+  });
+});

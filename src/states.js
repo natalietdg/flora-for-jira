@@ -446,11 +446,19 @@ export function chainLine(chain, rows) {
 }
 // "Because: …", "Not taken: …" and "Spec said: …" in a decision's text, read the same way by the register and the panel. A clause ends at
 // the next clause or the paragraph break, so "Recorded from Slack by …" stays out of it.
-const CLAUSE_END = '(?=\\b(?:because|not taken|spec said):|\\n\\s*\\n|$)';
+// "Spec said:" counts only where a sentence starts, so "keep what the spec said: 100" in prose is not a clause.
+const SPEC_LABEL = '(?<=^|[.!?;]\\s{0,3}|\\n\\s{0,3})spec said:';
+const CLAUSE_LABEL = (name) => (name === 'spec said' ? SPEC_LABEL : `\\b${name}:`);
+const CLAUSE_END = `(?=\\b(?:because|not taken):|${SPEC_LABEL}|\\n\\s*\\n|$)`;
+// Jira bold arrives as **Because:** (adf.js); the label reads the same with or without it.
+const BOLD_LABEL = /\*\*\s*(because|not taken|spec said)\s*(:?)\s*\*\*\s*(:?)/gi;
+const plainLabels = (text) => String(text ?? '').replace(BOLD_LABEL, (_, name, a, b) => `${name}${a || b}`);
 /** @param {string} text @param {'because' | 'not taken' | 'spec said'} name */
-export const clauseOf = (text, name) => new RegExp(`\\b${name}:\\s*(.+?)\\s*${CLAUSE_END}`, 'is').exec(text ?? '')?.[1]?.trim().replace(/\.$/, '') ?? '';
+export const clauseOf = (text, name) => new RegExp(`${CLAUSE_LABEL(name)}\\s*(.+?)\\s*${CLAUSE_END}`, 'is').exec(plainLabels(text))?.[1]?.trim().replace(/\.$/, '') ?? '';
+/** One clause out of the text, the rest kept as written. @param {string} text @param {'because' | 'not taken' | 'spec said'} name */
+export const withoutClause = (text, name) => plainLabels(text).replace(new RegExp(`\\s*${CLAUSE_LABEL(name)}\\s*.+?${CLAUSE_END}`, 'gis'), ' ').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+\n/g, '\n').trim();
 /** @param {string} text */
-export const withoutClauses = (text) => (text ?? '').replace(new RegExp(`\\s*\\b(?:because|not taken|spec said):\\s*.+?${CLAUSE_END}`, 'gis'), '').trim();
+export const withoutClauses = (text) => ['because', 'not taken', 'spec said'].reduce((t, name) => withoutClause(t, name), text ?? '');
 // Who recorded a decision: the person, never the app. A Slack decision is posted by the app and names its recorder in
 // its last line; failing that, the decision's owner.
 const RECORDED_FROM_SLACK = /Recorded from Slack by (.+?)\.?\s*$/;
@@ -634,7 +642,8 @@ export function teamSummary(rows, roots, now = Date.now()) {
     const mid = Math.floor(days.length / 2);
     const medianDays = !days.length ? null : days.length % 2 ? days[mid] : Math.floor((days[mid - 1] + days[mid]) / 2);
     const keys = new Set(mine.map((r) => r.key));
-    const top = roots.map((root) => ({ key: root.key, n: root.holding.filter((k) => keys.has(k)).length })).filter((x) => x.n).sort((a, b) => b.n - a.n)[0];
+    // A root not on this site is never the top root.
+    const top = roots.filter((root) => !root.missing).map((root) => ({ key: root.key, n: root.holding.filter((k) => keys.has(k)).length })).filter((x) => x.n).sort((a, b) => b.n - a.n)[0];
     return { project, blocked: mine.length, medianDays, topRoot: top?.key ?? null };
   });
 }

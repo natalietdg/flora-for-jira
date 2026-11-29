@@ -210,3 +210,40 @@ describe('scope-story row: a decision names the spec text it overrides (round 19
     expect(state.shown[0].text).toBe('500-user pilot · spec v7 said "100-user pilot"');
   });
 });
+
+describe('round 20 · Spec said and slips, as the personas found them', () => {
+  const approvedText = pageText('<p>Pilot: 100-user pilot.</p><p>Version 1.0</p>');
+  const decision = (text, extra = {}) => ({ kind: 'decision', key: 'KAN-12', text, at: '2026-11-21T00:00:00.000Z', by: 'Mei', ...extra });
+  it('a bold label reads like a plain one, with no ** left in the decision or the clause', () => {
+    const text = 'Decided: 50-user pilot. **Spec said:** 100-user pilot. **Because:** legal capped it.';
+    expect(clauseOf(text, 'spec said')).toBe('100-user pilot');
+    expect(clauseOf(text, 'because')).toBe('legal capped it');
+    expect(withoutClauses(text)).toBe('Decided: 50-user pilot.');
+  });
+  it('"spec said:" inside a sentence is prose, not a clause', () => {
+    expect(clauseOf('keep what the spec said: 100 users', 'spec said')).toBe('');
+    expect(withSpecSaid([decision('keep what the spec said: 100 users')], { approvedText, approvedVersion: 6 })[0].specSaid).toBeUndefined();
+  });
+  it('a clause on its own line is read (the issue passes it as spec)', () => {
+    expect(clauseOf('500-user pilot.\nSpec said: 100-user pilot', 'spec said')).toBe('100-user pilot');
+    expect(withSpecSaid([decision('500-user pilot.', { spec: '100-user pilot' })], { approvedText, approvedVersion: 6 })[0].text).toBe('500-user pilot · spec v6 said "100-user pilot"');
+  });
+  it('words not on the page, or too short to be a sentence, are shown but not counted', () => {
+    const rows = withSpecSaid([decision('50 users. Spec said: 200-user pilot'), decision('x. Spec said: 1')], { approvedText, approvedVersion: 6 });
+    expect(rows.map((r) => r.specFound)).toEqual([false, false]);
+    expect(prdLine({ version: 6, approved: true }, rows).title).toBe('Since v6 was approved: 2 decisions');
+  });
+  it('Spec said before Because keeps the space between them', () => {
+    expect(withSpecSaid([decision('50-user pilot. Spec said: 100-user pilot. Because: legal capped it')], { approvedText, approvedVersion: 6 })[0].text).toBe('50-user pilot. Because: legal capped it · spec v6 said "100-user pilot"');
+  });
+  it('carry-over is read from sprint ids, so a comma in a sprint name is still a move', () => {
+    const move = issueChanges({ key: 'KAN-1', summary: 'x', created: '2026-11-01T00:00:00.000Z', decisions: [], changelog: [{ created: '2026-11-22T00:00:00.000Z', author: 'A', items: [{ field: 'Sprint', from: '1', to: '2', fromString: 'Sprint 1', toString: 'Sprint 2, Payments' }] }] }, '2026-11-20T00:00:00.000Z', categoryOf);
+    expect(move).toMatchObject([{ kind: 'slip', text: 'Moved from Sprint 1 to Sprint 2, Payments' }]);
+  });
+  it('an issue added since the baseline and due after the scheduled version is one row', () => {
+    const added = [{ kind: 'scope', key: 'KAN-11', text: 'Added: Retry report', at: '2026-11-22T00:00:00.000Z', by: 'Dana' }];
+    const out = withScheduledSlips(added, [{ key: 'KAN-11', due: '2027-01-15', done: false }], { version: 7, effectiveDate: '2027-01-01' });
+    expect(out).toHaveLength(1);
+    expect(out[0].text).toBe('Added: Retry report · Due 15 Jan 2027, after v7 takes effect 1 Jan 2027');
+  });
+});

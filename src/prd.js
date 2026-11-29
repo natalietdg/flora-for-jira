@@ -1,3 +1,5 @@
+import { clauseOf, withoutClause } from './states.js';
+
 // PRD line: on a Confluence page, what changed in the Jira work it names since its approved version.
 // Nothing is inferred: an issue counts only when the page names it (a Jira macro or a /browse/KEY link).
 
@@ -32,7 +34,8 @@ export function prdBaseline({ receipts = [], page, stillHolds = null }) {
 const newestSprint = (ids) => Math.max(...String(ids).split(',').map((x) => Number(x.trim())).filter(Number.isFinite));
 const laterSprint = (from, to) => newestSprint(to) > newestSprint(from);
 // Unfinished at sprint close, kept in the old sprint too: routine, not a slip. A late due date still shows.
-const carriedOver = (item) => String(item.fromString).split(',').length < String(item.toString).split(',').length;
+const sprintIds = (ids) => String(ids ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+const carriedOver = (item) => sprintIds(item.from).length < sprintIds(item.to).length && sprintIds(item.from).every((id) => sprintIds(item.to).includes(id)); // ids, never names: a sprint name can hold a comma
 const CATEGORY_ORDER = { new: 0, indeterminate: 1, done: 2 };
 const after = (since) => (at) => ms(at) > ms(since);
 
@@ -44,7 +47,7 @@ export function issueChanges(issue, since, categoryOf) {
   const out = [];
   const added = isNew(issue.created);
   if (added) out.push({ kind: 'scope', key: issue.key, text: `Added: ${issue.summary}`, at: issue.created, by: issue.createdBy ?? '' });
-  for (const d of issue.decisions ?? []) if (isNew(d.at)) out.push({ kind: 'decision', key: issue.key, text: d.text, at: d.at, by: d.by, commentId: d.commentId ?? null });
+  for (const d of issue.decisions ?? []) if (isNew(d.at)) out.push({ kind: 'decision', key: issue.key, text: d.text, at: d.at, by: d.by, commentId: d.commentId ?? null, ...(d.spec ? { spec: d.spec } : {}) });
   // An issue added since the baseline is one change: its own edits and moves are part of being new, not more rows.
   for (const h of added ? [] : issue.changelog ?? []) {
     if (!isNew(h.created)) continue;
@@ -73,7 +76,7 @@ export function withScheduledSlips(changes, issues, next) {
   for (const issue of issues) {
     const late = dueAfterScheduledVersion(issue, next);
     if (!late) continue;
-    const i = out.findIndex((c) => c.key === issue.key && c.kind === 'slip' && c.text.startsWith('Due date moved'));
+    const i = out.findIndex((c) => c.key === issue.key && ((c.kind === 'slip' && c.text.startsWith('Due date moved')) || (c.kind === 'scope' && c.text.startsWith('Added: '))));
     if (i >= 0) out[i] = { ...out[i], text: `${out[i].text} · ${late}` };
     else out.push({ kind: 'slip', key: issue.key, text: late, at: null, by: '' });
   }
@@ -82,7 +85,7 @@ export function withScheduledSlips(changes, issues, next) {
 
 // Scope-story row: a decision that names the spec text it overrides ("Spec said: 100-user pilot"). The recorder names
 // it; Flora only checks it against the approved version, then the live page, and never guesses a nearby sentence.
-const SPEC_SAID = /\s*\**\bspec said:\**\s*(.+?)\s*(?=\**\b(?:because|not taken):|$)/is; // ** when typed in bold
+const SPEC_MIN = 8; // characters: shorter words ("1", "v2") match too much of any page to count as the sentence
 const NBSP = /&nbsp;|&#160;|\u00a0/g;
 const CURLY = /[\u2018\u2019\u201c\u201d]/g;
 const comparable = (text) => unescapeXml(String(text ?? '').replace(NBSP, ' ')).replace(CURLY, (q) => (q === '\u2018' || q === '\u2019' ? "'" : '"')).replace(/\s+/g, ' ').trim().toLowerCase();
@@ -90,12 +93,12 @@ const comparable = (text) => unescapeXml(String(text ?? '').replace(NBSP, ' ')).
 export const pageText = (storage) => comparable(String(storage ?? '').replace(/<[^>]+>/g, ' '));
 export function withSpecSaid(changes, { approvedText = null, approvedVersion = null, liveText = '' }) {
   return changes.map((c) => {
-    const said = c.kind === 'decision' ? SPEC_SAID.exec(c.text)?.[1]?.replace(/["'\u201c\u201d.]+$|^["'\u201c\u201d]+/g, '') : '';
+    const said = c.kind === 'decision' ? (c.spec || clauseOf(c.text, 'spec said')).replace(/^["'\u201c\u201d]+|["'\u201c\u201d.]+$/g, '') : '';
     if (!said) return c;
     const needle = comparable(said);
-    const text = c.text.replace(SPEC_SAID, '').trim().replace(/\.$/, '');
-    const where = approvedText?.includes(needle) ? `spec v${approvedVersion} said` : liveText.includes(needle) ? 'page says' : null;
-    return { ...c, specSaid: said, text: where ? `${text} · ${where} "${said}"` : `${text} · ${c.by || 'the recorder'} says the spec said "${said}" · not found on this page` };
+    const text = withoutClause(c.text, 'spec said').replace(/\.$/, '');
+    const where = needle.length < SPEC_MIN ? null : approvedText?.includes(needle) ? `spec v${approvedVersion} said` : liveText.includes(needle) ? 'page says' : null;
+    return { ...c, specSaid: said, specFound: Boolean(where), text: where ? `${text} · ${where} "${said}"` : `${text} · ${c.by || 'the recorder'} says the spec said "${said}" · not found on this page` };
   });
 }
 
@@ -104,11 +107,11 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export function prdLine(baseline, changes) {
   const order = { decision: 0, scope: 1, slip: 2 };
   const recency = (c) => (c.at ? ms(c.at) : Number.MAX_SAFE_INTEGER); // a date slip is the state now: first among slips
-  const againstSpec = (c) => (c.specSaid ? 0 : 1);
+  const againstSpec = (c) => (c.specFound ? 0 : 1);
   const sorted = [...changes].sort((a, b) => order[a.kind] - order[b.kind] || againstSpec(a) - againstSpec(b) || recency(b) - recency(a));
   const count = (k) => changes.filter((c) => c.kind === k).length;
   const parts = [[count('decision'), 'decision'], [count('scope'), 'scope change'], [count('slip'), 'slip']].filter(([n]) => n).map(([n, w]) => plural(n, w));
-  const spec = changes.filter((c) => c.specSaid).length;
+  const spec = changes.filter((c) => c.specFound).length; // a claim not found on the page is shown, never counted
   if (spec) parts[0] += ` (${spec} against the spec)`; // decisions come first whenever one is counted
   const since = baseline.heldBy ? `Since ${baseline.heldBy} confirmed it` : baseline.approved ? `Since v${baseline.version} was approved` : `Since v${baseline.version}`;
   return { title: parts.length ? `${since}: ${parts.join(', ')}` : `${since}: nothing changed`, shown: sorted.slice(0, PRD_SHOWN), more: Math.max(0, sorted.length - PRD_SHOWN) };

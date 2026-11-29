@@ -2,7 +2,7 @@
 
 Track key decisions and the changes under them, in Jira and on the Confluence page that specs the work.
 
-A decision made in a thread, in Slack or on another ticket lands on the ticket as Decided. When the work under it changes, Flora says so once, with the source one click away: a PR changed the config key the decision rests on, an issue joined the scope, a sprint slipped. It shows up on the issue, in My focus, and as one line under the PRD's title, "Since v7 was approved: 1 decision, 1 scope change, 1 slip". Every line says why. Nothing pops up; ignore it and it waits.
+A decision made in a thread, in Slack or on another ticket lands on the ticket as Decided. When the work under it changes, Flora says so once, with the source one click away: a PR changed the config key the decision rests on, an issue joined the scope, a sprint slipped. It shows up on the issue, in My focus, and as one line under the PRD's title, "Since v7 was approved: 1 decision, 1 scope change, 1 slip". A decision that names the words it replaces ("Spec said: 100-user pilot") reads "spec v7 said \"100-user pilot\"", checked against the approved version, never guessed. Every line says why. Nothing pops up; ignore it and it waits.
 
 Codegeist 2026 · "Build with context. Ship with confidence." · Software Teams track · bonus: Rovo agent, Rovo MCP · built on Forge.
 
@@ -67,7 +67,7 @@ Keyboard everywhere: `j` and `k` through every row and card, Enter, Esc, `?` for
 
 ## What we learned
 
-People do not want structure they have to maintain. Because, Settles and Ruled out stayed because the next person asks exactly those three questions. Anchors stayed because they turn a decision from a record into something that can raise its hand.
+People do not want structure they have to maintain. Because, Settles and Not taken stayed because the next person asks exactly those three questions. Anchors stayed because they turn a decision from a record into something that can raise its hand.
 
 Attention is the scarce resource. A lane that shows five rows, each with one action, does more than a summary of everything.
 
