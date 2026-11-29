@@ -3,7 +3,7 @@ const LAPTOP = [1280, 800];
 const SIDEBAR = [360, 640]; // the glance opens in Jira's right sidebar
 module.exports = [
   { name: 'r11-05 the glance opens a compact view, not a second panel', route: '?demo=glance', viewport: SIDEBAR, run: async (page, t) => {
-    await t.expectText('.glance-view', ['NEXT STEP', 'Roll the flag to 10% in production', 'BLOCKED BY', 'PAY-431 · Webhook retries · In review', '1 open question · 2 decided', 'Flora panel']);
+    await t.expectText('.glance-view', ['NEXT STEP', 'Roll the flag to 10% in production', 'BLOCKED BY', 'PAY-431 · Webhook retries · In review', '1 open question · 1 decided', 'Flora panel']);
     t.expect(await t.count('.card-decided, .hero, section.across, details.register') === 0, 'no panel cards in the glance', await t.count('.card-decided, .hero, section.across, details.register'));
   } },
   { name: 'r11-03 Your list and Team say the same blocker line', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {

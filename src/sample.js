@@ -42,7 +42,7 @@ const THREAD = [
   'Runbook page is up, linked from the epic.',
   '**Done:** runbook written and reviewed.',
   'Heads up: hotfix PR #231 sets MAX_RETRIES=5 for the partner incident, we should look at the budget again.',
-  '**Next:** roll the flag to 10% in production once PAY-431 is merged, Mei owns it.',
+  '**Next:** roll the flag to 10% in production after PAY-431 lands, Mei owns it.',
 ];
 
 export const SAMPLE_SUMMARY = 'Retry failed payouts automatically';

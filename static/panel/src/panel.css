@@ -21,7 +21,7 @@
   --brand: #85b8ff; --brand-bg: #1c2b45;
   --open: #d6a8e8; --open-bg: #2b2438; --blocked: #f0b48a; --blocked-bg: #3b2c22; --decide: #9fd6b0; --decide-bg: #1f3a2d;
   --progress: #85b8ff; --progress-bg: #1c2b45; --todo: #98a3b8; --todo-bg: #2a3448; --warn: #f5cd47; --warn-bg: #3a3214;
-  --next-bg: #dde7f5; --next-fg: #1c2b45; --next-muted: #52627f; --next-bar: #1c2b45;
+  --next-bg: #1c2b45; --next-fg: #e8edf6; --next-muted: #98a3b8; --next-bar: #85b8ff;
   --chip: #2a3448; --badge-bg: #3b2c22; --badge-fg: #f0b48a; --settles-bg: #1f3a2d; --settles-fg: #a9e3bb; --tick: #9fd6b0; --inset: #182030;
   --button: #2a3448; --button-hover: #35405a; --avatar: #4a3a3a; --avatar-fg: #e8edf6;
 }
@@ -376,6 +376,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .changed-row { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 6px 10px; margin: 0 0 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
 .changed-row .focus-text { flex: 1 1 200px; min-width: 0; }
 .changed-row .link { margin-left: auto; }
+@media (max-width: 480px) { .changed-row .focus-text { flex-basis: 100%; } } /* phones: the meta goes on its own line, no orphaned word */
 .drop-reason { display: inline-flex; gap: 6px; margin-left: auto; }
 .drop-reason input { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: var(--card); color: inherit; }
 .root-row { border-left-color: var(--warn); }
@@ -395,9 +396,9 @@ body.demo .panel { padding: 12px 0 24px; }
 .glance-counts { margin-top: 12px; }
 
 /* PRD line popup: the line, one row per change, the one action. */
-.prd { display: grid; gap: 8px; padding: 12px; }
-.prd-line { font-weight: 600; margin: 0; }
-.prd-row { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 8px; align-items: baseline; }
+.prd { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; padding: 12px; }
+.prd > * { grid-column: 1 / -1; }
+.prd-row { display: grid; grid-template-columns: subgrid; gap: 4px 8px; align-items: baseline; } /* shared columns: every row's text starts at one x */
 .prd-row > .small { grid-column: 3; }
 .prd .button { justify-self: start; }
 .nowrap { white-space: nowrap; }

@@ -2,6 +2,8 @@
 // Petal's rule, carried over: the label is the state; nothing is guessed from prose.
 export const STATES = ['open', 'blocked', 'decided', 'done', 'next', 'concluded'];
 export const STATE_WORDS = { open: 'Open', blocked: 'Blocked', decided: 'Decided', done: 'Done', next: 'Next', concluded: 'Concluded' };
+// The /decided usage, one line for Slack's reply and the Channels footer.
+export const decidedUsage = (key) => `/decided ${key} what was decided. Because: why. Not taken: the other option. Spec said: the old words it replaces.`;
 
 const LABEL = /^\s*\*\*\s*(open|open question|question|blocked|blocker|decided|decision|decide|done|next|concluded|conclusion)\s*:?\s*\*\*\s*:?\s*/i;
 const KEY = { open: 'open', 'open question': 'open', question: 'open', blocked: 'blocked', blocker: 'blocked', decided: 'decided', decision: 'decided', decide: 'decided', done: 'done', next: 'next', concluded: 'concluded', conclusion: 'concluded' };
@@ -336,6 +338,15 @@ export function anchorHits(decision, anchors, comments, stillHolds = null) {
 export function projectAnchorHits(decision, anchors, issues, stillHolds = null) {
   return (issues ?? []).filter((i) => i.key !== decision?.issueKey).flatMap((i) => anchorHits(decision, anchors, i.comments, stillHolds).map((h) => ({ ...h, key: i.key })));
 }
+// The panel's evidence for one decision: its own thread's hits and the hits found on other issues, oldest first, so the
+// latest one shown is the one My focus shows and a Still holds up to it clears both.
+/** @param {any} decision @param {string[]} anchors @param {any[]} comments @param {{ at: string, anchors: string[] }[]} [elsewhere] @param {{ upTo?: string } | null} [stillHolds] */
+export function decisionAnchorHits(decision, anchors, comments, elsewhere = [], stillHolds = null) {
+  if (!decision || !anchors?.length) return [];
+  const after = Math.max(Date.parse(decision.created), stillHolds?.upTo ? Date.parse(stillHolds.upTo) : 0);
+  const later = (elsewhere ?? []).filter((h) => Date.parse(h.at) > after && (h.anchors ?? []).some((a) => anchors.includes(a))); // an anchor since removed no longer counts
+  return [...anchorHits(decision, anchors, comments, stillHolds), ...later].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
 
 // What a hit shows as evidence. "changed" needs a PR or commit reference; a comment that only names the anchor "named" it.
 /** @param {{ anchors: string[], pr: { label: string } | null, by: string }} hit */
@@ -447,17 +458,18 @@ export function chainLine(chain, rows) {
 }
 // "Because: …", "Not taken: …" and "Spec said: …" in a decision's text, read the same way by the register and the panel. A clause ends at
 // the next clause or the paragraph break, so "Recorded from Slack by …" stays out of it.
-// "Spec said:" counts only where a sentence starts, so "keep what the spec said: 100" in prose is not a clause.
-const SPEC_LABEL = '(?<=^|[.!?;]\\s{0,3}|\\n\\s{0,3})spec said:';
+// "Spec said:" counts only where a sentence or a middot part starts, so "keep what the spec said: 100" in prose is not a clause.
+// It quotes one line of the old spec, so it also ends at a single line break.
+const SPEC_LABEL = '(?<=^|[.!?;·]\\s{0,3}|\\n\\s{0,3})spec said:';
 const CLAUSE_LABEL = (name) => (name === 'spec said' ? SPEC_LABEL : `\\b${name}:`);
-const CLAUSE_END = `(?=\\b(?:because|not taken):|${SPEC_LABEL}|\\n\\s*\\n|$)`;
+const CLAUSE_END = (name) => `(?=\\b(?:because|not taken):|${SPEC_LABEL}|\\n${name === 'spec said' ? '' : '\\s*\\n'}|$)`;
 // Jira bold arrives as **Because:** (adf.js); the label reads the same with or without it.
 const BOLD_LABEL = /\*\*\s*(because|not taken|spec said)\s*(:?)\s*\*\*\s*(:?)[ \t]*/gi;
 const plainLabels = (text) => String(text ?? '').replace(BOLD_LABEL, (_, name, a, b) => `${name}${a || b} `); // one space after, so "Not taken: 1%" never reads "Not taken:1%"
 /** @param {string} text @param {'because' | 'not taken' | 'spec said'} name */
-export const clauseOf = (text, name) => new RegExp(`${CLAUSE_LABEL(name)}\\s*(.+?)\\s*${CLAUSE_END}`, 'is').exec(plainLabels(text))?.[1]?.trim().replace(/\.$/, '') ?? '';
+export const clauseOf = (text, name) => new RegExp(`${CLAUSE_LABEL(name)}\\s*(.+?)\\s*${CLAUSE_END(name)}`, 'is').exec(plainLabels(text))?.[1]?.trim().replace(/\.$/, '') ?? '';
 /** One clause out of the text, the rest kept as written. @param {string} text @param {'because' | 'not taken' | 'spec said'} name */
-export const withoutClause = (text, name) => plainLabels(text).replace(new RegExp(`\\s*${CLAUSE_LABEL(name)}\\s*.+?${CLAUSE_END}`, 'gis'), ' ').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+\n/g, '\n').trim();
+export const withoutClause = (text, name) => plainLabels(text).replace(new RegExp(`\\s*${CLAUSE_LABEL(name)}\\s*.+?${CLAUSE_END(name)}`, 'gis'), ' ').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+\n/g, '\n').trim();
 /** @param {string} text */
 export const withoutClauses = (text) => ['because', 'not taken', 'spec said'].reduce((t, name) => withoutClause(t, name), text ?? '');
 // Who recorded a decision: the person, never the app. A Slack decision is posted by the app and names its recorder in

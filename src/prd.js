@@ -57,7 +57,7 @@ export function issueChanges(issue, since, categoryOf, specSince = since) {
     for (const item of h.items ?? []) {
       const by = h.author ?? '';
       if (item.field === 'description' || item.field === 'summary') out.push({ kind: 'scope', key: issue.key, text: `${item.field === 'summary' ? 'Title' : 'Description'} edited`, at: h.created, by });
-      else if (item.field === 'duedate' && item.from && item.to && item.to > item.from) out.push({ kind: 'slip', key: issue.key, text: `Due date moved from ${item.from} to ${item.to}`, at: h.created, by }); // from/to are YYYY-MM-DD
+      else if (item.field === 'duedate' && item.from && item.to && item.to > item.from) out.push({ kind: 'slip', key: issue.key, text: `Due date moved from ${dayMonthYear(item.from)} to ${dayMonthYear(item.to)}`, at: h.created, by }); // from/to are YYYY-MM-DD
       else if (item.field === 'Sprint' && item.from && item.to && laterSprint(item.from, item.to) && !carriedOver(item)) out.push({ kind: 'slip', key: issue.key, text: `Moved from ${item.fromString} to ${item.toString}`, at: h.created, by });
       else if (item.field === 'status' && (CATEGORY_ORDER[categoryOf(item.to)] ?? 1) < (CATEGORY_ORDER[categoryOf(item.from)] ?? 1)) out.push({ kind: 'slip', key: issue.key, text: `Moved back from ${item.fromString} to ${item.toString}`, at: h.created, by });
     }
@@ -69,9 +69,10 @@ export function issueChanges(issue, since, categoryOf, specSince = since) {
 // changelog says. `issue.due` is YYYY-MM-DD or null; `issue.done` is true when its status is in the done category.
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dayMonthYear = (ymd) => { const [y, m, d] = ymd.slice(0, 10).split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
+const afterScheduled = (next) => `after v${next.version} takes effect ${dayMonthYear(next.effectiveDate)}`;
 export function dueAfterScheduledVersion(issue, next) {
   if (!next?.effectiveDate || !issue.due || issue.done || issue.due.slice(0, 10) <= next.effectiveDate.slice(0, 10)) return null;
-  return `Due ${dayMonthYear(issue.due)}, after v${next.version} takes effect ${dayMonthYear(next.effectiveDate)}`;
+  return `Due ${dayMonthYear(issue.due)}, ${afterScheduled(next)}`;
 }
 // Adds that line to the issue's own due-date slip when it has one, else as a slip of its own: one issue, one row.
 export function withScheduledSlips(changes, issues, next) {
@@ -80,7 +81,8 @@ export function withScheduledSlips(changes, issues, next) {
     const late = dueAfterScheduledVersion(issue, next);
     if (!late) continue;
     const i = out.findIndex((c) => c.key === issue.key && ((c.kind === 'slip' && c.text.startsWith('Due date moved')) || (c.kind === 'scope' && c.text.startsWith('Added: '))));
-    if (i >= 0) out[i] = { ...out[i], text: `${out[i].text} · ${late}`, late: out[i].kind !== 'slip' }; // an added issue that is late is a slip as well
+    const moved = i >= 0 && out[i].kind === 'slip'; // its own line already ends on the new due date
+    if (i >= 0) out[i] = { ...out[i], text: `${out[i].text} · ${moved ? afterScheduled(next) : late}`, late: !moved }; // an added issue that is late is a slip as well
     else out.push({ kind: 'slip', key: issue.key, text: late, at: null, by: '' });
   }
   return out;

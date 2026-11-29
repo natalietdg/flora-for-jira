@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses } from './states.js';
+import { ALERT_MARK, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
@@ -767,8 +767,8 @@ export async function prdTitle(payload) {
   try { const { title } = await prdState(pageId, api.asUser()); return title ? { title } : {}; } catch (e) { console.warn(`prd title ${pageId}: ${e.message}`); return {}; }
 }
 resolver.define('prdState', async ({ context }) => prdState(context?.extension?.content?.id));
-// Still holds: the PRD still says what the work does; the line counts from now. Anyone who can read the page may say so,
-// and the line names them.
+// Still holds: the PRD still says what the work does; the line counts from now. Only someone who can edit the page may
+// say so, and the line names them.
 resolver.define('prdStillHolds', async ({ context }) => {
   const pageId = context?.extension?.content?.id;
   if (!pageId) return { error: 'Open this from a Confluence page.' };
@@ -934,12 +934,15 @@ async function touchSources(keys, read, cap) {
 // same whole-token rule decides. The JQL term is the anchor's longest plain token; Jira's text search only narrows.
 const anchorTerm = (anchor) => anchor.split('*')[0].split(/[^A-Za-z0-9_]+/).sort((a, b) => b.length - a.length)[0] ?? '';
 async function projectAnchorItems(loaded, read) {
+  return (await projectAnchorFinds(loaded, read)).map(({ w, hit }) => ({ id: `anchor:${w.issue.key}:${w.d.id}:${hit.key}:${hit.commentId}`, kind: 'anchor', key: w.issue.key, decision: `${w.issue.key}:${w.d.id}`, text: firstLine(w.d.text), evidence: `${hit.key} · ${anchorEvidence(hit)}`, url: hit.pr?.url ?? null, at: hit.at, clear: { action: 'stillHolds', issueKey: w.issue.key, decidedId: w.d.id, upTo: hit.at } }));
+}
+async function projectAnchorFinds(loaded, read) {
   const watched = loaded.flatMap(({ issue, overlay, comments }) => statesOf(comments, overlay).decided
     .map((d) => ({ issue, d: { ...d, issueKey: issue.key }, anchors: overlay.anchors?.[d.id]?.items ?? [], holds: overlay.stillHolds?.[d.id] }))
     .filter((w) => w.anchors.length));
   const byProject = new Map();
   for (const w of watched) { const p = w.issue.key.split('-')[0]; byProject.set(p, [...(byProject.get(p) ?? []), w]); }
-  const items = [];
+  const finds = [];
   await Promise.all([...byProject.entries()].slice(0, 4).map(async ([project, list]) => {
     const terms = [...new Set(list.flatMap((w) => w.anchors.map(anchorTerm)).filter((t) => t.length >= 3))].slice(0, 10);
     if (!terms.length) return;
@@ -947,12 +950,19 @@ async function projectAnchorItems(loaded, read) {
     const jql = `project = "${project}" AND updated >= "${since}" AND (${terms.map((t) => `comment ~ "${t}"`).join(' OR ')}) ORDER BY updated DESC`;
     const { issues } = await searchAll(jql, 'summary', { cap: 20 });
     const others = (await Promise.all(issues.map(async (i) => { try { return { key: i.key, comments: await read(i.key) }; } catch { return null; } }))).filter(Boolean);
-    for (const w of list) for (const hit of projectAnchorHits(w.d, w.anchors, others, w.holds)) {
-      items.push({ id: `anchor:${w.issue.key}:${w.d.id}:${hit.key}:${hit.commentId}`, kind: 'anchor', key: w.issue.key, decision: `${w.issue.key}:${w.d.id}`, text: firstLine(w.d.text), evidence: `${hit.key} · ${anchorEvidence(hit)}`, url: hit.pr?.url ?? null, at: hit.at, clear: { action: 'stillHolds', issueKey: w.issue.key, decidedId: w.d.id, upTo: hit.at } });
-    }
+    for (const w of list) for (const hit of projectAnchorHits(w.d, w.anchors, others, w.holds)) finds.push({ w, hit });
   }));
-  return items;
+  return finds;
 }
+// The panel's half of the same rule: this issue's decisions, each with the later hits on other issues, so the panel shows
+// the hit My focus shows and its Still holds covers it.
+resolver.define('anchorsElsewhere', async ({ payload }) => {
+  const { issueKey } = payload;
+  const [comments, overlay] = await Promise.all([readComments(issueKey), readOverlay(issueKey)]);
+  const hits = {};
+  for (const { w, hit } of await projectAnchorFinds([{ issue: { key: issueKey }, overlay, comments }], commentReader())) (hits[w.d.id] ??= []).push(hit);
+  return { hits };
+});
 // One click from My focus: a follow-up dropped, or any item put away for this person only.
 resolver.define('clearChanged', async ({ payload }) => {
   const me = await currentUser();
@@ -1396,7 +1406,7 @@ export async function slackEvents(request) {
   const form = parseForm(request.body);
   if (form.payload) return plain(200, ''); // buttons belong to Policy review's trigger
   const m = /^\s*([A-Za-z][A-Za-z0-9]+-\d+)\s+(.+)$/s.exec(form.text ?? '');
-  if (!m) return slackResponse('Usage: /decided KAN-9 what was decided. Because: why. Not taken: the other option. Spec said: the old words it replaces. Paste the message link to keep it as the source.');
+  if (!m) return slackResponse(`Usage: ${decidedUsage('KAN-9')} Paste the message link to keep it as the source.`);
   const pending = { issueKey: m[1].toUpperCase(), text: m[2].trim(), teamDomain: form.team_domain, channelId: form.channel_id, responseUrl: form.response_url };
   const person = await pairedAccount(form.user_id);
   if (!person) {

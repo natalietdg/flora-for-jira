@@ -54,7 +54,7 @@ describe('issueChanges', () => {
       { field: 'status', from: '10001', to: '3', fromString: 'Done', toString: 'In Progress' },
       { field: 'status', from: '1', to: '3', fromString: 'To Do', toString: 'In Progress' }, // forward: not a slip
     ] }] }, since, categoryOf);
-    expect(out.map((c) => c.text)).toEqual(['Due date moved from 2026-12-01 to 2026-12-15', 'Moved from Sprint 14 to Sprint 15', 'Moved back from Done to In Progress']);
+    expect(out.map((c) => c.text)).toEqual(['Due date moved from 1 Dec 2026 to 15 Dec 2026', 'Moved from Sprint 14 to Sprint 15', 'Moved back from Done to In Progress']);
   });
 });
 
@@ -162,10 +162,10 @@ describe('slips against an approved version waiting for its date (round 17, Hui 
     expect(dueAfterScheduledVersion({ key: 'A-4', due: '2027-02-01', done: false }, null)).toBeNull();
   });
   it('one issue gives one row: the date joins its own due-date slip when there is one', () => {
-    const moved = { kind: 'slip', key: 'KAN-11', text: 'Due date moved from 2026-12-15 to 2027-01-15', at: '2026-11-27T01:00:00.000Z', by: 'Natalie' };
+    const moved = { kind: 'slip', key: 'KAN-11', text: 'Due date moved from 15 Dec 2026 to 15 Jan 2027', at: '2026-11-27T01:00:00.000Z', by: 'Natalie' };
     const out = withScheduledSlips([moved], [{ key: 'KAN-11', due: '2027-01-15', done: false }, { key: 'KAN-12', due: '2027-03-01', done: false }], next);
     expect(out.map((c) => [c.key, c.text])).toEqual([
-      ['KAN-11', 'Due date moved from 2026-12-15 to 2027-01-15 · Due 15 Jan 2027, after v7 takes effect 1 Jan 2027'],
+      ['KAN-11', 'Due date moved from 15 Dec 2026 to 15 Jan 2027 · after v7 takes effect 1 Jan 2027'], // round 21: one date format, the new due date said once
       ['KAN-12', 'Due 1 Mar 2027, after v7 takes effect 1 Jan 2027'],
     ]);
     expect(prdLine({ version: 6, approved: true }, out).title).toBe('Since v6 was approved: 2 slips');

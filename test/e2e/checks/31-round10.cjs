@@ -22,7 +22,7 @@ module.exports = [
     await t.expectText('details.register', 'recorded by Dana');
   } },
   { name: 'r10-copy-01 the same anchor change has the same name on the ticket and on My focus', route: '?demo', viewport: LAPTOP, run: async (page, t, ctx) => {
-    await t.expectText('.anchor-hit', ['ANCHOR CHANGED', 'PR #231 changed MAX_RETRIES']);
+    await t.expectText('.anchor-hit', ['ANCHOR CHANGED', 'INC-88 · PR #236 changed MAX_RETRIES', '· 1 earlier']); // round 22: the same latest hit My focus shows
     await t.expectNoText('.anchor-hit', 'NEEDS REVIEW');
     await page.goto(`${ctx.base}?demo=focus${ctx.theme === 'dark' ? '&theme=dark' : ''}`);
     await t.expectText('section.changed .changed-row:has-text("PR #236")', ['ANCHOR CHANGED', '· 1 earlier']); // round 11: one row per decision, its latest hit

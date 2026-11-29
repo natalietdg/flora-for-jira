@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, dayMonthYear, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, anchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { STATE_WORDS, dayMonthYear, decidedUsage, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, decisionAnchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
 import { SAMPLE_ANSWERS, SAMPLE_ANCHORS, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_CONCLUDED_TEXT, SAMPLE_SUMMARY, sampleComments, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -22,7 +22,9 @@ interface PolicyFlag { pageId: string; title: string; pageTitle?: string; versio
 interface Status { name: string; category: 'new' | 'indeterminate' | 'done' | null }
 interface Ledger { records: (HistoryEntry & { commentId: string })[]; chain?: Chain; differs?: boolean }
 interface Chain { ok: boolean; records: number; brokenAt: number | { key: string; index: number } | null }
-interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; status?: Status | null; focus?: Focus; policyFlags?: PolicyFlag[]; candidates?: FocusItem[]; ledger?: Ledger; blockers?: { key: string; summary: string; status: string | null; via: string }[]; blockedSince?: string | null }
+interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; status?: Status | null; focus?: Focus; policyFlags?: PolicyFlag[]; candidates?: FocusItem[]; ledger?: Ledger; blockers?: { key: string; summary: string; status: string | null; via: string }[]; blockedSince?: string | null; anchorsElsewhere?: Record<string, AnchorHit[]> }
+// A later comment naming a decision's anchor; `key` is set when the comment is on another issue.
+interface AnchorHit { key?: string; commentId: string; anchors: string[]; pr: { label: string; url: string | null } | null; by: string; at: string }
 interface States { superseded?: (Stated & { supersededBy: { key: string; commentId: string | null; by: string; at: string } })[]; nextAll?: Stated[]; open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; concluded: Stated[]; unmarked: number; total: number }
 // Waiting on you: one row per thing that waits for this person, each behind a comment someone wrote or a link someone set.
 interface WaitingRow { key: string; summary: string; kind: 'owner' | 'blocker' | 'link' | 'slack'; line: string; by: string | null; since: string | null }
@@ -99,6 +101,9 @@ const DEMO_TEAM_KEY = 'flora:demo:team';
 const demoRoots = (rows: TeamRow[]): TeamRoot[] => (rootBlockers(rows) as { key: string; holding: string[] }[]).map((r) => { const info = DEMO_RELATED.find((x) => x.key === r.key); return { ...r, summary: info?.summary ?? '', status: info?.status ?? '', owner: info?.holder ?? info?.owner ?? 'unassigned', role: info?.holderRole ?? 'assignee', since: info?.statusSince ?? null }; });
 // ?cap=1 shows the search cap notice, as a site with more stuck issues than one search returns would.
 const demoTeam = (keys: string[]): NonNullable<typeof team> => { const all = sampleTeam(); const rows = keys.length ? all.rows.filter((r) => keys.includes(r.project)) : all.rows; return { projects: keys.length ? keys : all.projects, rows, roots: demoRoots(rows), saved: keys.length > 0, more: new URLSearchParams(location.search).has('cap') }; };
+// The demo has no storage behind Still holds: the panel's answer is kept for the tab, so My focus clears the same hits.
+const DEMO_HELD_KEY = 'flora:demo:held';
+const demoHeld = (item: ChangedItem): boolean => { try { const h = JSON.parse(sessionStorage.getItem(DEMO_HELD_KEY) ?? 'null') as { decision: string; upTo: string } | null; return Boolean(h && item.kind === 'anchor' && item.decision === h.decision && item.at && Date.parse(item.at) <= Date.parse(h.upTo)); } catch { return false; } };
 const savedDemoTeam = (): string[] => { try { return JSON.parse(sessionStorage.getItem(DEMO_TEAM_KEY) ?? '[]') as string[]; } catch { return []; } };
 
 // Outside Jira (a preview, the seeded demo, a judge's first look) the panel shows a sample thread instead of failing.
@@ -117,7 +122,7 @@ const DEMO: Discussion = {
     { id: 'c1', author: 'Mei', authorId: 'mei', created: '2026-11-04T09:00:00.000Z', markdown: 'Proposing we cap at 5 retries with backoff, thoughts?' },
     { id: 'c2', author: 'Arjun', authorId: 'arjun', created: '2026-11-04T09:20:00.000Z', markdown: '5 feels high given the partner rate limit, what about 3?' },
     { id: 'c3', author: 'Dana', authorId: 'dana', created: '2026-11-04T09:40:00.000Z', markdown: '**Open:** do webhook retries share this budget?' },
-    { id: 'c4', author: 'Arjun', authorId: 'arjun', created: '2026-11-04T10:05:00.000Z', markdown: '**Decided:** one shared retry budget: max 3 retries with exponential backoff, and webhook retries share it. Because: the partner allows 10 requests a second per key, so 3 is safe for both paths. Not taken: 5 retries, a separate webhook budget.' },
+    { id: 'c4', author: 'Arjun', authorId: 'arjun', created: '2026-11-04T10:05:00.000Z', markdown: '**Decided:** one shared retry budget: max 3 retries with exponential backoff, and webhook retries share it. Because: the partner allows 10 requests a second per key, so 3 is safe for both paths. Not taken: 5 retries, a separate webhook budget. Spec said: webhook retries have their own budget.' },
     { id: 'c5', author: 'Sam', authorId: 'sam', created: '2026-11-05T08:00:00.000Z', markdown: '**Blocked:** on PAY-398, we need the idempotency keys first.' },
     { id: 'c6', author: 'Sam', authorId: 'sam', created: '2026-11-10T11:00:00.000Z', markdown: 'When do we roll to production?' },
     { id: 'c7', author: 'Mei', authorId: 'mei', created: '2026-11-10T11:30:00.000Z', markdown: '**Done:** PR #209 merged, flag payout-retry enabled in staging.' },
@@ -126,6 +131,8 @@ const DEMO: Discussion = {
   ],
   // The lead-time case: a page change approved on the 13th that publishes on 1 Dec, waiting for this issue's answer.
   policyFlags: samplePolicyFlags() as PolicyFlag[],
+  // The same later hit My focus lists for c4: an incident on another issue.
+  anchorsElsewhere: { c4: [{ key: 'INC-88', commentId: 'i1', anchors: ['MAX_RETRIES'], pr: { label: 'PR #236', url: 'https://github.com/acme/payouts/pull/236' }, by: 'Priya', at: '2026-11-17T03:10:00.000Z' }] },
 };
 const DEMO_RELATED: Related[] = [
   { key: 'PAY-431', summary: 'Webhook retries', status: 'In review', category: 'indeterminate', owner: 'Arjun', ownerId: 'arjun', updated: '2026-11-18T15:00:00.000Z', link: 'is blocked by', answers: [], holder: 'you', holderRole: 'reviewer', statusSince: '2026-11-04T10:00:00.000Z' },
@@ -162,11 +169,11 @@ async function load(): Promise<void> {
   if (params.has('demo')) {
     isDemo = true; issueKey = 'PAY-412'; projectKey = 'PAY'; related = new Map(DEMO_RELATED.map((r) => [r.key, r]));
     pages = [{ id: '4210', title: 'Runbook: payout retries', url: 'https://example.atlassian.net/wiki/spaces/PAY/pages/4210/Runbook+payout+retries', app: 'Confluence', relationship: 'mentioned in' }];
-    waiting = sampleWaiting() as WaitingRow[]; concludedWeek = [sampleConcluded() as ConcludedRow];
+    waiting = sampleWaiting() as WaitingRow[]; concludedWeek = [{ ...sampleConcluded(), at: new Date(Date.now() - 2 * 86400000).toISOString() } as ConcludedRow]; // inside this week whatever day the demo opens
     // ?demo=unlabelled: the same thread before anyone marked anything, the way most real threads arrive.
     // ?demo=done: the issue is Done with no conclusion yet, so the Concluded form shows. ?demo=concluded: the card.
     const which = params.get('demo');
-    across = sampleAcross(); team = demoTeam(savedDemoTeam()); changed = { items: sampleChanged(), cleared: {}, scans: new URLSearchParams(location.search).has('scan') ? [{ project: 'PAY', checked: 50, total: 63 }] : [] }; reviews = { rows: sampleReviews() };
+    across = sampleAcross(); team = demoTeam(savedDemoTeam()); changed = { items: sampleChanged().filter((i) => !demoHeld(i)), cleared: {}, scans: new URLSearchParams(location.search).has('scan') ? [{ project: 'PAY', checked: 50, total: 63 }] : [] }; reviews = { rows: sampleReviews() };
     if (which === 'glance') { panel.replaceChildren(glanceView(sampleGlance())); return; }
     if (which === 'prd') { panel.replaceChildren(prdView(samplePrd())); return; }
     if (which === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
@@ -199,7 +206,8 @@ async function load(): Promise<void> {
 
 // The glance view: the next step, what blocks it and the counts. Compact on purpose; the Flora panel holds the discussion.
 interface GlanceData { next: string; blockers: { key: string; summary: string; status: string | null }[]; open: number; decided: number; error?: string }
-const sampleGlance = (): GlanceData => ({ next: 'Roll the flag to 10% in production once PAY-431 is merged, Mei owns it.', blockers: [{ key: 'PAY-431', summary: 'Webhook retries', status: 'In review' }], open: 1, decided: 2 });
+// The demo thread's glance: its Next, its one blocker, one open question (c6) and one decision (c4).
+const sampleGlance = (): GlanceData => ({ next: 'Roll the flag to 10% in production, after PAY-431 lands.', blockers: [{ key: 'PAY-431', summary: 'Webhook retries', status: 'In review' }], open: 1, decided: 1 });
 function glanceView(g: GlanceData): HTMLElement {
   const box = el('section', 'glance-view');
   if (g.error) { box.append(el('p', 'small error', g.error)); return box; }
@@ -260,6 +268,10 @@ async function reload(): Promise<void> {
   const found = (await invoke('related', { issueKey, keys })) as { issues: Related[]; pages: LinkedPage[] };
   related = new Map(found.issues.map((r) => [r.key, r]));
   pages = found.pages;
+  render();
+  if (!Object.values(discussion.overlay.anchors ?? {}).some((a) => a.items.length)) return;
+  const elsewhere = (await invoke('anchorsElsewhere', { issueKey }).catch(() => ({}))) as { hits?: Record<string, AnchorHit[]> }; // a failed search leaves the thread's own hits
+  discussion.anchorsElsewhere = elsewhere.hits ?? {};
   render();
 }
 
@@ -751,9 +763,9 @@ async function openIssue(key: string): Promise<void> { const b = (bridge ??= (aw
 interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string | null; by: string; commentId?: string | null }
 interface PrdState { error?: string; keys: string[]; read?: number; title: string | null; shown: PrdChange[]; more: number; queriesSkipped?: number; next?: { version: number; effectiveDate: string | null } | null; held?: { by: string; at: string; earlier: number } | null }
 const PRD_WORD: Record<PrdChange['kind'], string> = { decision: 'Decided', scope: 'Scope', slip: 'Slipped' };
-const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 2 decisions (1 against the spec), 1 scope change, 1 slip', more: 0, shown: [
-  { kind: 'decision', key: 'PAY-412', text: 'retry webhooks up to 5 times · spec v7 said "3 retries per webhook"', at: '2026-11-23T10:00:00.000Z', by: 'Mei', commentId: 'c35' },
-  { kind: 'decision', key: 'PAY-412', text: 'start production at 10%. Not taken: 1%.', at: '2026-11-21T10:00:00.000Z', by: 'Mei', commentId: 'c34' },
+// The demo thread's decision (c4) and its Spec said, as the page line reads them: one story across the demo views.
+const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 1 decision (1 against the spec), 1 scope change, 1 slip', more: 0, shown: [
+  { kind: 'decision', key: 'PAY-412', text: 'one shared retry budget: max 3 retries with exponential backoff, and webhook retries share it · spec v7 said "webhook retries have their own budget"', at: '2026-11-04T10:05:00.000Z', by: 'Arjun', commentId: 'c4' },
   { kind: 'scope', key: 'PAY-440', text: 'Added: Retry report for finance', at: '2026-11-22T09:00:00.000Z', by: 'Dana' },
   { kind: 'slip', key: 'PAY-431', text: 'Moved from Sprint 14 to Sprint 15', at: '2026-11-24T08:00:00.000Z', by: 'Arjun' },
 ] });
@@ -781,6 +793,7 @@ function prdView(state: PrdState): HTMLElement {
     const hold = el('button', 'button', 'Still holds'); hold.type = 'button';
     hold.title = 'The page still says what the work does; count changes from now';
     hold.addEventListener('click', async () => {
+      document.querySelector('.demo-note')?.remove(); // a Why this note belongs to the rows this replaces
       if (demo()) { panel.replaceChildren(prdView({ ...state, title: 'Since you confirmed it: nothing changed', shown: [], more: 0 })); return; }
       const next = (await invoke('prdStillHolds')) as PrdState;
       panel.replaceChildren(prdView(next));
@@ -1145,7 +1158,9 @@ function concludedTray(rows: ConcludedRow[]): HTMLElement | null {
   box.append(el('p', 'label', `Concluded this week · ${rows.length}`));
   for (const r of rows) {
     const row = el('p', 'tray-row');
-    row.append(lozenge('Concluded', 'concluded'), issueLink(r.key), el('span', undefined, ` ${firstLine(r.line).replace(/\.$/, '')} `), el('span', 'small', `· ${r.status} · ${r.by} · ${when(r.at)}`));
+    // Text and meta are one flex item, so the middot stays on the line it follows; the date reads as the rest of My focus.
+    const what = el('span', undefined, firstLine(r.line).replace(/\.$/, '')); what.append(el('span', 'small', `\u00a0·\u00a0${r.status} · ${r.by} · ${dayMonthYear(r.at)}`));
+    row.append(lozenge('Concluded', 'concluded'), issueLink(r.key), what);
     box.append(row);
   }
   return box;
@@ -1195,12 +1210,13 @@ function whyForm(item: Stated): HTMLElement {
 }
 
 // Anchors: what a decision rests on (a path, config key, flag, endpoint). A later comment naming one is the evidence.
-const decisionHits = (item: Stated) => anchorHits(item, discussion?.overlay.anchors?.[item.id]?.items ?? [], discussion?.comments ?? [], discussion?.overlay.stillHolds?.[item.id]) as { commentId: string; anchors: string[]; pr: { label: string; url: string | null } | null; by: string; at: string }[];
-function anchorHitBox(item: Stated, hits: ReturnType<typeof decisionHits>): HTMLElement {
+const decisionHits = (item: Stated): AnchorHit[] => decisionAnchorHits(item, discussion?.overlay.anchors?.[item.id]?.items ?? [], discussion?.comments ?? [], discussion?.anchorsElsewhere?.[item.id] ?? [], discussion?.overlay.stillHolds?.[item.id]) as AnchorHit[];
+function anchorHitBox(item: Stated, hits: AnchorHit[]): HTMLElement {
   const box = el('div', 'anchor-hit');
   const last = hits[hits.length - 1]!;
   const line = el('p', 'small');
   line.append(lozenge('Anchor changed', 'warn'), ' '); // the same word My focus uses for this rule
+  if (last.key) line.append(`${last.key} · `); // a hit on another issue names it, as My focus does
   if (last.pr?.url) { const a = el('a', 'row-link', last.pr.label); a.href = last.pr.url; a.target = '_blank'; a.rel = 'noopener'; line.append(a); } else line.append(last.pr?.label ?? `${last.by}'s comment`);
   line.append(` ${anchorVerb(last)} ${last.anchors.join(', ')} · ${when(last.at)}${hits.length > 1 ? ` · ${hits.length - 1} earlier` : ''}`); // as My focus says it
   const holds = el('button', 'link', 'Still holds'); holds.type = 'button';
@@ -1210,7 +1226,11 @@ function anchorHitBox(item: Stated, hits: ReturnType<typeof decisionHits>): HTML
 }
 async function stillHolds(decidedId: string, upTo: string): Promise<void> {
   if (!discussion) return;
-  if (demo()) { (discussion.overlay.stillHolds ??= {})[decidedId] = { upTo, by: discussion.me.displayName, at: new Date().toISOString() }; render(); return; }
+  if (demo()) {
+    (discussion.overlay.stillHolds ??= {})[decidedId] = { upTo, by: discussion.me.displayName, at: new Date().toISOString() };
+    try { sessionStorage.setItem(DEMO_HELD_KEY, JSON.stringify({ decision: `${issueKey}:${decidedId}`, upTo })); } catch { /* storage blocked */ }
+    render(); return;
+  }
   applyOverlay((await invoke('stillHolds', { issueKey, decidedId, upTo })) as { overlay?: Overlay; error?: string });
 }
 function anchorsRow(item: Stated): RowSpec {
@@ -1892,7 +1912,7 @@ function channelsMine(): HTMLElement {
   const unlink = linkButton('Unlink me', async () => { if (demo()) { status.textContent = 'Not linked'; setLinked(false); return; } await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
   setLinked(demo()); // the demo opens linked; live opens on Link until the settings answer
   const row = el('div', 'row'); row.append(link, unlink);
-  block.append(status, found, code, row, el('p', 'small muted', `/decided ${issueKey || `${team?.projects[0] ?? 'KEY'}-1`} what was decided`));
+  block.append(status, found, code, row, el('p', 'small muted', decidedUsage(issueKey || `${team?.projects[0] ?? 'KEY'}-1`)));
   void refresh();
   return block;
 }
