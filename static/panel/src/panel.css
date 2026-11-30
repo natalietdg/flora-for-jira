@@ -402,3 +402,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .prd-row > .small { grid-column: 3; }
 .prd .button { justify-self: start; }
 .nowrap { white-space: nowrap; }
+@media (max-width: 360px) { /* a narrow PRD popup: lozenge and key on one line, the text full width under them */
+  .prd { grid-template-columns: auto 1fr; }
+  .prd-row .focus-text, .prd-row > .small { grid-column: 1 / -1; }
+}

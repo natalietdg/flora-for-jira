@@ -127,7 +127,7 @@ describe('the issue glance', () => {
   it('keeps the lozenge short and never red', () => {
     const cases = [
       [{ next: 'roll the flag to 10% in production once KAN-8 is merged, Mei owns it', blockers: ['KAN-8'] }, { label: 'Waits on KAN-8', type: 'inprogress' }],
-      [{ next: '', blockers: ['KAN-8', 'KAN-5'] }, { label: 'Waits on KAN-8 +1', type: 'inprogress' }],
+      [{ next: '', blockers: ['KAN-8', 'KAN-5'] }, { label: 'Waits on 2 issues', type: 'inprogress' }], // round 23: a key is never clipped
       [{ next: 'ship it', blockers: [] }, { label: 'Ready', type: 'inprogress' }],
       [{ next: '', blockers: [] }, { label: 'Not set', type: 'default' }],
     ];
@@ -193,7 +193,7 @@ describe('placed focus items follow the live list', () => {
   it('Rovo\'s "what is my focus today" reads the refreshed lane', async () => {
     jira.comments['KAN-9'] = [comment('c1', 'nat', 'Natalie', 4, '**Next:** roll the flag to 10% once PAY-431 is merged'), comment('c2', 'nat', 'Natalie', 14, '**Next:** roll the flag to 10% once KAN-8 is merged')];
     jira.search = () => [{ key: 'KAN-9', fields: { summary: 'Retry', issuelinks: [blockedBy('KAN-8')], status: { name: 'To Do', statusCategory: { key: 'new' } } }, properties: {} }];
-    await (await import('./fake-forge.js')).store.set('focus:nat', focus([stale]));
+    await (await import('./fake-forge.js')).store.set('focus:nat', { ...focus([stale]), date: new Date().toISOString().slice(0, 10) }); // set today (UTC: no time zone in the fake)
     expect((await getMyFocus()).today).toEqual(['KAN-9: Blocked by KAN-8 · roll the flag to 10% once KAN-8 is merged']);
   });
 });

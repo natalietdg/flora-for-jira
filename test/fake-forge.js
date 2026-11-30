@@ -7,7 +7,7 @@ export const secrets = {};
 export const T = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00.000+0000`;
 export const adf = (text) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 export const jira = { properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [] };
-const FRESH = () => ({ pages: {}, statuses: [], properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], me: null, keepPosts: false, failComments: [], calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
+const FRESH = () => ({ pages: {}, statuses: [], properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], hiddenProjects: [], me: null, keepPosts: false, failComments: [], calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
 const respond = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // `calls` logs each request as it starts and each comment read as it finishes, so a test can see what ran in parallel.
@@ -52,6 +52,8 @@ export const requestJira = vi.fn(async (path, init = {}) => {
   if (path === '/rest/api/3/status') return respond(200, jira.statuses);
   if (path.startsWith('/rest/api/3/field')) return respond(200, jira.fields);
   if (path.startsWith('/rest/api/3/project/search')) return respond(200, { values: (jira.projects ?? []).map((key) => ({ key })), isLast: true });
+  const project = /^\/rest\/api\/3\/project\/([A-Z][A-Z0-9]+)$/.exec(path); // a project the caller cannot browse is a 404
+  if (project) return (jira.hiddenProjects ?? []).includes(project[1]) ? respond(404, {}) : respond(200, { key: project[1] });
   const log = /\/rest\/api\/3\/issue\/([^/?]+)\/changelog/.exec(path);
   if (log) return respond(200, { values: jira.issues[log[1]]?.changelog?.histories ?? [], isLast: true });
   const issue = /\/rest\/api\/3\/issue\/([^/?]+)/.exec(path);
@@ -72,7 +74,7 @@ export const requestConfluence = vi.fn(async (path) => {
   if (page && jira.pages[page[1]]) {
     const p = jira.pages[page[1]];
     const asked = Number(/[?&]version=(\d+)/.exec(path)?.[1] ?? p.version); // an older version a test sets in p.versions
-    return respond(200, { id: page[1], title: p.title ?? 'PRD', version: { number: asked, createdAt: p.versionAt }, body: { storage: { value: asked === p.version ? p.storage : p.versions?.[asked] ?? '' } } });
+    return respond(200, { id: page[1], title: p.title ?? 'PRD', ...(p.base ? { _links: { base: p.base } } : {}), version: { number: asked, createdAt: p.versionAt }, body: { storage: { value: asked === p.version ? p.storage : p.versions?.[asked] ?? '' } } });
   }
   return respond(404, {});
 });

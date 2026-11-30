@@ -7,7 +7,7 @@ module.exports = [
     name: 'auditor-14 the Decided card shows who, why, not taken and source at rest',
     route: '?demo', viewport: DESK,
     run: async (page, t) => {
-      await t.expectText('.card:has-text("One shared retry budget")', ['DECIDED', 'Arjun · Nov 4', 'WHY', 'NOT TAKEN', 'SOURCE', 'paymentsteam.slack.com ↗']);
+      await t.expectText('.card:has-text("One shared retry budget")', ['DECIDED', 'Arjun · 4 Nov 2026', 'WHY', 'NOT TAKEN', 'SOURCE', 'paymentsteam.slack.com ↗']);
     },
   },
   {

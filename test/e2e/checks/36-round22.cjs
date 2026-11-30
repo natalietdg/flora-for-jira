@@ -9,7 +9,7 @@ module.exports = [
     await t.expectText('.card-decided:has-text("One shared retry budget") .row:has(.row-tag:text-is("Spec said"))', 'webhook retries have their own budget');
     await page.goto(themed(ctx, '?demo=prd'));
     await page.waitForSelector('.prd-row');
-    await t.expectText('.prd-row:has-text("PAY-412")', ['one shared retry budget: max 3 retries', 'spec v7 said "webhook retries have their own budget"', 'Arjun · 4 Nov 2026']);
+    await t.expectText('.prd-row:has-text("PAY-412")', ['One shared retry budget: max 3 retries', 'spec v7 said "webhook retries have their own budget"', 'Arjun · 4 Nov 2026']);
     await t.expectNoText('.prd', ['5 times', 'Not taken: 1%']); // nothing the panel's decision ruled out
   } },
   { name: 'r22-04 the glance says what the panel says: the same Next and the same number of decisions', route: '?demo', viewport: LAPTOP, run: async (page, t, ctx) => {

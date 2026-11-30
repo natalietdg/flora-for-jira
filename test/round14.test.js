@@ -10,7 +10,7 @@ describe('a blocker Jira cannot find is said, not shown as unassigned', () => {
 
 describe('the glance labelled Next step says what the step waits on', () => {
   it('reads "Next step · Waits on KAN-8", not "Next step · Blocked by KAN-8"', () => {
-    expect(glanceStatus({ next: 'ship', blockers: ['KAN-8', 'KAN-6'] }).value.label).toBe('Waits on KAN-8 +1');
+    expect(glanceStatus({ next: 'ship', blockers: ['KAN-8', 'KAN-6'] }).value.label).toBe('Waits on 2 issues'); // round 23: counted, never clipped
   });
 });
 

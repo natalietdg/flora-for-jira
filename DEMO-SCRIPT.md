@@ -6,16 +6,16 @@ Record on the dev site, on the sample the app creates, so My focus already shows
 
 ## 0:00 Catch the wrong detail (20 s)
 
-Open the PRD page in Confluence. Under the title: "Since v7 was approved: 1 decision, 1 scope change, 1 slip".
+Open the PRD page in Confluence. Under the title: "Since v7 was approved: 1 decision (1 against the spec), 1 scope change, 1 slip".
 "This spec still says the rollout lands in Sprint 14. Jira moved it to Sprint 15 on Monday, and nobody touched the page."
 Open the line, press Why this on the slip: Jira opens on the issue that moved.
 "Every line says why. Nothing popped up; the page just stopped pretending."
 
 ## 0:20 The thesis, on one row (25 s)
 
-Open My focus. Changed under you is the first block. Hold on the Anchor changed row: "max 3 retries… · PR #231 changed MAX_RETRIES · Still holds".
+Open My focus. Changed under you is the first block. Hold on the Anchor changed row: "One shared retry budget: max 3 retries · INC-88 · PR #236 changed MAX_RETRIES · 1 earlier · Still holds".
 "AI accelerated everything except attention span and context management, and that gap is cognitive overload. Flora tells you what changed under your work since you last looked."
-"This decision rests on MAX_RETRIES. A hotfix PR set it to 5. Here is the evidence, and one button."
+"This decision rests on MAX_RETRIES. Two PRs changed it since, the latest from an incident. Here is the evidence, and one button."
 
 ## 0:25 Four rules, no model (35 s)
 
@@ -26,7 +26,7 @@ Press Still holds. The row leaves. Press `j`, `k`, Enter: every row is reachable
 
 ## 1:00 Across the project, without opening anything (40 s)
 
-On another issue in the same project, post a plain comment: "PR #236 sets MAX_RETRIES=4 for the webhook path." Back on My focus, reload: Anchor changed is back, "PAY-431 · PR #236 changed MAX_RETRIES".
+On another issue in the same project, post a plain comment: "PR #237 sets MAX_RETRIES=4 for the webhook path." Back on My focus, reload: Anchor changed is back, "PAY-431 · PR #237 changed MAX_RETRIES".
 "Still holds cleared what I had seen. This is new, and it came from a different ticket."
 Run `floraDecided > 0` in Jira search: issues nobody opened are listed.
 "The index is written when the comment lands, from a Jira event trigger, not when someone opens the panel."
@@ -45,12 +45,12 @@ Cut to Jira: the Decided comment with Because and Not taken. The panel's card li
 
 ## 2:50 Team and review (30 s)
 
-Scroll My focus. Waiting on your review: PAY-431, named in Reviewers. Team: "PAY · 3 blocked · median stuck 9 days · top root PAY-431". Unfold the root: its held issues sit under it.
+Scroll My focus. Waiting on your review: PAY-431, named in Reviewers. Team: "PAY · 3 blocked · median stuck N days · top root PAY-431" (N grows by a day each day; 19 on 30 Nov 2026). Unfold the root: its held issues sit under it.
 "A manager reads one line per project. The root of the chain, with the person holding it."
 
 ## 3:20 The record holds (30 s)
 
-Change the Owner on a decision card; the history count goes up. Unfold Decision register: "Edit history chain verified · N records". Download CSV; the cover line carries the same check.
+Change the Owner on a decision card; the history count goes up. Unfold Decision register: "Edit history chain verified · 3 decisions · 4 edits". Download CSV; the cover line carries the same check.
 "Every edit is kept in app storage Jira users cannot write, hash-chained per issue. If anything changes outside Flora, the register says where."
 
 ## 3:50 Rovo (35 s)

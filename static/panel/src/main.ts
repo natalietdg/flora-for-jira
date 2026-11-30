@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, dayMonthYear, decidedUsage, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, decisionAnchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { STATE_WORDS, dayMonthYear, decidedUsage, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, decisionAnchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rollLanes, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
 import { SAMPLE_ANSWERS, SAMPLE_ANCHORS, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_CONCLUDED_TEXT, SAMPLE_SUMMARY, sampleComments, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -61,7 +61,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   if (text !== undefined) node.textContent = text;
   return node;
 };
-const when = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const when = (iso: string): string => dayMonthYear(iso); // "4 Nov 2026", as everywhere else
 const onDate = (ymd: string): string => new Date(`${ymd}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });   // a page's effective date, as people say it
 const byline = (item: Comment): string => `${item.author} · ${when(item.created)}`;
 const firstLine = (text: string): string => { const line = text.split('\n')[0] ?? ''; return line.charAt(0).toUpperCase() + line.slice(1); };
@@ -211,7 +211,8 @@ const sampleGlance = (): GlanceData => ({ next: 'Roll the flag to 10% in product
 function glanceView(g: GlanceData): HTMLElement {
   const box = el('section', 'glance-view');
   if (g.error) { box.append(el('p', 'small error', g.error)); return box; }
-  box.append(el('p', 'label', 'Next step'), el('p', 'glance-next', g.next || 'No next step yet. Mark one in the Flora panel.'));
+  const next = el('p', 'glance-next'); next.append(g.next ? withKeys(g.next, 'nowrap') : 'No next step yet. Mark one in the Flora panel.');
+  box.append(el('p', 'label', 'Next step'), next);
   if (g.blockers.length) {
     box.append(el('p', 'label', 'Blocked by'));
     for (const b of g.blockers) { const p = el('p', 'small'); p.append(issueLink(b.key), document.createTextNode(` · ${[b.summary, b.status].filter(Boolean).join(' · ') || 'named in a Blocked comment'}`)); box.append(p); }
@@ -576,12 +577,12 @@ function sourceRow(item: Stated): RowSpec {
 const avatar = (name: string, className = 'avatar'): HTMLElement => el('span', className, initials(name));
 const label = (text: string, className = 'label'): HTMLElement => el('p', className, text);
 
-// Text with its issue keys emphasised, so the eye lands on what the sentence depends on.
-function withKeys(text: string): HTMLElement {
+// Text with its issue keys emphasised and kept on one line; 'nowrap' keeps them unbroken without the bold.
+function withKeys(text: string, plain?: 'nowrap'): HTMLElement {
   const span = el('span');
   let last = 0;
   for (const m of text.matchAll(ISSUE_KEY)) {
-    span.append(document.createTextNode(text.slice(last, m.index)), el('b', 'key', m[0]));
+    span.append(document.createTextNode(text.slice(last, m.index)), plain ? el('span', 'nowrap', m[0]) : el('b', 'key', m[0]));
     last = (m.index ?? 0) + m[0].length;
   }
   span.append(document.createTextNode(text.slice(last)));
@@ -765,7 +766,7 @@ interface PrdState { error?: string; keys: string[]; read?: number; title: strin
 const PRD_WORD: Record<PrdChange['kind'], string> = { decision: 'Decided', scope: 'Scope', slip: 'Slipped' };
 // The demo thread's decision (c4) and its Spec said, as the page line reads them: one story across the demo views.
 const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 1 decision (1 against the spec), 1 scope change, 1 slip', more: 0, shown: [
-  { kind: 'decision', key: 'PAY-412', text: 'one shared retry budget: max 3 retries with exponential backoff, and webhook retries share it · spec v7 said "webhook retries have their own budget"', at: '2026-11-04T10:05:00.000Z', by: 'Arjun', commentId: 'c4' },
+  { kind: 'decision', key: 'PAY-412', text: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it · spec v7 said "webhook retries have their own budget"', at: '2026-11-04T10:05:00.000Z', by: 'Arjun', commentId: 'c4' },
   { kind: 'scope', key: 'PAY-440', text: 'Added: Retry report for finance', at: '2026-11-22T09:00:00.000Z', by: 'Dana' },
   { kind: 'slip', key: 'PAY-431', text: 'Moved from Sprint 14 to Sprint 15', at: '2026-11-24T08:00:00.000Z', by: 'Arjun' },
 ] });
@@ -781,7 +782,7 @@ function prdView(state: PrdState): HTMLElement {
     why.href = c.commentId ? `${siteUrl}/browse/${c.key}?focusedCommentId=${c.commentId}` : `${siteUrl}/browse/${c.key}`;
     // A plain link does not open from inside the app frame; the bridge router does.
     why.addEventListener('click', (e) => { e.preventDefault(); if (demo()) flash(`Demo · opens ${c.key}${c.commentId ? ' at the decision comment' : ''}`); else void (async () => { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(why.href); })(); });
-    const meta = el('span', 'small muted', [c.by, c.at ? dayMonthYear(c.at) : ''].filter(Boolean).join(' · ')); const tail = el('span', 'nowrap', meta.textContent ? ' · ' : ''); tail.append(why); meta.append(tail); // "· Why this" wraps as one // a date slip has no author or time
+    const meta = el('span', 'small muted', c.by); if (c.at) meta.append(c.by ? ' · ' : '', el('span', 'nowrap', dayMonthYear(c.at))); const tail = el('span', 'nowrap', meta.textContent ? ' · ' : ''); tail.append(why); meta.append(tail); // "· Why this" wraps as one // a date slip has no author or time
     row.append(lozenge(PRD_WORD[c.kind], c.kind === 'slip' ? 'warn' : c.kind === 'decision' ? 'decided' : 'neutral'), issueAnchor(c.key, 'key', c.key), el('span', 'focus-text', c.text), meta);
     box.append(row);
   }
@@ -795,7 +796,10 @@ function prdView(state: PrdState): HTMLElement {
     hold.addEventListener('click', async () => {
       document.querySelector('.demo-note')?.remove(); // a Why this note belongs to the rows this replaces
       if (demo()) { panel.replaceChildren(prdView({ ...state, title: 'Since you confirmed it: nothing changed', shown: [], more: 0 })); return; }
-      const next = (await invoke('prdStillHolds')) as PrdState;
+      hold.disabled = true;
+      const next = (await invoke('prdStillHolds').catch((e: Error) => ({ error: `Not saved · ${e.message}` }))) as PrdState;
+      hold.disabled = false;
+      if (next.error) { flash(next.error, true); return; } // the rows stay; only the answer failed
       panel.replaceChildren(prdView(next));
     });
     box.append(hold);
@@ -857,7 +861,7 @@ const sampleChanged = (): ChangedItem[] => [
   { id: 'design:PAY-433:F1:1:2:2026-11-18T09:30:00.000Z', kind: 'design', key: 'PAY-433', text: 'Retry dashboard / Summary', evidence: 'Mei · “Spacing fix” · 18 Nov 2026', url: 'https://www.figma.com/design/F1/Payouts?node-id=1-2', at: '2026-11-18T09:30:00.000Z', clear: { action: 'stillMatches' } },
   // The same page change reached two issues: one row names both.
   ...['PAY-412', 'PAY-440'].map((key): ChangedItem => ({ id: `page:${key}:4210:4`, kind: 'page', key, text: pageChangeText(samplePolicyFlags()[0]!, new Date().toISOString().slice(0, 10)), evidence: 'Dana · effective 1 Dec 2026', url: null, at: '2026-11-13T10:00:00.000Z', clear: { action: 'policyComplies' } })),
-  { id: 'followup:PAY-377:c3', kind: 'followup', key: 'PAY-377', text: 'Add an alert when retries run out', evidence: 'Incident · no update for 21 days', url: null, at: '2026-10-28T09:00:00.000Z', clear: { action: 'dismiss' } },
+  { id: 'followup:PAY-377:c3', kind: 'followup', key: 'PAY-377', text: 'Add an alert when retries run out', evidence: `Incident · no word from a person for ${Math.floor((Date.now() - Date.parse('2026-10-28T09:00:00.000Z')) / 86400000)} days`, url: null, at: '2026-10-28T09:00:00.000Z', clear: { action: 'dismiss' } }, // the live wording, aged from today
 ];
 // A grouped row answers for each issue it names, one call per issue.
 async function clearRow(row: ChangedRow, reason = ''): Promise<void> { await Promise.all(row.members.map((m) => clearChanged(m, reason))); }
@@ -866,12 +870,16 @@ async function clearChanged(item: ChangedItem, reason = ''): Promise<void> {
   changed.cleared[item.id] = { at: new Date().toISOString(), reason }; // gone from the lane at once; the answer is written behind it
   render();
   if (demo()) return;
-  const c = item.clear;
-  const result = (c.action === 'review' ? await invoke('review', { issueKey: c.issueKey, dependentKey: c.dependentKey, sourceId: c.sourceId, reason: 'Checked from My focus' })
-    : c.action === 'stillHolds' ? await invoke('stillHolds', { issueKey: c.issueKey, decidedId: c.decidedId, upTo: c.upTo })
-    : c.action === 'policyComplies' ? await invoke('policyComplies', { issueKey: c.issueKey, pageId: c.pageId, version: c.version })
-    : await invoke('clearChanged', { id: item.id, reason: c.action === 'stillMatches' ? 'Still matches' : reason })) as { error?: string };
+  const result = (await saveClear(item, reason).catch((e: Error) => ({ error: `Not saved · ${e.message}` }))) as { error?: string };
   if (result?.error) { delete changed.cleared[item.id]; flash(result.error, true); render(); }
+}
+// One call answers the item: the review, Still holds, Still complies, or a plain clear for this person.
+function saveClear(item: ChangedItem, reason: string): Promise<unknown> {
+  const c = item.clear;
+  if (c.action === 'review') return invoke('review', { issueKey: c.issueKey, dependentKey: c.dependentKey, sourceId: c.sourceId, reason: 'Checked from My focus' });
+  if (c.action === 'stillHolds') return invoke('stillHolds', { issueKey: c.issueKey, decidedId: c.decidedId, upTo: c.upTo });
+  if (c.action === 'policyComplies') return invoke('policyComplies', { issueKey: c.issueKey, pageId: c.pageId, version: c.version });
+  return invoke('clearChanged', { id: item.id, reason: c.action === 'stillMatches' ? 'Still matches' : reason });
 }
 function changedSection(): HTMLElement | null {
   if (!changed) return null;
@@ -1093,7 +1101,7 @@ const REGISTER_FILTER_KEY = 'flora:register-filter';
 const registerFilter: { project: string; from: string; to: string } = (() => { try { return { project: '', from: '', to: '', ...JSON.parse(localStorage.getItem(REGISTER_FILTER_KEY) ?? '{}') }; } catch { return { project: '', from: '', to: '' }; } })();
 const keepRegisterFilter = (): void => { try { localStorage.setItem(REGISTER_FILTER_KEY, JSON.stringify(registerFilter)); } catch { /* private mode */ } };
 const sampleDecisions = (): DecisionRow[] => [
-  { key: 'PAY-412', summary: 'Payout retry rollout', project: 'PAY', text: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it', who: 'Arjun', recordedBy: 'Arjun', at: '2026-11-04T10:05:00.000Z', because: 'the partner allows 10 requests a second per key, so 3 is safe for both paths', notTaken: '5 retries, a separate webhook budget', settles: 'do webhook retries share this budget?', source: 'https://paymentsteam.slack.com/archives/C01PAY/p1793786700000100', issueType: 'Story', history: '', edits: 3 },
+  { key: 'PAY-412', summary: 'Payout retry rollout', project: 'PAY', text: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it', who: 'Arjun', recordedBy: 'Arjun', at: '2026-11-04T10:05:00.000Z', because: 'the partner allows 10 requests a second per key, so 3 is safe for both paths', notTaken: '5 retries, a separate webhook budget', specSaid: 'webhook retries have their own budget', settles: 'do webhook retries share this budget?', source: 'https://paymentsteam.slack.com/archives/C01PAY/p1793786700000100', issueType: 'Story', history: '', edits: 3 },
   { key: 'PAY-420', summary: 'Sandbox partner timeouts', project: 'PAY', text: 'Sandbox goes through the same client', who: 'Mei', recordedBy: 'Mei', at: '2026-11-12T16:30:00.000Z', because: '', notTaken: 'a separate sandbox client', settles: '', source: '', issueType: 'Bug', history: '' },
   { key: 'RISK-77', summary: 'Chargeback rules for retried payouts', project: 'RISK', text: 'Hold refunds 7 days', who: 'Lena', recordedBy: 'Dana', at: '2026-11-08T10:00:00.000Z', because: 'chargebacks land inside the hold', notTaken: 'a 3-day hold', settles: '', source: '', issueType: 'Incident', history: 'Owner · Lena · 2026-11-09 08:00 · none → Lena', edits: 1 },
 ];
@@ -1109,7 +1117,7 @@ async function downloadCsv(rows: DecisionRow[]): Promise<void> {
   const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
   const generatedAt = new Date().toISOString();
   const cover = registerCover({ from: registerFilter.from, to: registerFilter.to, generatedAt, by: discussion?.me.displayName ?? 'unknown', rows: rows.length, edits: rows.reduce((n, r) => n + (r.edits ?? 0), 0), sha256, chain: register?.chain ?? null });
-  const blob = new Blob([`${cover}\r\n${body}`], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob(['\ufeff', `${cover}\r\n${body}`], { type: 'text/csv;charset=utf-8' }); // the BOM tells Excel it is UTF-8; it sits outside the hashed rows
   const a = el('a'); a.href = URL.createObjectURL(blob); a.download = registerFileName({ from: registerFilter.from, to: registerFilter.to, today: generatedAt.slice(0, 10) });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -1548,7 +1556,7 @@ function placeFocus(item: FocusItem, lane: Lane | null, before: string | null): 
 }
 // A new day: Tomorrow becomes Today, Later stays. The person then reviews or continues.
 function rolled(f: Focus): Focus {
-  return { ...f, date: todayStr(), lanes: { today: [...f.lanes.today, ...f.lanes.tomorrow], tomorrow: [], later: f.lanes.later } };
+  return { ...f, date: todayStr(), lanes: rollLanes(f.lanes) as Lanes }; // the rule Rovo's get-my-focus reads too
 }
 let dragging: FocusItem | string | null = null;
 function dragSource(node: HTMLElement, payload: FocusItem | string): void {

@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses } from './states.js';
+import { ALERT_MARK, capital, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, focusOnDay, localDay, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses, withPeople } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
@@ -173,7 +173,7 @@ const readFocus = async (accountId) => ({ ...emptyFocus(), ...((await kvs.get(fo
 async function currentUser() {
   const res = await api.asUser().requestJira(route`/rest/api/3/myself`);
   const me = await res.json();
-  return { accountId: me.accountId, displayName: me.displayName };
+  return { accountId: me.accountId, displayName: me.displayName, timeZone: me.timeZone ?? null };
 }
 
 // Written by Policy review when a policy page that names this issue is merged: the issue hears about the change.
@@ -528,11 +528,21 @@ async function projectsFor(me, passed) {
   const { issues = [] } = mine.ok ? await mine.json() : {};
   return [...new Set(issues.map((i) => i.fields?.project?.key).filter(Boolean))].slice(0, 4);
 }
+// The picked projects the caller cannot browse: Jira answers 404 for a project hidden from them.
+async function unbrowsable(projects) {
+  const seen = await Promise.all(projects.map(async (key) => ((await api.asUser().requestJira(route`/rest/api/3/project/${key}`)).ok ? null : key)));
+  return seen.filter(Boolean);
+}
 const STUCK_JQL = 'statusCategory != Done AND (issueLinkType = "is blocked by" OR comment ~ "\\"Blocked:\\"") ORDER BY updated ASC';
 resolver.define('teamBlocked', async ({ payload }) => {
   const me = await currentUser();
   const picked = valid(payload?.projects);
-  if (payload?.save) { if (picked.length) await kvs.set(teamKey(me.accountId), picked); else await kvs.delete(teamKey(me.accountId)); }
+  if (payload?.save) {
+    // The digest reads saved projects as the app, so only projects the saver can browse are kept.
+    const hidden = await unbrowsable(picked);
+    if (hidden.length) return { projects: picked, rows: [], saved: valid(await kvs.get(teamKey(me.accountId))).length > 0, error: `Not saved · you can't browse ${hidden.join(', ')} in Jira` };
+    if (picked.length) await kvs.set(teamKey(me.accountId), picked); else await kvs.delete(teamKey(me.accountId));
+  }
   const projects = await projectsFor(me, payload?.save ? picked : null);
   const saved = valid(await kvs.get(teamKey(me.accountId))).length > 0; // saved team projects put Team above Your list
   if (!projects.length) return { projects, rows: [], saved };
@@ -725,7 +735,7 @@ async function prdIssue(key, client, categoryOf) {
     key, summary: issue.fields.summary, created: issue.fields.created, createdBy: issue.fields.creator?.displayName ?? '',
     due: issue.fields.duedate ?? null, done: categoryOf(issue.fields.status?.id) === 'done',
     policyFlags: issue.properties?.[POLICY_FLAGS]?.flags ?? [],
-    decisions: statesOf(comments, overlay).decided.map((d) => ({ text: firstLine(withoutClause(d.markdown, 'spec said')).replace(/^Decided:\s*/i, ''), spec: clauseOf(d.markdown, 'spec said'), at: d.created, by: d.author, commentId: d.id })), // Spec said is read from the whole comment, not only its first line
+    decisions: statesOf(comments, overlay).decided.map((d) => ({ text: capital(firstLine(withoutClause(d.markdown, 'spec said')).replace(/^Decided:\s*/i, '')), spec: clauseOf(d.markdown, 'spec said'), at: d.created, by: d.author, commentId: d.id })), // Spec said is read from the whole comment, not only its first line
     changelog: (issue.changelog?.histories ?? []).map((h) => ({ created: h.created, author: h.author?.displayName ?? '', items: h.items ?? [] })),
   };
 }
@@ -734,6 +744,12 @@ async function approvedPageText(pageId, version, page, client) {
   if (version === page.version?.number) return pageText(page.body?.storage?.value);
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?version=${version}&body-format=storage`);
   return res.ok ? pageText((await res.json()).body?.storage?.value) : null;
+}
+// This site's host, so a /browse link to another site is not read as ours: the page's own base link, else the
+// site set under Channels. Empty when neither is known, and then every link counts.
+async function siteHostOf(page) {
+  for (const url of [page?._links?.base, await siteUrl()]) { try { if (url) return new URL(url).host; } catch { /* not a URL */ } }
+  return '';
 }
 export async function prdState(pageId, client = api.asUser()) {
   const res = await client.requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`);
@@ -745,7 +761,7 @@ export async function prdState(pageId, client = api.asUser()) {
     const r = await client.requestJira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary&maxResults=${PRD_ISSUES_MAX}`);
     return r.ok ? ((await r.json()).issues ?? []).map((i) => i.key) : [];
   }));
-  const keys = [...new Set([...issueKeysOnPage(storage), ...fromQueries.flat()])];
+  const keys = [...new Set([...issueKeysOnPage(storage, await siteHostOf(page)), ...fromQueries.flat()])];
   if (!keys.length) return { keys: [], title: null, shown: [], more: 0 }; // the byline keeps its plain title
   const [receipts, stillHolds, categoryOf] = await Promise.all([policyReceipts(pageId, client), kvs.get(prdHeldKey(pageId)), statusCategories(client)]);
   const baseline = prdBaseline({ receipts, page: { version: page.version?.number ?? 0, versionAt: page.version?.createdAt ?? null }, stillHolds });
@@ -1479,7 +1495,8 @@ export async function recordDecision(payload) {
     overlay.sources[comment.id] = { url: sourceUrl, by: comment.author?.displayName ?? 'Rovo', at: new Date().toISOString() };
     await writeOverlay(issueKey, overlay);
   }
-  await notify(`${await slackIssue(issueKey)} · Decided: ${decision.trim().slice(0, 200)} · recorded by ${comment.author?.displayName ?? 'Rovo'}${sourceUrl ? ` · <${sourceUrl}|source>` : ''}`);
+  // The source stays on the issue, not in the channel line: only this site's links are live there.
+  await notify(`${await slackIssue(issueKey)} · Decided: ${decision.trim().slice(0, 200)} · recorded by ${comment.author?.displayName ?? 'Rovo'}`);
   return { commentId: comment.id, message: `Recorded on ${issueKey} as Decided` };
 }
 
@@ -1489,10 +1506,11 @@ export async function getMyFocus() {
   const lane = (items) => items.map((i) => `${i.issueKey}: ${i.kind} · ${i.text}`);
   // The same merged list the My focus page shows (myList over across and waiting), so Rovo and the page never disagree.
   const [stored, across, waiting] = await Promise.all([readFocus(me.accountId), acrossMyIssues(), waitingRows(me)]);
-  const focus = refreshLanes(stored, across.rows);
+  // The day is the person's own, in their Jira time zone, as the page reads it in their browser.
+  const day = focusOnDay(refreshLanes(stored, across.rows), localDay(me.timeZone));
   const yourList = myList(across.rows, waiting.rows).map((i) => `${i.key}: ${i.label} · ${i.text}${i.more ? ` (+${i.more} more: ${i.others.map((o) => `${o.label} · ${o.text}`).join('; ')})` : ''}`);
   const errors = [across.error, waiting.error].filter(Boolean);
-  return { setOn: focus.date, today: lane(focus.lanes.today), tomorrow: lane(focus.lanes.tomorrow), later: lane(focus.lanes.later), yourList, ...(errors.length ? { error: errors.join(' · ') } : {}) };
+  return { setOn: stored.date, todaySet: day.todaySet, today: lane(day.lanes.today), tomorrow: lane(day.lanes.tomorrow), later: lane(day.lanes.later), carriedOver: lane(day.carriedOver), yourList, ...(errors.length ? { error: errors.join(' · ') } : {}) };
 }
 
 // The Rovo action: the same grouping the panel shows, as plain data.
@@ -1500,5 +1518,5 @@ export async function getIssueStates(payload) {
   const issueKey = payload?.issueKey ?? payload?.inputs?.issueKey;
   if (!issueKey) return { error: 'issueKey is required' };
   const [comments, overlay] = await Promise.all([readComments(issueKey), readOverlay(issueKey)]);
-  return statesOf(comments, overlay);
+  return withPeople(statesOf(comments, overlay), overlay);
 }

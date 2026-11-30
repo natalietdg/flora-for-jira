@@ -14,7 +14,7 @@ module.exports = [
     await page.click('details.register summary');
     await page.waitForSelector('details.register button:has-text("Download CSV")');
     const [file] = await Promise.all([page.waitForEvent('download'), page.click('details.register button:has-text("Download CSV")')]);
-    const lines = fs.readFileSync(await file.path(), 'utf8').split('\r\n').filter((l) => l && !l.startsWith('#'));
+    const lines = fs.readFileSync(await file.path(), 'utf8').replace(/^\ufeff/, '').split('\r\n').filter((l) => l && !l.startsWith('#'));
     const col = lines[0].split(',').indexOf('Recorded by');
     // Cells before Recorded by hold no commas in the demo rows, so a plain split finds the column.
     const recorded = lines.slice(1).map((l) => l.split(',')[col]);

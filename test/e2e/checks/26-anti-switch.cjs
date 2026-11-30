@@ -39,7 +39,7 @@ module.exports = [
     t.expect(await t.count('.modal') === 0, 'modal closed', await t.count('.modal'));
   } },
   { name: 'rashid-01 a Source edit keeps who, when, old and new, shown on hover', route: '?demo', viewport: D, run: async (page, t) => {
-    await t.expectText('.card-decided .row:has-text("Source")', 'added Nov 4 by Arjun');
+    await t.expectText('.card-decided .row:has-text("Source")', 'added 4 Nov 2026 by Arjun');
     await page.locator('.card-decided').first().hover();
     await page.locator('.card-decided .row', { hasText: 'Source' }).locator('.row-edit').click();
     await page.locator('.row-editor input[type=url]').fill('https://example.com/meeting-notes'); await page.locator('.row-editor button', { hasText: 'Save' }).click();
@@ -52,7 +52,7 @@ module.exports = [
     await page.locator('.register-filters input[type=date]').nth(1).fill('2026-11-30');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('button', { hasText: 'Download CSV' }).click()]);
     t.expect(dl.suggestedFilename() === 'flora-decisions_2026-11-01_to_2026-11-30.csv', 'file name', dl.suggestedFilename());
-    const [cover, header, ...rows] = fs.readFileSync(await dl.path(), 'utf8').split('\r\n');
+    const [cover, header, ...rows] = fs.readFileSync(await dl.path(), 'utf8').replace(/^\ufeff/, '').split('\r\n'); // the BOM is for Excel, not part of the cover
     t.expect(/^# Flora decision register · range 2026-11-01 to 2026-11-30 · generated \S+ · by Mei · 3 rows · chain verified · 4 edits · sha256 of the rows below [0-9a-f]{64}$/.test(cover), 'cover line', cover);
     t.expect(header.startsWith('Issue,Issue type,') && rows.length === 3, 'header and rows', [header, rows.length]);
     const crypto = require('crypto');

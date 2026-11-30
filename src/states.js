@@ -105,7 +105,7 @@ export function waitingOn(me, issues) {
 // An across row's label and text. A Jira-linked blocker reads as the blocker line ("Blocked by KAN-8 · root PAY-398");
 // a Blocked comment that names issues reads "Blocked on PAY-398" (on: the comment's word, by: a Jira link), and its
 // text drops the leading "on PAY-398," it would otherwise repeat.
-const capital = (s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
+export const capital = (s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 function acrossView(r) {
   if (r.kind === 'Waiting') return { label: capital(r.waitingOn ?? 'blocked'), text: r.text };
   if (r.kind !== 'Blocked') return { label: r.kind, text: r.text };
@@ -131,6 +131,20 @@ export function refreshLanes(focus, across = []) {
     }).filter((item) => !seen.has(item.ref) && seen.add(item.ref));
   }
   return { ...focus, lanes };
+}
+// A new day: Tomorrow joins Today, Later stays.
+export const rollLanes = (lanes) => ({ today: [...lanes.today, ...lanes.tomorrow], tomorrow: [], later: lanes.later });
+// The person's date as YYYY-MM-DD in their time zone; UTC when Jira sends none.
+export function localDay(timeZone, now = new Date()) {
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now); } catch { return now.toISOString().slice(0, 10); }
+}
+// The lanes as the My focus page shows them on `today`: an old day rolls on its own when the person said not to ask,
+// or had nothing to ask about; otherwise Today is not set and the rolled items wait in carriedOver.
+export function focusOnDay(focus, today) {
+  if (focus.date === today) return { todaySet: true, lanes: focus.lanes, carriedOver: [] };
+  const lanes = rollLanes(focus.lanes);
+  const asks = focus.askDaily !== false && lanes.today.length > 0;
+  return asks ? { todaySet: false, lanes: { today: [], tomorrow: [], later: lanes.later }, carriedOver: lanes.today } : { todaySet: true, lanes, carriedOver: [] };
 }
 
 // Your list: the across items (Blocked, Waiting, Next, Open question) and the waiting rows (blocker, link, owner, slack)
@@ -479,6 +493,13 @@ export function recorderOf(decision, overlay) {
   if (decision.authorType !== 'app') return decision.author;
   return RECORDED_FROM_SLACK.exec(decision.markdown ?? decision.text ?? '')?.[1] ?? overlay?.owners?.[decision.id]?.name ?? decision.author;
 }
+// Each state with the people the panel names: its owner (the pick, then the comment's words, then its author) and
+// who recorded it (the person, never the app). For the Rovo action.
+export function withPeople(states, overlay) {
+  const named = (c) => (c ? { ...c, owner: overlay?.owners?.[c.id]?.name ?? ownerInText(c.text) ?? c.author, recordedBy: recorderOf(c, overlay) } : c);
+  const each = (list) => (list ?? []).map(named);
+  return { ...states, open: each(states.open), blocked: each(states.blocked), decided: each(states.decided), superseded: each(states.superseded), done: each(states.done), next: named(states.next), nextAll: each(states.nextAll), concluded: each(states.concluded) };
+}
 
 // A policy page changed more than once shows once: its newest version that was not cancelled, per page.
 export function latestPageFlags(flags) {
@@ -695,10 +716,15 @@ export function slackPermalink(text) {
 // The issue glance: the "Next step" button with a short lozenge beside it. The step itself is in the glance view, so
 // the lozenge stays short enough that Jira never cuts the button label; blocked is information, not an alarm.
 const GLANCE_MAX = 20;
-const clip = (text, room) => (text.length > room ? `${text.slice(0, Math.max(0, room - 1))}…` : text);
 export const stepSentence = (next) => { const line = oneLine(next); return line ? `${line.charAt(0).toUpperCase()}${line.slice(1)}`.replace(/([^.?!])$/, '$1.') : ''; };
+// A key is never clipped, since a cut key reads as another issue: two blockers are counted, a long key stands alone.
+const waitsOn = (blockers) => {
+  if (blockers.length > 1) return `Waits on ${blockers.length} issues`;
+  const line = `Waits on ${blockers[0]}`;
+  return line.length <= GLANCE_MAX ? line : blockers[0];
+};
 export function glanceStatus({ next = '', blockers = [] }) {
-  if (blockers.length) return { type: 'lozenge', value: { label: clip(`Waits on ${blockers[0]}${blockers.length > 1 ? ` +${blockers.length - 1}` : ''}`, GLANCE_MAX), type: 'inprogress' } };
+  if (blockers.length) return { type: 'lozenge', value: { label: waitsOn(blockers), type: 'inprogress' } };
   if (oneLine(next)) return { type: 'lozenge', value: { label: 'Ready', type: 'inprogress' } };
   return { type: 'lozenge', value: { label: 'Not set', type: 'default' } };
 }

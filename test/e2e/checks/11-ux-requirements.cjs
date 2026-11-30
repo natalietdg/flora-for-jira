@@ -53,12 +53,12 @@ module.exports = [
     name: 'R7 the guess looks unconfirmed until confirmed, then becomes the Next',
     route: '?demo=unlabelled', viewport: DESK,
     run: async (page, t) => {
-      await t.expectText('.hero', ['POSSIBLE NEXT STEP · UNCONFIRMED', 'Mei · Nov 11']);
+      await t.expectText('.hero', ['POSSIBLE NEXT STEP · UNCONFIRMED', 'Mei · 11 Nov 2026']);
       const dashed = await page.locator('.hero').evaluate((e) => getComputedStyle(e).borderTopStyle);
       t.expect(dashed === 'dashed', 'guess border', dashed);
       await page.click('text=Confirm next step');
       await t.expectNoText('.hero', 'UNCONFIRMED');
-      await t.expectText('.hero', ['Roll the flag to 10% in production', 'Mei · Nov 11']);
+      await t.expectText('.hero', ['Roll the flag to 10% in production', 'Mei · 11 Nov 2026']);
       const label = await page.locator('.hero select.pick').getAttribute('aria-label');
       t.expect(label === 'Mark as · now Next', 'hero state', label);
       const solid = await page.locator('.hero').evaluate((e) => getComputedStyle(e).borderTopStyle);
