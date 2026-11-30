@@ -269,7 +269,7 @@ async function loadTeam(projects: string[] | null, shown: typeof team = null): P
     const next = (await invoke('teamBlocked', projects ? { projects, save: true } : {})) as NonNullable<typeof team> & { notSaved?: boolean };
     team = next.notSaved && shown ? { ...shown, error: next.error } : next;
   } catch {
-    team = { projects: projects ?? shown?.projects ?? [], rows: [], error: "Jira didn't answer in time. Press Show to try again." };
+    team = { projects: projects ?? shown?.projects ?? [], rows: [], saved: shown?.saved, error: "Jira didn't answer in time. Press Show to try again." }; // `saved` keeps Team's place above Your list
   }
   render();
 }

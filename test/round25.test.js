@@ -48,4 +48,9 @@ describe('F4 · a link from another Jira with a path before /browse stays out', 
     const page = '<a href="https://jira.vendor.com/jira/browse/PAY-9">x</a> <a href="https://site.atlassian.net/jira/browse/PAY-2">y</a> <a href="/browse/PAY-3">z</a>';
     expect(issueKeysOnPage(page, 'site.atlassian.net')).toEqual(['PAY-2', 'PAY-3']);
   });
+  it('a redirect or a comma never runs one URL into the next', () => {
+    expect(issueKeysOnPage('<a href="https://other.com/redirect?to=https://site.atlassian.net/browse/PAY-9">x</a>', 'site.atlassian.net')).toEqual(['PAY-9']);
+    expect(issueKeysOnPage('<a href="https://site.atlassian.net/redirect?to=https://other.com/browse/PAY-10">x</a>', 'site.atlassian.net')).toEqual([]);
+    expect(issueKeysOnPage('https://other.com/wiki/x,/browse/PAY-7', 'site.atlassian.net')).toEqual(['PAY-7']);
+  });
 });
