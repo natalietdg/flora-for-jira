@@ -518,7 +518,7 @@ function briefCache(client = api.asUser()) {
 // named issues are all Done drops out; a link row is dated from when the link was set.
 // The projects a person picks with Show are kept per person; with none picked, their recent issues' projects stand in.
 const teamKey = (accountId) => `teamProjects:${accountId}`;
-const valid = (keys) => (keys ?? []).filter((k) => /^[A-Z][A-Z0-9]{1,9}$/.test(k)).slice(0, 4);
+const valid = (keys) => (keys ?? []).filter((k) => /^[A-Z][A-Z0-9_]{1,9}$/.test(k)).slice(0, 4); // MY_PROJ is a valid key
 // The projects a view covers: the ones passed, else the person's saved picks, else their recent issues' projects.
 async function projectsFor(me, passed) {
   let projects = valid(passed);
@@ -531,8 +531,8 @@ async function projectsFor(me, passed) {
 // The picked projects the caller cannot browse: Jira answers 404 for a project hidden from them.
 async function unbrowsable(projects) {
   // Only 403/404 mean hidden: a 429 or 5xx is Jira being busy, not the project being out of reach.
-  const seen = await Promise.all(projects.map(async (key) => ([403, 404].includes((await api.asUser().requestJira(route`/rest/api/3/project/${key}`)).status) ? key : null)));
-  return seen.filter(Boolean);
+  const answers = await Promise.all(projects.map(async (key) => ({ key, status: (await api.asUser().requestJira(route`/rest/api/3/project/${key}`)).status })));
+  return { hidden: answers.filter((a) => [403, 404].includes(a.status)).map((a) => a.key), unknown: answers.filter((a) => a.status >= 300 && ![403, 404].includes(a.status)).map((a) => a.key) };
 }
 const STUCK_JQL = 'statusCategory != Done AND (issueLinkType = "is blocked by" OR comment ~ "\\"Blocked:\\"") ORDER BY updated ASC';
 resolver.define('teamBlocked', async ({ payload }) => {
@@ -543,7 +543,8 @@ resolver.define('teamBlocked', async ({ payload }) => {
     // A typo ("PAY-12") is refused by name, so it never clears the saved set.
     const notKeys = (payload.projects ?? []).filter((k) => !valid([k]).length);
     if (notKeys.length) return { projects: picked, rows: [], saved: valid(await kvs.get(teamKey(me.accountId))).length > 0, error: `Not saved · ${notKeys.slice(0, 3).join(', ')} ${notKeys.length === 1 ? 'is not a project key' : 'are not project keys'}` };
-    const hidden = await unbrowsable(picked);
+    const { hidden, unknown } = await unbrowsable(picked);
+    if (unknown.length) return { projects: picked, rows: [], saved: valid(await kvs.get(teamKey(me.accountId))).length > 0, error: `Not saved · Jira didn't answer for ${unknown.join(', ')}. Try again in a minute.` };
     if (hidden.length) return { projects: picked, rows: [], saved: valid(await kvs.get(teamKey(me.accountId))).length > 0, error: `Not saved · you can't browse ${hidden.join(', ')} in Jira` };
     if (picked.length) await kvs.set(teamKey(me.accountId), picked); else await kvs.delete(teamKey(me.accountId));
   }

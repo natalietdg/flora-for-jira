@@ -52,7 +52,8 @@ export const requestJira = vi.fn(async (path, init = {}) => {
   if (path === '/rest/api/3/status') return respond(200, jira.statuses);
   if (path.startsWith('/rest/api/3/field')) return respond(200, jira.fields);
   if (path.startsWith('/rest/api/3/project/search')) return respond(200, { values: (jira.projects ?? []).map((key) => ({ key })), isLast: true });
-  const project = /^\/rest\/api\/3\/project\/([A-Z][A-Z0-9]+)$/.exec(path); // a project the caller cannot browse is a 404
+  const project = /^\/rest\/api\/3\/project\/([A-Z][A-Z0-9_]+)$/.exec(path); // a project the caller cannot browse is a 404
+  if (project && (jira.busyProjects ?? []).includes(project[1])) return respond(503, {}); // busyProjects: Jira overloaded
   if (project) return (jira.hiddenProjects ?? []).includes(project[1]) ? respond(404, {}) : respond(200, { key: project[1] });
   const log = /\/rest\/api\/3\/issue\/([^/?]+)\/changelog/.exec(path);
   if (log) return respond(200, { values: jira.issues[log[1]]?.changelog?.histories ?? [], isLast: true });

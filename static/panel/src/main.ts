@@ -263,9 +263,9 @@ function showFocus(mine: FocusRead): void {
 
 // null reads the projects this person saved; a list (from Show) is searched and saved.
 // A refused save keeps the rows already shown and says why, rather than "0 stuck".
-async function loadTeam(projects: string[] | null): Promise<void> {
+async function loadTeam(projects: string[] | null, shown: typeof team = null): Promise<void> {
   const next = (await invoke('teamBlocked', projects ? { projects, save: true } : {})) as NonNullable<typeof team>;
-  team = next.error && team ? { ...team, error: next.error } : next;
+  team = next.error && shown ? { ...shown, error: next.error } : next;
   render();
 }
 async function reload(): Promise<void> {
@@ -796,7 +796,7 @@ function prdView(state: PrdState): HTMLElement {
   if (state.more) box.append(el('p', 'small muted', `${state.more} more on the issues this page names`));
   if (state.next) box.append(el('p', 'small muted', `Version ${state.next.version} is approved${state.next.effectiveDate ? ` and takes effect ${dayMonthYear(state.next.effectiveDate)}` : ''}; this line counts from the version in force until then, and open work due after that date is a slip.`));
   // Who said it still holds, and that it has been said before: the history stays with the page.
-  if (state.held) box.append(el('p', 'small muted', `Still holds · confirmed by ${state.held.by} · ${dayMonthYear(state.held.at)}${state.held.earlier ? ` · ${state.held.earlier} earlier` : ''}`));
+  if (state.held) box.append(el('p', 'small muted', `Still holds · confirmed by ${state.held.by} · ${when(state.held.at)}${state.held.earlier ? ` · ${state.held.earlier} earlier` : ''}`));
   if (state.shown.length) {
     const hold = el('button', 'button', 'Still holds'); hold.type = 'button';
     hold.title = 'The page still says what the work does; count changes from now';
@@ -1058,7 +1058,7 @@ function teamSection(): HTMLElement {
     const keys = typed.slice(0, 4);
     teamDraft = null; teamNote = typed.length > 4 ? `Showing the first 4 · ${typed.slice(4).join(' ')} left out` : '';
     if (demo()) { team = demoTeam(keys); try { sessionStorage.setItem(DEMO_TEAM_KEY, JSON.stringify(keys)); } catch { /* storage blocked */ } render(); return; }
-    team = null; render(); void loadTeam(keys);
+    const shown = team; team = null; render(); void loadTeam(keys, shown); // a refused save puts the shown rows back
   };
   go.addEventListener('click', show);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') show(); });
