@@ -65,7 +65,7 @@ export function concludedParts(text) {
 // Each issue carries key, summary, category, ownerId, links [{ key, summary, relation, category }], linkLog [{ key, by, at }],
 // comments (with the account ids they mention) and overlay. Rows clear by themselves: a Done issue, a settled question,
 // a superseded Next, a blocker moved to Done (it is no longer among `issues`) or a decision linked to its question.
-const ISSUE_KEY = /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g;
+const ISSUE_KEY = /\b[A-Z][A-Z0-9_]{1,9}-\d{1,6}\b/g;
 const oneLine = (text) => (text ?? '').split('\n')[0].trim();
 export function waitingOn(me, issues) {
   const live = issues.filter((i) => i.category !== 'done');
@@ -111,7 +111,7 @@ function acrossView(r) {
   if (r.kind !== 'Blocked') return { label: r.kind, text: r.text };
   const named = [...new Set(r.text?.match(ISSUE_KEY) ?? [])].filter((k) => k !== r.issueKey);
   if (!named.length) return { label: 'Blocked', text: r.text };
-  const rest = r.text.replace(/^\s*on\s+[A-Z][A-Z0-9]{1,9}-\d{1,6}(?:\s*(?:,|and)\s*[A-Z][A-Z0-9]{1,9}-\d{1,6})*\s*[,:]?\s*/, '');
+  const rest = r.text.replace(/^\s*on\s+[A-Z][A-Z0-9_]{1,9}-\d{1,6}(?:\s*(?:,|and)\s*[A-Z][A-Z0-9_]{1,9}-\d{1,6})*\s*[,:]?\s*/, '');
   return { label: `Blocked on ${named.join(', ')}`, text: rest ? capital(rest) : r.text };
 }
 const FOCUS_LZ = { Blocked: 'blocked', Waiting: 'blocked', Next: 'next', 'Open question': 'open' };
@@ -189,7 +189,7 @@ export function sortTeam(rows) {
 // The guessed next step offers only comments that read as an action. Unconfirmed until the person presses Confirm.
 const STATED = /^(done|decided|open|blocked|concluded|next):/i;
 const REPORTED = /\b(merged|deployed|shipped|released|enabled|fixed|closed)\b/i;
-const BLOCKER_LIKE = /\bblocked\b|^on [A-Z][A-Z0-9]{1,9}-\d{1,6},|\bwe need\b.*\bfirst\b/i;
+const BLOCKER_LIKE = /\bblocked\b|^on [A-Z][A-Z0-9_]{1,9}-\d{1,6},|\bwe need\b.*\bfirst\b/i;
 const DECISION_LIKE = /\b(decided|agreed|because:|not taken:)|\b(we[’']ll|we will|let[’']s) go with\b/i;
 // "Looks like a decision": an unmarked comment whose wording reads as one. Only ever a chip a person presses.
 export function looksLikeDecision(markdown) {

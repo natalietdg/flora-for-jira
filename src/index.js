@@ -401,7 +401,7 @@ const linksOf = (issue) => (issue.fields?.issuelinks ?? []).map((link) => {
 // Who made each link and when, from the changelog Jira returns with the search: the one date a link row can carry.
 const linkLogOf = (issue) => (issue.changelog?.histories ?? []).flatMap((h) => (h.items ?? [])
   .filter((item) => item.field === 'Link' && item.toString)
-  .map((item) => ({ key: /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/.exec(item.toString)?.[0], by: h.author?.displayName ?? null, at: h.created }))
+  .map((item) => ({ key: /\b[A-Z][A-Z0-9_]{1,9}-\d{1,6}\b/.exec(item.toString)?.[0], by: h.author?.displayName ?? null, at: h.created }))
   .filter((l) => l.key));
 // `me` may be a promise: the search uses currentUser() in JQL, so it starts before we know who is asking.
 // With a `cap`, only the first `cap` issues have their comments read; link rows come from every issue.
@@ -494,7 +494,7 @@ async function acrossMyIssues(read = commentReader(), loaded = null, commentsRea
   return { rows: live.sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since)), pending: all.length - issues.length, ...unreadError(unread) };
 }
 // The issue keys a Blocked comment names, other than its own issue; and which of a set of keys are Done, one read each.
-const namedKeys = (text, self) => [...new Set(text?.match(/\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g) ?? [])].filter((k) => k !== self);
+const namedKeys = (text, self) => [...new Set(text?.match(/\b[A-Z][A-Z0-9_]{1,9}-\d{1,6}\b/g) ?? [])].filter((k) => k !== self);
 async function doneAmong(keys, client = api.asUser(), cache = briefCache(client)) {
   const found = await briefsOf(keys, client, cache);
   return new Set([...found.values()].filter((b) => b.category === 'done').map((b) => b.key));
@@ -541,11 +541,13 @@ resolver.define('teamBlocked', async ({ payload }) => {
   if (payload?.save) {
     // The digest reads saved projects as the app, so only projects the saver can browse are kept.
     // A typo ("PAY-12") is refused by name, so it never clears the saved set.
+    // `notSaved` tells the panel the old set still stands, so it can put the old rows back.
+    const refuse = async (error) => ({ projects: picked, rows: [], saved: valid(await kvs.get(teamKey(me.accountId))).length > 0, notSaved: true, error });
     const notKeys = (payload.projects ?? []).filter((k) => !valid([k]).length);
-    if (notKeys.length) return { projects: picked, rows: [], saved: valid(await kvs.get(teamKey(me.accountId))).length > 0, error: `Not saved · ${notKeys.slice(0, 3).join(', ')} ${notKeys.length === 1 ? 'is not a project key' : 'are not project keys'}` };
+    if (notKeys.length) return refuse(`Not saved · ${notKeys.slice(0, 3).join(', ')} ${notKeys.length === 1 ? 'is not a project key' : 'are not project keys'}`);
     const { hidden, unknown } = await unbrowsable(picked);
-    if (unknown.length) return { projects: picked, rows: [], saved: valid(await kvs.get(teamKey(me.accountId))).length > 0, error: `Not saved · Jira didn't answer for ${unknown.join(', ')}. Try again in a minute.` };
-    if (hidden.length) return { projects: picked, rows: [], saved: valid(await kvs.get(teamKey(me.accountId))).length > 0, error: `Not saved · you can't browse ${hidden.join(', ')} in Jira` };
+    if (unknown.length) return refuse(`Not saved · Jira didn't answer for ${unknown.join(', ')}. Try again in a minute.`);
+    if (hidden.length) return refuse(`Not saved · you can't browse ${hidden.join(', ')} in Jira`);
     if (picked.length) await kvs.set(teamKey(me.accountId), picked); else await kvs.delete(teamKey(me.accountId));
   }
   const projects = await projectsFor(me, payload?.save ? picked : null);
@@ -1021,7 +1023,7 @@ resolver.define('anchors', async ({ payload }) => {
 // Superseded by: this Decided is replaced by another, on this issue or another one. The old one leaves every list.
 resolver.define('supersede', async ({ payload }) => {
   const { issueKey, decidedId, byKey, byCommentId = null } = payload;
-  if (byKey && !/^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(byKey)) return { error: 'Use an issue key, like PAY-520' };
+  if (byKey && !/^[A-Z][A-Z0-9_]{1,9}-\d{1,6}$/.test(byKey)) return { error: 'Use an issue key, like PAY-520' };
   const me = await currentUser();
   const overlay = await readOverlay(issueKey);
   const at = new Date().toISOString();
@@ -1325,7 +1327,7 @@ async function partialSample(projectKey) {
   const dependent = linksOf(partial).find((l) => /blocked by/i.test(l.relation ?? '') && l.summary === DEPENDENT_SUMMARY)?.key
     ?? (await named(number - 2, DEPENDENT_SUMMARY)) ?? (await named(number - 1, DEPENDENT_SUMMARY));
   // The key the posted half of the thread already names wins, so one thread never names two keys.
-  const keys = posted.map((c) => c.markdown.match(/\*\*Blocked:\*\* on ([A-Z][A-Z0-9]{1,9}-\d+)/)?.[1]).find(Boolean) ?? (await named(number - 1, KEYS_SUMMARY));
+  const keys = posted.map((c) => c.markdown.match(/\*\*Blocked:\*\* on ([A-Z][A-Z0-9_]{1,9}-\d+)/)?.[1]).find(Boolean) ?? (await named(number - 1, KEYS_SUMMARY));
   return { key: partial.key, dependent, keys };
 }
 // Moves an issue through the workflow's first transition into a Done status; a workflow without one leaves it as it is.

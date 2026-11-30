@@ -68,7 +68,7 @@ const onDate = (ymd: string): string => new Date(`${ymd}T00:00:00`).toLocaleDate
 const byline = (item: Comment): string => `${item.author} · ${when(item.created)}`;
 const firstLine = (text: string): string => { const line = text.split('\n')[0] ?? ''; return line.charAt(0).toUpperCase() + line.slice(1); };
 const initials = (name: string): string => name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase();
-const ISSUE_KEY = /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g;
+const ISSUE_KEY = /\b[A-Z][A-Z0-9_]{1,9}-\d{1,6}\b/g;
 const keysIn = (text: string): string[] => [...new Set(text.match(ISSUE_KEY) ?? [])].filter((k) => k !== issueKey);
 // "Not taken: …" is the one convention read from a decision's text: the options it ruled out, as the author wrote them.
 const ruledOut = (text: string): string | null => clauseOf(text, 'not taken') || null;
@@ -262,10 +262,15 @@ function showFocus(mine: FocusRead): void {
 }
 
 // null reads the projects this person saved; a list (from Show) is searched and saved.
-// A refused save keeps the rows already shown and says why, rather than "0 stuck".
+// A refused save keeps the rows already shown and says why, rather than "0 stuck". A saved set whose search failed shows
+// the new projects with the error; a call that throws or times out says so instead of hanging on "reading the projects…".
 async function loadTeam(projects: string[] | null, shown: typeof team = null): Promise<void> {
-  const next = (await invoke('teamBlocked', projects ? { projects, save: true } : {})) as NonNullable<typeof team>;
-  team = next.error && shown ? { ...shown, error: next.error } : next;
+  try {
+    const next = (await invoke('teamBlocked', projects ? { projects, save: true } : {})) as NonNullable<typeof team> & { notSaved?: boolean };
+    team = next.notSaved && shown ? { ...shown, error: next.error } : next;
+  } catch {
+    team = { projects: projects ?? shown?.projects ?? [], rows: [], error: "Jira didn't answer in time. Press Show to try again." };
+  }
   render();
 }
 async function reload(): Promise<void> {
@@ -1275,7 +1280,7 @@ function supersedeRow(item: Stated, states: States): RowSpec {
 }
 async function supersede(decidedId: string, byKey: string, byCommentId: string | null): Promise<void> {
   if (!discussion) return;
-  if (byKey && !/^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(byKey)) { flash('Use an issue key, like PAY-520', true); return; }
+  if (byKey && !/^[A-Z][A-Z0-9_]{1,9}-\d{1,6}$/.test(byKey)) { flash('Use an issue key, like PAY-520', true); return; }
   if (demo()) { const map = (discussion.overlay.supersededBy ??= {}); rememberEdit(decidedId, 'Superseded', map[decidedId]?.key, byKey || null); if (byKey) map[decidedId] = { key: byKey, commentId: byCommentId, by: discussion.me.displayName, at: new Date().toISOString() }; else delete map[decidedId]; render(); return; }
   applyOverlay((await invoke('supersede', { issueKey, decidedId, byKey, byCommentId })) as { overlay?: Overlay; error?: string });
 }
@@ -1350,7 +1355,7 @@ function blockedCard(item: Stated, states: States): HTMLElement {
   const card = el('article', 'card card-blocked');
   card.append(cardHead('Blocked', item, 'blocked'));
   // "Blocked: on PAY-398, we need the keys" reads as "We need the keys", with PAY-398 as the chip below.
-  const stripped = firstLine(item.text.replace(/^on\s+[A-Z][A-Z0-9]+-\d+,?\s*/i, ''));
+  const stripped = firstLine(item.text.replace(/^on\s+[A-Z][A-Z0-9_]+-\d+,?\s*/i, ''));
   card.append(el('h3', 'card-title', stripped || firstLine(item.text)));
   const keys = keysIn(item.text);
   const who = el('div', 'who');
@@ -1538,7 +1543,7 @@ function focusItems(states: States): FocusItem[] {
   if (states.next) items.push({ ref: ref(`next:${states.next.id}`), issueKey, kind: 'Next', text: firstLine(states.next.text), who: states.next.author, lz: 'next' });
   const likely = likelyOf(states);
   for (const o of states.open.filter((x) => !likely[x.id])) items.push({ ref: ref(`open:${o.id}`), issueKey, kind: 'Open question', text: firstLine(o.text), who: o.author, lz: 'open' });
-  for (const b of states.blocked.filter((x) => !blockerDone(x))) items.push({ ref: ref(`blocked:${b.id}`), issueKey, kind: 'Blocked', text: firstLine(b.text.replace(/^on\s+[A-Z][A-Z0-9]+-\d+,?\s*/i, '')), who: b.author, lz: 'blocked' });
+  for (const b of states.blocked.filter((x) => !blockerDone(x))) items.push({ ref: ref(`blocked:${b.id}`), issueKey, kind: 'Blocked', text: firstLine(b.text.replace(/^on\s+[A-Z][A-Z0-9_]+-\d+,?\s*/i, '')), who: b.author, lz: 'blocked' });
   for (const issue of related.values()) {
     const decision = discussion ? (decisionFor(states, discussion.overlay, issue.key) as Stated | null) : null;
     if (decision && needsReview(decision, issue, discussion?.overlay.reviews?.[issue.key], issueKey)) items.push({ ref: ref(`dep:${issue.key}`), issueKey, kind: 'Needs review', text: `${issue.key} · ${issue.summary}`, who: issue.owner ?? 'unassigned', lz: 'warn' });

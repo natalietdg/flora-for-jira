@@ -47,6 +47,7 @@ export const requestJira = vi.fn(async (path, init = {}) => {
   }
   if (comments && jira.failComments?.includes(comments[1])) return respond(429, { errorMessages: ['Rate limit exceeded'] });
   if (comments) { const list = jira.comments[comments[1]] ?? []; jira.calls.push(`read comments ${comments[1]}`); return respond(200, { comments: list, total: list.length }); }
+  if (path.startsWith('/rest/api/3/search/jql') && jira.busySearch) return respond(429, { errorMessages: ['Rate limit exceeded'] }); // busySearch: Jira search overloaded
   if (path.startsWith('/rest/api/3/search/jql')) return respond(200, { issues: jira.search(decodeURIComponent(path)), ...(jira.more ? { nextPageToken: 'more' } : {}) });
   if (path.startsWith('/rest/api/3/search/approximate-count')) return respond(200, { count: jira.count ?? 0 });
   if (path === '/rest/api/3/status') return respond(200, jira.statuses);
