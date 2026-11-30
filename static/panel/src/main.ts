@@ -61,7 +61,9 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   if (text !== undefined) node.textContent = text;
   return node;
 };
-const when = (iso: string): string => dayMonthYear(iso); // "4 Nov 2026", as everywhere else
+// "4 Nov 2026", as everywhere else: a bare date as written, a timestamp on the viewer's own day.
+const localYmd = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const when = (iso: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(Date.parse(iso)) ? dayMonthYear(iso) : dayMonthYear(localYmd(new Date(iso))));
 const onDate = (ymd: string): string => new Date(`${ymd}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });   // a page's effective date, as people say it
 const byline = (item: Comment): string => `${item.author} · ${when(item.created)}`;
 const firstLine = (text: string): string => { const line = text.split('\n')[0] ?? ''; return line.charAt(0).toUpperCase() + line.slice(1); };
@@ -260,7 +262,12 @@ function showFocus(mine: FocusRead): void {
 }
 
 // null reads the projects this person saved; a list (from Show) is searched and saved.
-async function loadTeam(projects: string[] | null): Promise<void> { team = (await invoke('teamBlocked', projects ? { projects, save: true } : {})) as typeof team; render(); }
+// A refused save keeps the rows already shown and says why, rather than "0 stuck".
+async function loadTeam(projects: string[] | null): Promise<void> {
+  const next = (await invoke('teamBlocked', projects ? { projects, save: true } : {})) as NonNullable<typeof team>;
+  team = next.error && team ? { ...team, error: next.error } : next;
+  render();
+}
 async function reload(): Promise<void> {
   if (discussion !== DEMO) discussion = (await invoke('discussion', { issueKey })) as Discussion;
   render();
@@ -1058,7 +1065,7 @@ function teamSection(): HTMLElement {
   form.append(label, go); box.append(form);
   if (teamNote) box.append(el('p', 'small muted', teamNote));
   if (team === null) return box;
-  if (team.error) { box.append(el('p', 'small error', team.error)); return box; }
+  if (team.error) { box.append(el('p', 'small error', team.error)); if (!team.rows.length) return box; } // a refused save keeps the rows below
   if (!team.rows.length) { box.append(el('p', 'small muted', 'Nothing stuck in these projects')); return box; }
   // One line per project, the numbers a manager reads out: how many stuck, the median age, the root holding most.
   for (const line of teamSummary(team.rows, team.roots ?? []) as { project: string; blocked: number; medianDays: number | null; topRoot: string | null }[]) {
@@ -1070,7 +1077,7 @@ function teamSection(): HTMLElement {
       const root = item.root;
       const a = issueAnchor(root.key, 'waiting-row root-row kbd-row');
       const top = el('p', 'focus-top'); top.append(lozenge(`Holding ${root.holding.length}`, 'blocked'), el('b', 'key', root.key));
-      top.append(el('span', 'focus-text', rootText(root)));
+      const text = el('span', 'focus-text'); text.append(withKeys(rootText(root), 'nowrap')); top.append(text); // "PAY-412" never breaks at its hyphen
       const open = teamChainsOpen.has(root.key);
       const toggle = el('button', 'link small', open ? 'Hide' : `Show ${root.holding.length}`); toggle.type = 'button';
       toggle.setAttribute('aria-expanded', String(open));

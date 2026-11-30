@@ -496,7 +496,7 @@ export function recorderOf(decision, overlay) {
 // Each state with the people the panel names: its owner (the pick, then the comment's words, then its author) and
 // who recorded it (the person, never the app). For the Rovo action.
 export function withPeople(states, overlay) {
-  const named = (c) => (c ? { ...c, owner: overlay?.owners?.[c.id]?.name ?? ownerInText(c.text) ?? c.author, recordedBy: recorderOf(c, overlay) } : c);
+  const named = (c) => (c ? { ...c, owner: overlay?.owners?.[c.id]?.name ?? ownerInText(c.text) ?? recorderOf(c, overlay), recordedBy: recorderOf(c, overlay) } : c);
   const each = (list) => (list ?? []).map(named);
   return { ...states, open: each(states.open), blocked: each(states.blocked), decided: each(states.decided), superseded: each(states.superseded), done: each(states.done), next: named(states.next), nextAll: each(states.nextAll), concluded: each(states.concluded) };
 }

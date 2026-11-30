@@ -530,7 +530,8 @@ async function projectsFor(me, passed) {
 }
 // The picked projects the caller cannot browse: Jira answers 404 for a project hidden from them.
 async function unbrowsable(projects) {
-  const seen = await Promise.all(projects.map(async (key) => ((await api.asUser().requestJira(route`/rest/api/3/project/${key}`)).ok ? null : key)));
+  // Only 403/404 mean hidden: a 429 or 5xx is Jira being busy, not the project being out of reach.
+  const seen = await Promise.all(projects.map(async (key) => ([403, 404].includes((await api.asUser().requestJira(route`/rest/api/3/project/${key}`)).status) ? key : null)));
   return seen.filter(Boolean);
 }
 const STUCK_JQL = 'statusCategory != Done AND (issueLinkType = "is blocked by" OR comment ~ "\\"Blocked:\\"") ORDER BY updated ASC';
@@ -539,6 +540,9 @@ resolver.define('teamBlocked', async ({ payload }) => {
   const picked = valid(payload?.projects);
   if (payload?.save) {
     // The digest reads saved projects as the app, so only projects the saver can browse are kept.
+    // A typo ("PAY-12") is refused by name, so it never clears the saved set.
+    const notKeys = (payload.projects ?? []).filter((k) => !valid([k]).length);
+    if (notKeys.length) return { projects: picked, rows: [], saved: valid(await kvs.get(teamKey(me.accountId))).length > 0, error: `Not saved · ${notKeys.slice(0, 3).join(', ')} ${notKeys.length === 1 ? 'is not a project key' : 'are not project keys'}` };
     const hidden = await unbrowsable(picked);
     if (hidden.length) return { projects: picked, rows: [], saved: valid(await kvs.get(teamKey(me.accountId))).length > 0, error: `Not saved · you can't browse ${hidden.join(', ')} in Jira` };
     if (picked.length) await kvs.set(teamKey(me.accountId), picked); else await kvs.delete(teamKey(me.accountId));

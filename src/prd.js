@@ -5,7 +5,7 @@ import { clauseOf, withoutClause } from './states.js';
 
 const JIRA_MACRO = /<ac:structured-macro[^>]*ac:name="jira"[\s\S]*?<ac:parameter ac:name="key">([A-Z][A-Z0-9]+-\d+)<\/ac:parameter>/g;
 // The link's host, when it has one, is kept so a link to another Atlassian site is not read as this site's issue.
-const BROWSE_LINK = /(?:https?:\/\/([^/\s"'<>]+))?\/browse\/([A-Z][A-Z0-9]+-\d+)/g;
+const BROWSE_LINK = /(?:(?:https?:)?\/\/([^/\s"'<>]+))?\/browse\/([A-Z][A-Z0-9]+-\d+)/g;
 // A Jira macro that lists issues by a query instead of one key: the query is run as the viewer.
 const JQL_MACRO = /<ac:structured-macro[^>]*ac:name="jira"[\s\S]*?<ac:parameter ac:name="jqlQuery">([\s\S]*?)<\/ac:parameter>/g;
 const unescapeXml = (t) => t.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -16,7 +16,8 @@ export const PRD_SHOWN = 5; // rows listed before "N more"
 const CODE = /<ac:structured-macro[^>]*ac:name="code"[\s\S]*?<\/ac:structured-macro>|<code>[\s\S]*?<\/code>|<pre>[\s\S]*?<\/pre>/g;
 export function issueKeysOnPage(storage, siteHost = '') {
   const text = String(storage ?? '').replace(CODE, ''); // a key quoted in a code sample is not work the page names
-  const here = (host) => !host || !siteHost || host.toLowerCase() === siteHost.toLowerCase();
+  const bare = (host) => host.toLowerCase().replace(/:443$/, ''); // "site:443" is the same site
+  const here = (host) => !host || !siteHost || bare(host) === bare(siteHost);
   const macros = [...text.matchAll(JIRA_MACRO)].map((m) => ({ at: m.index, key: m[1] }));
   const links = [...text.matchAll(BROWSE_LINK)].filter((m) => here(m[1])).map((m) => ({ at: m.index, key: m[2] }));
   const keys = [...macros, ...links].sort((a, b) => a.at - b.at).map((m) => m.key);
