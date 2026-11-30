@@ -3,7 +3,7 @@
 import ResolverModule from '@forge/resolver';
 // The package is CommonJS without an __esModule flag, so under "type": "module" the default import is the whole exports object.
 const Resolver = ResolverModule.default ?? ResolverModule;
-import api, { route } from '@forge/api';
+import api, { getAppContext, route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
 import { ALERT_MARK, capital, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, focusOnDay, localDay, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses, withPeople } from './states.js';
@@ -25,9 +25,11 @@ const firstLine = (markdown) => markdown.replace(/\*\*/g, '').split('\n')[0].tri
 const slackIssue = (issueKey) => siteLink(`/browse/${issueKey}`, issueKey);
 const FIGMA_TOKEN = 'figma'; // secret: a Figma personal access token with file_content:read and file_versions:read
 const FIGMA_LAST_CHECK = 'figma-last-check'; // { at, checked, files, error } from the last morning run
-const APP_ID = '22d5b377-8f23-4420-83dc-213acd5d1bd2'; // manifest app.id; My focus lives at /jira/apps/{appId}/{envId}
+// This app's own id, read at runtime so the Marketplace copy (another app id) links to itself.
+const runningAppId = () => { try { return getAppContext().appAri.appId; } catch { return null; } };
 resolver.define('channelSettings', async ({ context }) => {
-  if (context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/jira/apps/${APP_ID}/${context.environmentId}`);
+  const appId = runningAppId();
+  if (appId && context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/jira/apps/${appId}/${context.environmentId}`);
   return { ...(await channelSettings((await currentUser()).accountId, 'Flora')), figma: Boolean(await kvs.getSecret(FIGMA_TOKEN)), figmaLast: await kvs.get(FIGMA_LAST_CHECK) };
 });
 // The Figma token for Design changed: pasted once by a Jira admin, kept as a Forge secret, never sent back to the page.
