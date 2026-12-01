@@ -246,7 +246,7 @@ async function loadFocusPage(accountId?: string): Promise<void> {
   const [mine, week] = await Promise.all([invoke('myFocus', { first: true }) as Promise<FocusRead>, invoke('concludedWeek') as Promise<{ rows?: ConcludedRow[] }>]);
   concludedWeek = week.rows ?? [];
   if (!last) showFocus(mine);
-  const full = mine.pending ? (await invoke('myFocus')) as FocusRead : mine;
+  const full = mine.pending ? ((await invoke('myFocus').catch(() => ({ ...mine, pending: false, acrossError: 'Jira didn\'t answer in time, so this list may be missing items. Open it again to retry.' }))) as FocusRead) : mine; // a failed full read keeps the first rows
   focusUpdating = false; showFocus(full);
   const partial = Boolean(full.acrossError || full.waitingError); // a partial read is never the "last full read"
   if (!partial) try { localStorage.setItem(FOCUS_CACHE_KEY, focusCacheEntry(full, accountId) as string); } catch { /* private mode or full */ }
@@ -278,7 +278,7 @@ async function reload(): Promise<void> {
   render();
   if (discussion === DEMO) return;
   const keys = mentionedKeys(statesOf(discussion.comments, discussion.overlay) as States).map((m) => m.key);
-  const found = (await invoke('related', { issueKey, keys })) as { issues: Related[]; pages: LinkedPage[] };
+  const found = (await invoke('related', { issueKey, keys }).catch(() => ({ issues: [], pages: [] }))) as { issues: Related[]; pages: LinkedPage[] }; // a failed read keeps the thread on screen
   related = new Map(found.issues.map((r) => [r.key, r]));
   pages = found.pages;
   render();

@@ -85,7 +85,7 @@ export function withScheduledSlips(changes, issues, next) {
   for (const issue of issues) {
     const late = dueAfterScheduledVersion(issue, next);
     if (!late) continue;
-    const i = out.findIndex((c) => c.key === issue.key && ((c.kind === 'slip' && c.text.startsWith('Due date moved')) || (c.kind === 'scope' && c.text.startsWith('Added: '))));
+    const i = out.findLastIndex((c) => c.key === issue.key && ((c.kind === 'slip' && c.text.startsWith('Due date moved')) || (c.kind === 'scope' && c.text.startsWith('Added: '))));
     const moved = i >= 0 && out[i].kind === 'slip'; // its own line already ends on the new due date
     if (i >= 0) out[i] = { ...out[i], text: `${out[i].text} · ${moved ? afterScheduled(next) : late}`, late: !moved }; // an added issue that is late is a slip as well
     else out.push({ kind: 'slip', key: issue.key, text: late, at: null, by: '' });

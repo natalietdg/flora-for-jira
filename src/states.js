@@ -79,11 +79,11 @@ export function waitingOn(me, issues) {
     for (const c of [...(s.next ? [s.next] : []), ...s.open]) {
       const pick = owners[c.id];
       if (pick?.accountId === me) add(issue.key, issue.summary, 'owner', `${STATE_WORDS[c.state]}: ${oneLine(c.text)}`, c.author, pick.at ?? c.created);
-      else if ((c.mentions ?? []).includes(me)) add(issue.key, issue.summary, 'owner', `${STATE_WORDS[c.state]}: ${oneLine(c.text)}`, c.author, c.created);
+      else if (!pick && (c.mentions ?? []).includes(me)) add(issue.key, issue.summary, 'owner', `${STATE_WORDS[c.state]}: ${oneLine(c.text)}`, c.author, c.created);
     }
     // (b) a Blocked comment that names one of this person's issues as the blocker.
     for (const b of s.blocked) {
-      const named = (b.text.match(ISSUE_KEY) ?? []).find((k) => mine.has(k));
+      const named = (b.text.match(ISSUE_KEY) ?? []).find((k) => k !== issue.key && mine.has(k)); // an issue never blocks itself
       if (named) add(issue.key, issue.summary, 'blocker', `Blocked: ${oneLine(b.text)}`, b.author, b.created);
     }
     // (c) a Jira link: this issue is blocked by one of this person's issues, read from either end of the link.

@@ -174,7 +174,8 @@ const readFocus = async (accountId) => ({ ...emptyFocus(), ...((await kvs.get(fo
 
 async function currentUser() {
   const res = await api.asUser().requestJira(route`/rest/api/3/myself`);
-  const me = await res.json();
+  const me = res.ok ? await res.json() : {};
+  if (!me.accountId) throw new Error(`Jira ${res.status} reading who you are`); // never save under "undefined", a key every failed read would share
   return { accountId: me.accountId, displayName: me.displayName, timeZone: me.timeZone ?? null };
 }
 
@@ -744,7 +745,7 @@ async function prdIssue(key, client, categoryOf) {
     key, summary: issue.fields.summary, created: issue.fields.created, createdBy: issue.fields.creator?.displayName ?? '',
     due: issue.fields.duedate ?? null, done: categoryOf(issue.fields.status?.id) === 'done',
     policyFlags: issue.properties?.[POLICY_FLAGS]?.flags ?? [],
-    decisions: statesOf(comments, overlay).decided.map((d) => ({ text: capital(firstLine(withoutClause(d.markdown, 'spec said')).replace(/^Decided:\s*/i, '')), spec: clauseOf(d.markdown, 'spec said'), at: d.created, by: d.author, commentId: d.id })), // Spec said is read from the whole comment, not only its first line
+    decisions: statesOf(comments, overlay).decided.map((d) => ({ text: capital(firstLine(withoutClause(d.markdown, 'spec said')).replace(/^(?:decided|decision|decide):\s*/i, '')), spec: clauseOf(d.markdown, 'spec said'), at: d.created, by: d.author, commentId: d.id })), // Spec said is read from the whole comment, not only its first line
     changelog: (issue.changelog?.histories ?? []).map((h) => ({ created: h.created, author: h.author?.displayName ?? '', items: h.items ?? [] })),
   };
 }
