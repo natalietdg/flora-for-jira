@@ -46,7 +46,7 @@ export const requestJira = vi.fn(async (path, init = {}) => {
     return respond(201, { id });
   }
   if (comments && jira.failComments?.includes(comments[1])) return respond(429, { errorMessages: ['Rate limit exceeded'] });
-  if (comments) { const list = jira.comments[comments[1]] ?? []; jira.calls.push(`read comments ${comments[1]}`); return respond(200, { comments: list, total: list.length }); }
+  if (comments) { const list = jira.comments[comments[1]] ?? []; const newestFirst = /orderBy=-created/.test(path); jira.calls.push(`read comments ${comments[1]}`); return respond(200, { comments: newestFirst ? [...list].reverse() : list, total: list.length }); } // like Jira: -created lists newest first
   if (path.startsWith('/rest/api/3/search/jql') && jira.busySearch) return respond(429, { errorMessages: ['Rate limit exceeded'] }); // busySearch: Jira search overloaded
   if (path.startsWith('/rest/api/3/search/jql')) return respond(200, { issues: jira.search(decodeURIComponent(path)), ...(jira.more ? { nextPageToken: 'more' } : {}) });
   if (path.startsWith('/rest/api/3/search/approximate-count')) return respond(200, { count: jira.count ?? 0 });
@@ -57,6 +57,7 @@ export const requestJira = vi.fn(async (path, init = {}) => {
   if (project && (jira.busyProjects ?? []).includes(project[1])) return respond(503, {}); // busyProjects: Jira overloaded
   if (project) return (jira.hiddenProjects ?? []).includes(project[1]) ? respond(404, {}) : respond(200, { key: project[1] });
   const log = /\/rest\/api\/3\/issue\/([^/?]+)\/changelog/.exec(path);
+  if (log && jira.failChangelog) return respond(429, { errorMessages: ['Rate limit exceeded'] }); // failChangelog: history read throttled
   if (log) return respond(200, { values: jira.issues[log[1]]?.changelog?.histories ?? [], isLast: true });
   const issue = /\/rest\/api\/3\/issue\/([^/?]+)/.exec(path);
   const moving = /\/rest\/api\/3\/issue\/([^/?]+)\/transitions/.exec(path);

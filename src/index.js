@@ -66,17 +66,18 @@ async function writeOverlay(issueKey, overlay, client = api.asUser()) {
   if (!res.ok) throw new Error(`Jira ${res.status} saving the panel’s picks on ${issueKey}`);
 }
 
-// Every comment, page by page: a long thread's newest states are the ones that matter, so none are cut off.
+// Every comment, page by page, newest first: past the cap it is the oldest that drop, never the newest states.
 const COMMENT_PAGE = 100, COMMENT_CAP = 2000;
 async function readComments(issueKey, client = api.asUser()) {
   const comments = [];
   for (let startAt = 0; startAt < COMMENT_CAP; startAt += COMMENT_PAGE) {
-    const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=created&startAt=${startAt}&maxResults=${COMMENT_PAGE}`);
+    const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&startAt=${startAt}&maxResults=${COMMENT_PAGE}`);
     if (!res.ok) throw new Error(`Jira ${res.status} reading comments of ${issueKey}`);
     const page = await res.json();
     comments.push(...(page.comments ?? []));
     if (!page.comments?.length || comments.length >= (page.total ?? 0)) break;
   }
+  comments.reverse(); // back to oldest first, the order every reader expects
   return comments.map((c) => ({
     id: c.id,
     author: c.author?.displayName ?? 'Unknown',
@@ -262,7 +263,7 @@ resolver.define('discussion', async ({ payload }) => {
   const { issueKey } = payload;
   // One wave: only the focus (needs who) and the index refresh (needs the comments) wait on another read.
   const reading = Promise.all([readComments(issueKey), readOverlay(issueKey)]);
-  const who = currentUser();
+  const who = currentUser().catch(() => ({ accountId: null, displayName: '', timeZone: null })); // a failed /myself still shows the thread
   const head = readSummary(issueKey);
   // Every blocker at once, links and Blocked comments together, aged by the rule My focus uses (blockedSince).
   const blocking = Promise.all([reading, head]).then(async ([[c, o], h]) => {
@@ -271,7 +272,7 @@ resolver.define('discussion', async ({ payload }) => {
     return { blockers, blockedSince: blockers.length ? blockedSince({ blockers, linkLog: h.linkLog, blocked: s.blocked, next: s.next }) : null };
   });
   const [[comments, overlay], me, issue, focus, policyFlags, { records, chain }, { blockers, blockedSince: since }] = await Promise.all([
-    reading, who, head, who.then((m) => readFocus(m.accountId)), readPolicyFlags(issueKey), ledgerState(issueKey), blocking,
+    reading, who, head, who.then((m) => (m.accountId ? readFocus(m.accountId) : emptyFocus())), readPolicyFlags(issueKey), ledgerState(issueKey), blocking,
     reading.then(([c, o]) => refreshIndex(issueKey, c, o)),
   ]);
   const ledger = { records: records.map(({ prev, hash, ...r }) => r), chain, differs: mirrorDiffers(overlay.history, records) };
@@ -528,7 +529,8 @@ async function projectsFor(me, passed) {
   if (!projects.length) projects = valid(await kvs.get(teamKey(me.accountId)));
   if (projects.length) return projects;
   const mine = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${'(assignee = currentUser() OR reporter = currentUser()) AND updated >= -60d ORDER BY updated DESC'}&maxResults=50&fields=project`);
-  const { issues = [] } = mine.ok ? await mine.json() : {};
+  if (!mine.ok) throw new Error(`Jira didn't answer (${mine.status}) when finding your projects. Try again in a minute.`); // never "no projects"
+  const { issues = [] } = await mine.json();
   return [...new Set(issues.map((i) => i.fields?.project?.key).filter(Boolean))].slice(0, 4);
 }
 // The picked projects the caller cannot browse: Jira answers 404 for a project hidden from them.
@@ -553,8 +555,9 @@ resolver.define('teamBlocked', async ({ payload }) => {
     if (hidden.length) return refuse(`Not saved · you can't browse ${hidden.join(', ')} in Jira`);
     if (picked.length) await kvs.set(teamKey(me.accountId), picked); else await kvs.delete(teamKey(me.accountId));
   }
-  const projects = await projectsFor(me, payload?.save ? picked : null);
   const saved = valid(await kvs.get(teamKey(me.accountId))).length > 0; // saved team projects put Team above Your list
+  let projects;
+  try { projects = await projectsFor(me, payload?.save ? picked : null); } catch (e) { return { projects: [], rows: [], saved, error: e.message }; }
   if (!projects.length) return { projects, rows: [], saved };
   const report = await stuckReport(projects, { meId: me.accountId });
   return report.error ? { projects, rows: [], saved, error: report.error } : { projects, ...report, saved };
@@ -719,19 +722,26 @@ async function policyReceipts(pageId, client) {
 // two projects can each have a "Review" status in different categories.
 async function statusCategories(client) {
   const res = await client.requestJira(route`/rest/api/3/status`);
-  const map = new Map((res.ok ? await res.json() : []).map((st) => [String(st.id), st.statusCategory?.key]));
+  if (!res.ok) throw new Error(`Jira ${res.status} reading statuses`); // guessing every status would invent and hide slips
+  const map = new Map((await res.json()).map((st) => [String(st.id), st.statusCategory?.key]));
   return (id) => map.get(String(id)) ?? 'indeterminate';
 }
-const CHANGELOG_PAGES = 5; // 100 entries a page; an issue with more than 500 changes shows the newest 500
+const CHANGELOG_PAGES = 5, CHANGELOG_PAGE = 100; // Jira lists oldest first: past 500 changes, start late so the newest 500 are read
 async function prdChangelog(key, client) {
+  const read = async (startAt) => {
+    const res = await client.requestJira(route`/rest/api/3/issue/${key}/changelog?startAt=${startAt}&maxResults=${CHANGELOG_PAGE}`);
+    if (!res.ok) throw new Error(`Jira ${res.status} reading the history of ${key}`); // the issue counts as unread, not as unchanged
+    return res.json();
+  };
+  const first = await read(0);
+  const skip = Math.max(0, (first.total ?? 0) - CHANGELOG_PAGES * CHANGELOG_PAGE);
   const all = [];
-  for (let startAt = 0, n = 0; n < CHANGELOG_PAGES; n += 1) {
-    const res = await client.requestJira(route`/rest/api/3/issue/${key}/changelog?startAt=${startAt}&maxResults=100`);
-    if (!res.ok) break;
-    const page = await res.json();
+  for (let startAt = skip, n = 0, page = skip ? null : first; n < CHANGELOG_PAGES; n += 1) {
+    page ??= await read(startAt);
     all.push(...(page.values ?? []));
     if (page.isLast !== false || !page.values?.length) break;
     startAt += page.values.length;
+    page = null;
   }
   return all;
 }
@@ -1092,7 +1102,8 @@ resolver.define('tag', async ({ payload }) => {
 // Read from the index property and the typed label, so decisions marked before the index existed are found too.
 resolver.define('decisionRegister', async ({ payload }) => {
   const me = await currentUser();
-  const projects = await projectsFor(me, payload?.projects);
+  let projects;
+  try { projects = await projectsFor(me, payload?.projects); } catch (e) { return { projects: [], rows: [], error: e.message }; }
   if (!projects.length) return { projects, rows: [] };
   const jql = `project in (${projects.join(',')}) AND (floraDecided > 0 OR comment ~ "\\"Decided:\\"") ORDER BY updated DESC`;
   const { issues, error, more } = await searchAll(jql, 'summary,project,issuetype', { cap: 200 });
@@ -1295,9 +1306,10 @@ resolver.define('askOwner', async ({ payload }) => {
   roles.push(text('decision by '), mention(decisionOwner?.accountId ?? comment.author.accountId));
   const quote = { type: 'blockquote', content: [{ type: 'paragraph', content: [text(adfToMarkdown(comment.body).replace(/\*\*/g, ''))] }] };
   const body = { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [text(lead)] }, { type: 'paragraph', content: roles }, quote] };
+  const asker = await currentUser(); // read before posting: a failure after the post would invite a second, duplicate comment
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${dependentKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });
   if (!res.ok) return { error: `Jira ${res.status} commenting on ${dependentKey}` };
-  await notify(`${await slackIssue(dependentKey)} · asked: unaffected by ${issueKey}? · ${(await currentUser()).displayName}`);
+  await notify(`${await slackIssue(dependentKey)} · asked: unaffected by ${issueKey}? · ${asker.displayName}`);
   return { ok: true };
 });
 
