@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { getAppContext, route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, capital, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, focusOnDay, localDay, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses, withPeople } from './states.js';
+import { ALERT_MARK, LABEL, capital, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, focusOnDay, localDay, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses, withPeople } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
@@ -68,12 +68,16 @@ async function writeOverlay(issueKey, overlay, client = api.asUser()) {
 
 // Every comment, page by page, newest first: past the cap it is the oldest that drop, never the newest states.
 const COMMENT_PAGE = 100, COMMENT_CAP = 2000;
-async function readComments(issueKey, client = api.asUser()) {
+async function readComments(issueKey, client = api.asUser(), retried = false) {
   const comments = [];
+  let firstTotal = null;
   for (let startAt = 0; startAt < COMMENT_CAP; startAt += COMMENT_PAGE) {
     const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&startAt=${startAt}&maxResults=${COMMENT_PAGE}`);
     if (!res.ok) throw new Error(`Jira ${res.status} reading comments of ${issueKey}`);
     const page = await res.json();
+    firstTotal ??= page.total ?? 0;
+    // A comment deleted mid-read shifts the later pages and one would be skipped: read again from the start, once.
+    if (!retried && (page.total ?? 0) < firstTotal) return readComments(issueKey, client, true);
     comments.push(...(page.comments ?? []));
     if (!page.comments?.length || comments.length >= (page.total ?? 0)) break;
   }
@@ -757,7 +761,7 @@ async function prdIssue(key, client, categoryOf) {
     key, summary: issue.fields.summary, created: issue.fields.created, createdBy: issue.fields.creator?.displayName ?? '',
     due: issue.fields.duedate ?? null, done: categoryOf(issue.fields.status?.id) === 'done',
     policyFlags: issue.properties?.[POLICY_FLAGS]?.flags ?? [],
-    decisions: statesOf(comments, overlay).decided.map((d) => ({ text: capital(firstLine(withoutClause(d.markdown, 'spec said')).replace(/^(?:decided|decision|decide):\s*/i, '')), spec: clauseOf(d.markdown, 'spec said'), at: d.created, by: d.author, commentId: d.id })), // Spec said is read from the whole comment, not only its first line
+    decisions: statesOf(comments, overlay).decided.map((d) => ({ text: capital(firstLine(withoutClause(d.markdown.replace(LABEL, ''), 'spec said')).replace(/^(?:decided|decision|decide)\s*:+\s*/i, '')), spec: clauseOf(d.markdown, 'spec said'), at: d.created, by: d.author, commentId: d.id })), // Spec said is read from the whole comment, not only its first line
     changelog: (issue.changelog?.histories ?? []).map((h) => ({ created: h.created, author: h.author?.displayName ?? '', items: h.items ?? [] })),
   };
 }
@@ -1113,6 +1117,7 @@ resolver.define('decisionRegister', async ({ payload }) => {
   const read = commentReader();
   const run = limiter();
   const chains = [];
+  const unread = []; // an issue whose comments or ledger didn't read is named, so the export never looks complete without it
   const perIssue = await Promise.all(issues.map(async (issue) => {
     try {
       const overlay = overlayOf(issue);
@@ -1125,11 +1130,11 @@ resolver.define('decisionRegister', async ({ payload }) => {
         history: historyOf(d.id).map(historyLine).join('; '), edits: records.filter((r) => r.commentId === d.id).length,
         because: clauseOf(d.text, 'because'), notTaken: clauseOf(d.text, 'not taken'), specSaid: clauseOf(d.text, 'spec said'), settles: d.settles ? firstLine(d.settles.text) : '', source: overlay.sources?.[d.id]?.url ?? '',
       }));
-    } catch { return []; }
+    } catch { unread.push(issue.key); return []; }
   }));
   const broken = chains.find((c) => !c.ok);
   const chain = { ok: !broken, records: chains.reduce((n, c) => n + c.records, 0), brokenAt: broken ? { key: broken.key, index: broken.brokenAt } : null };
-  return { projects, rows: perIssue.flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), more, chain };
+  return { projects, rows: perIssue.flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), more, chain, ...unreadError(unread) };
 });
 // The decision is what is left once its Because and Not taken are read out (clauseOf, shared with the panel).
 const decisionText = (text) => firstLine(withoutClauses(text)).replace(/\.$/, '');

@@ -5,7 +5,7 @@ export const STATE_WORDS = { open: 'Open', blocked: 'Blocked', decided: 'Decided
 // The /decided usage, one line for Slack's reply and the Channels footer.
 export const decidedUsage = (key) => `/decided ${key} what was decided. Because: why. Not taken: the other option. Spec said: the old words it replaces.`;
 
-const LABEL = /^\s*\*\*\s*(open|open question|question|blocked|blocker|decided|decision|decide|done|next|concluded|conclusion)\s*:?\s*\*\*\s*:?\s*/i;
+export const LABEL = /^\s*\*\*\s*(open|open question|question|blocked|blocker|decided|decision|decide|done|next|concluded|conclusion)\s*:?\s*\*\*\s*:?\s*/i;
 const KEY = { open: 'open', 'open question': 'open', question: 'open', blocked: 'blocked', blocker: 'blocked', decided: 'decided', decision: 'decided', decide: 'decided', done: 'done', next: 'next', concluded: 'concluded', conclusion: 'concluded' };
 
 // The state a comment's own text declares, and the text after the label.
