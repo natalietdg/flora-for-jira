@@ -77,7 +77,9 @@ async function readComments(issueKey, client = api.asUser()) {
     comments.push(...(page.comments ?? []));
     if (!page.comments?.length || comments.length >= (page.total ?? 0)) break;
   }
+  const seen = new Set();
   comments.reverse(); // back to oldest first, the order every reader expects
+  comments.splice(0, comments.length, ...comments.filter((c) => !seen.has(c.id) && seen.add(c.id))); // a comment posted mid-read shifts the pages: keep it once
   return comments.map((c) => ({
     id: c.id,
     author: c.author?.displayName ?? 'Unknown',
