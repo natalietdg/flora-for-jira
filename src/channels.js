@@ -89,7 +89,7 @@ export async function pairSlack({ accountId, name, slackUserId, appName = '' }) 
     await kvs.delete(codeKey(id));
     id = issued.slackUserId;
     pending = issued.pending ?? null;
-  } else if (!SLACK_ID.test(id)) return { error: '6-character code or member ID' };
+  } else return { error: '6-character code from /decided in Slack' }; // a member ID anyone can copy proves nothing
   await kvs.delete(workspaceKey(accountId)); // a new link learns its workspace again, from the code or the next /decided
   if (pending?.teamDomain) await rememberWorkspace(accountId, pending.teamDomain);
   await kvs.set(pairKey(id), { accountId, name });

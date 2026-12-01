@@ -150,7 +150,7 @@ describe('plain labels', () => {
     const code = await channels.issuePairCode('U0SHARE03', { issueKey: 'KAN-9', text: 'ship', teamDomain: 'acme' });
     await channels.pairSlack({ accountId: 'nat', name: 'Natalie', slackUserId: code });
     expect((await channels.channelSettings('nat')).linked).toBe('Linked to Slack · acme.slack.com');
-    await channels.pairSlack({ accountId: 'sam', name: 'Sam', slackUserId: 'U0SAMSAM1' });
+    await channels.pairSlack({ accountId: 'sam', name: 'Sam', slackUserId: await channels.issuePairCode('U0SAMSAM1', null) });
     expect((await channels.channelSettings('sam')).linked).toBe('Linked to Slack');
     expect((await channels.channelSettings('lee')).linked).toBeNull();
   });

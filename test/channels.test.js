@@ -52,7 +52,7 @@ describe('pairing codes', () => {
     const { issuePairCode, pairSlack } = await import('../src/channels.js');
     const code = await issuePairCode('U0HELD99', { issueKey: 'KAN-9', text: 'ship Friday' });
     expect(await pairSlack({ accountId: 'acc-4', name: 'Kim', slackUserId: code })).toEqual({ slackUserId: 'U0HELD99', pending: { issueKey: 'KAN-9', text: 'ship Friday' } });
-    expect(await pairSlack({ accountId: 'acc-4', name: 'Kim', slackUserId: 'U0HELD99' })).toEqual({ slackUserId: 'U0HELD99' });
+    expect((await pairSlack({ accountId: 'acc-4', name: 'Kim', slackUserId: 'U0HELD99' })).error).toMatch(/code/); // round 29: a member ID anyone can copy never pairs
   });
   it('remembers the person\'s page once and serves it for deep links', async () => {
     const { rememberHome, homeUrl } = await import('../src/channels.js');

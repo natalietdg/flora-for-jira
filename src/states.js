@@ -522,9 +522,10 @@ export function registerFileName({ from = '', to = '', today }) {
 // With the ledger's chain: "chain verified · N edits", or where it broke, so a rewritten history is named in the file.
 // `edits` counts the edits on the rows in the file, so the cover's numbers describe the same rows.
 const chainClause = (chain, edits) => (!chain ? '' : chain.ok ? ` · chain verified · ${edits} edit${edits === 1 ? '' : 's'}` : ` · chain broken at ${chain.brokenAt?.key ?? 'a record'} record ${(chain.brokenAt?.index ?? 0) + 1}`);
-/** @param {{ from?: string, to?: string, generatedAt: string, by: string, rows: number, edits?: number, sha256: string, chain?: any }} args */
-export function registerCover({ from = '', to = '', generatedAt, by, rows, edits = 0, sha256, chain = null }) {
-  return `# Flora decision register · range ${from || 'start'} to ${to || generatedAt.slice(0, 10)} · generated ${generatedAt} · by ${by} · ${rows} row${rows === 1 ? '' : 's'}${chainClause(chain, edits)} · sha256 of the rows below ${sha256}`;
+// `gaps` names what the export left out (issues not read, a search cut at its cap), so a partial file never reads as whole.
+/** @param {{ from?: string, to?: string, generatedAt: string, by: string, rows: number, edits?: number, sha256: string, chain?: any, gaps?: string }} args */
+export function registerCover({ from = '', to = '', generatedAt, by, rows, edits = 0, sha256, chain = null, gaps = '' }) {
+  return `# Flora decision register · range ${from || 'start'} to ${to || generatedAt.slice(0, 10)} · generated ${generatedAt} · by ${by} · ${rows} row${rows === 1 ? '' : 's'}${chainClause(chain, edits)}${gaps ? ` · incomplete: ${gaps}` : ''} · sha256 of the rows below ${sha256}`;
 }
 // One line per edit of Source, Owner or Affects: who changed it, when, from what, to what.
 export function historyLine(entry) {

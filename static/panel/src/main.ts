@@ -1106,7 +1106,9 @@ function teamSection(): HTMLElement {
 }
 // The decision register: every Decided in your projects, filtered by project and date, one CSV away. Read on first open.
 interface DecisionRow { key: string; issueType: string; summary: string; project: string; text: string; who: string; recordedBy?: string; at: string; because: string; notTaken: string; specSaid?: string; settles: string; source: string; history: string; edits?: number }
-let register: { projects: string[]; rows: DecisionRow[]; error?: string; chain?: Chain } | null = null;
+let register: { projects: string[]; rows: DecisionRow[]; error?: string; more?: boolean; chain?: Chain } | null = null;
+// What the register left out, said on screen and on the CSV cover.
+const registerGaps = (): string => [register?.rows.length ? register.error : '', register?.more ? 'only the 200 most recently updated issues were searched' : ''].filter(Boolean).join(' · ');
 let registerOpen = false;
 // The filter is kept per viewer across reloads, so a cut is never silently replaced by all time.
 const REGISTER_FILTER_KEY = 'flora:register-filter';
@@ -1128,7 +1130,7 @@ async function downloadCsv(rows: DecisionRow[]): Promise<void> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
   const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
   const generatedAt = new Date().toISOString();
-  const cover = registerCover({ from: registerFilter.from, to: registerFilter.to, generatedAt, by: discussion?.me.displayName ?? 'unknown', rows: rows.length, edits: rows.reduce((n, r) => n + (r.edits ?? 0), 0), sha256, chain: register?.chain ?? null });
+  const cover = registerCover({ from: registerFilter.from, to: registerFilter.to, generatedAt, by: discussion?.me.displayName ?? 'unknown', rows: rows.length, edits: rows.reduce((n, r) => n + (r.edits ?? 0), 0), sha256, chain: register?.chain ?? null, gaps: registerGaps() });
   const blob = new Blob(['\ufeff', `${cover}\r\n${body}`], { type: 'text/csv;charset=utf-8' }); // the BOM tells Excel it is UTF-8; it sits outside the hashed rows
   const a = el('a'); a.href = URL.createObjectURL(blob); a.download = registerFileName({ from: registerFilter.from, to: registerFilter.to, today: generatedAt.slice(0, 10) });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -1140,7 +1142,8 @@ function registerSection(): HTMLElement {
   box.append(el('summary', undefined, register ? `Decision register · ${rows.length}` : 'Decision register'));
   if (!registerOpen) return box;
   if (register === null) { box.append(el('p', 'small muted', 'Reading your projects…')); return box; }
-  if (register.error) { box.append(el('p', 'small error', `${register.error} · reload to retry`)); return box; }
+  if (register.error && !register.rows.length) { box.append(el('p', 'small error', `${register.error} · reload to retry`)); return box; }
+  if (registerGaps()) box.append(el('p', 'small error', `Incomplete · ${registerGaps()} · reload to retry`)); // one unreadable issue never hides the rest
   const filters = el('div', 'register-filters');
   const project = el('select', 'pick'); project.setAttribute('aria-label', 'Project');
   project.append(new Option('All projects', ''), ...register.projects.map((k) => new Option(k, k, false, registerFilter.project === k)));
@@ -1904,7 +1907,7 @@ function channelsMine(): HTMLElement {
   block.append(el('p', 'label', 'Channels'));
   const status = el('p', 'small', demo() ? 'Linked to Slack · paymentsteam.slack.com' : 'Checking…');
   status.setAttribute('aria-live', 'polite');
-  const code = field('Slack code or member ID', 'text'); code.title = 'Slack profile → ⋯ → Copy member ID';
+  const code = field('Slack code', 'text'); code.title = 'Run /decided in Slack to get a code';
   const found = el('p', 'small'); found.hidden = true;
   // Linked shows Unlink me; not linked shows the code field and Link.
   const setLinked = (linked: boolean): void => { for (const n of [code, link]) n.style.display = linked ? 'none' : ''; unlink.style.display = linked ? '' : 'none'; }; // .link sets display, so hidden alone would lose
