@@ -2,7 +2,7 @@
 // write and never fail the action. Slack can also call back in (a slash command, a button) through the web trigger;
 // each person pairs their own Slack member ID here, so who-is-who is never inferred from a name or an email.
 import api, { route, webTrigger } from '@forge/api';
-import { kvs } from '@forge/kvs'; // named: the default import is undefined once bundled
+import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const CHANNELS = 'channels'; // secret: { slackUrl, teamsUrl, signingSecret, siteUrl, homeUrl }
@@ -37,6 +37,31 @@ async function writeSharedPair(accountId, value) {
     const res = await api.asUser().requestJira(sharedPairRoute(accountId), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
     if (!res.ok) console.warn(`shared pairing not written: Jira ${res.status} ${(await res.text()).slice(0, 200)}`);
   } catch (e) { console.warn(`shared pairing not written: ${e.message}`); }
+}
+
+// On uninstall: every person paired here loses the shared property this app wrote. One the sister app wrote stays.
+// Runs as the app (no user on uninstall); Forge gives it 55 s, so it stops starting deletes after `budgetMs`.
+export async function forgetSharedPairs(appName, budgetMs = 45000) {
+  const started = Date.now();
+  let removed = 0, kept = 0, failed = 0, cursor;
+  do {
+    let query = kvs.query().where('key', WhereConditions.beginsWith('slack:pair:')).limit(100);
+    if (cursor) query = query.cursor(cursor);
+    const page = await query.getMany();
+    for (const { key } of page.results ?? []) {
+      if (Date.now() - started > budgetMs) return { removed, kept, failed, cut: true };
+      const accountId = key.slice('slack:pair:'.length);
+      try {
+        const res = await api.asApp().requestJira(sharedPairRoute(accountId));
+        const value = res.ok ? (await res.json()).value : null;
+        if (value?.from !== appName) { kept += 1; continue; }
+        const gone = await api.asApp().requestJira(sharedPairRoute(accountId), { method: 'DELETE' });
+        if (gone.ok) removed += 1; else { failed += 1; console.warn(`shared pairing not removed: Jira ${gone.status}`); }
+      } catch (e) { failed += 1; console.warn(`shared pairing not removed: ${e.message}`); }
+    }
+    cursor = page.nextCursor;
+  } while (cursor);
+  return { removed, kept, failed, cut: false };
 }
 
 export async function channelSettings(accountId, appName = '') {

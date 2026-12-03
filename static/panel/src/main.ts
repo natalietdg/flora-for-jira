@@ -1912,7 +1912,7 @@ function paint(): void {
     seed.addEventListener('click', async () => {
       seed.disabled = true;
       seed.textContent = 'Creating…';
-      type SeedResult = { key?: string; dependent?: string; unmarked?: string; error?: string; more?: boolean; progress?: { done: number; total: number } };
+      type SeedResult = { key?: string; dependent?: string; unmarked?: string; page?: { url?: string | null; error?: string } | null; error?: string; more?: boolean; progress?: { done: number; total: number } };
       let result: SeedResult = {};
       for (let step = 0, fails = 0; step < 30; step += 1) {
         try { result = (await invoke('seedSample', { projectKey })) as SeedResult; } catch { result = { error: 'Flora took too long' }; }
@@ -1928,6 +1928,8 @@ function paint(): void {
       if (result.more || !result.key) { seed.textContent = 'Not finished · press to resume'; seed.disabled = false; return; }
       const created = el('p', 'muted'); created.append('Created ', issueLink(result.key), ' (marked)');
       if (result.unmarked) created.append(' and ', issueLink(result.unmarked), ' (unmarked)');
+      if (result.page?.url) { const a = el('a', 'row-link', 'its spec page ↗'); a.href = result.page.url; a.target = '_blank'; a.rel = 'noopener'; created.append(', with ', a); }
+      else if (result.page?.error) created.append(`. ${result.page.error}.`);
       seed.replaceWith(created);
     });
     parts.push(seed);

@@ -11,7 +11,7 @@ import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SA
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
 import { issueChanges, issueKeysOnPage, jqlQueriesOnPage, pageText, prdBaseline, prdLine, withScheduledSlips, withSpecSaid } from './prd.js';
-import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
+import { channelSettings, forgetSharedPairs, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
 // A full overlay comes back to the panel as an error line instead of a failed call.
@@ -879,6 +879,12 @@ resolver.define('prdStillHolds', async ({ payload, context }) => {
   return prdState(pageId);
 });
 
+// Uninstall: Forge's preUninstall trigger, as the app. Removes the Slack pairing this app left on each person's Jira profile.
+export async function preUninstall() {
+  const result = await forgetSharedPairs('Flora');
+  console.log(`uninstall cleanup: ${result.removed} shared pairings removed, ${result.kept} kept, ${result.failed} failed${result.cut ? ', cut short by time' : ''}`);
+  return result;
+}
 export async function morningDigest() {
   try { await backfillAnchored(); } catch (e) { console.warn(`floraAnchored backfill: ${e.message}`); } // never blocks the digest
   try { await checkDesigns(); } catch (e) { console.warn(`design check: ${e.message}`); }
@@ -1391,7 +1397,32 @@ const SEED_BUDGET_MS = 12000;
 const DEPENDENT_SUMMARY = 'Webhook retries';
 const seedKey = (projectKey) => `seed:${projectKey}`; // → { dependent, key, unmarked } while a seed is unfinished
 const KEYS_SUMMARY = 'Idempotency keys';
-const SEED_TOTAL = 4 + sampleComments().length + 2 + 1 + sampleUnmarked().length; // issues and link, thread, picks and follow-up, unmarked issue and its thread
+const SEED_TOTAL = 5 + sampleComments().length + 2 + 1 + sampleUnmarked().length; // issues, link and spec page, thread, picks and follow-up, unmarked issue and its thread
+// The sample's spec page: it names the sample's issues, so its line counts the decisions the thread posts after it.
+// The rollout section says what the thread later decides against (5 retries, own webhook budget, 1%).
+const SPEC_TITLE = 'Payout retries spec';
+function specPageStorage(key, dependent) {
+  const row = (k, summary) => `<li><a href="/browse/${k}">${k}</a> · ${summary}</li>`;
+  return '<p>A sample spec created by Flora. The line under the title counts what changed in the Jira work below since this version.</p>'
+    + `<h2>Work</h2><ul>${row(key, SAMPLE_SUMMARY)}${row(dependent, DEPENDENT_SUMMARY)}</ul>`
+    + '<h2>Rollout</h2><p>Failed payouts retry up to 5 times with backoff.</p><p>Webhook retries keep their own budget.</p><p>Production starts at 1%.</p>';
+}
+// Space: the one the caller names, else the spaces of pages this person recently changed, the first they can add a page to.
+async function createSpecPage(spaceId, key, dependent) {
+  const title = `${SPEC_TITLE} (sample ${new Date().toISOString().slice(0, 16).replace('T', ' ')})`; // the minute keeps a second sample's title unique
+  const create = (id) => api.asUser().requestConfluence(route`/wiki/api/v2/pages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spaceId: id, status: 'current', title, body: { representation: 'storage', value: specPageStorage(key, dependent) } }) });
+  try {
+    let res = spaceId ? await create(spaceId) : null;
+    if (!res?.ok) {
+      const recent = await api.asUser().requestConfluence(route`/wiki/api/v2/pages?limit=25&sort=-modified-date`);
+      const spaceIds = [...new Set((recent.ok ? (await recent.json()).results ?? [] : []).map((pg) => pg.spaceId).filter(Boolean))];
+      for (const id of spaceIds) { res = await create(id); if (res.ok) break; }
+    }
+    if (!res?.ok) return { error: 'No Confluence space you can add pages to, so there is no spec page' };
+    const page = await res.json();
+    return { id: String(page.id), title, url: page._links?.webui ? `${page._links.base ?? ''}${page._links.webui}` : null };
+  } catch (e) { console.warn(`sample spec page: ${e.message}`); return { error: 'Confluence did not answer, so there is no spec page' }; }
+}
 const plainDoc = (text) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 // A sample an earlier seed left half made in the last two days: the newest one, when it has no picks saved or lacks the
 // follow-up comment that ends the thread; and the dependent it links to (or, before the link, the issue created just before it).
@@ -1419,7 +1450,7 @@ async function moveToDone(issueKey) {
   const toDone = res.ok ? ((await res.json()).transitions ?? []).find((t) => t.to?.statusCategory?.key === 'done') : null;
   if (toDone) await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/transitions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ transition: { id: toDone.id } }) });
 }
-async function seedStep(projectKey) {
+async function seedStep(projectKey, spaceId = null) {
   const started = Date.now();
   const inTime = () => Date.now() - started < SEED_BUDGET_MS;
   const me = await currentUser();
@@ -1446,6 +1477,13 @@ async function seedStep(projectKey) {
   const self = await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=issuelinks`);
   // Jira reads a Blocks link as 'inward blocks outward': the dependent is inward, so the sample 'is blocked by' it.
   if (!linksOf(self.ok ? await self.json() : {}).some((l) => l.key === dependent)) await post(route`/rest/api/3/issueLink`, { type: { name: 'Blocks' }, inwardIssue: { key: dependent }, outwardIssue: { key } }, `linking ${key} to ${dependent}`);
+  done += 1;
+  // Before the thread, so the decisions it posts land after the page's first version and count on its line.
+  if (!job.page) {
+    if (!inTime()) return more();
+    job.page = await createSpecPage(spaceId, key, dependent);
+    await save();
+  }
   done += 1;
   // The thread goes on from the comments already there, in order, so a cut-off seed never repeats one.
   const thread = sampleComments(dependent, keys);
@@ -1495,10 +1533,10 @@ async function seedStep(projectKey) {
     done += 1;
   }
   await kvs.delete(seedKey(projectKey));
-  return { key, dependent, unmarked: job.unmarked, progress: { done, total: SEED_TOTAL } };
+  return { key, dependent, unmarked: job.unmarked, page: job.page ?? null, progress: { done, total: SEED_TOTAL } };
 }
 resolver.define('seedSample', async ({ payload }) => {
-  try { return await seedStep(payload.projectKey); } catch (e) { return { error: e.message }; }
+  try { return await seedStep(payload.projectKey, payload.spaceId ?? null); } catch (e) { return { error: e.message }; }
 });
 
 export const handler = resolver.getDefinitions();

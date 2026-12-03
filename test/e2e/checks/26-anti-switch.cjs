@@ -26,7 +26,7 @@ module.exports = [
   { name: 'daniel-04 Changed under you stays first and compact', route: '?demo=focus', viewport: D, run: async (page, t) => {
     // Round 31 (design #9): two lines per row, what and its action, then the evidence.
     const lines = await page.locator('section.changed .changed-row').evaluateAll((rows) => rows.map((r) => [r.querySelector('.focus-top'), r.querySelector('p.small')].map((p) => Math.round(p.getBoundingClientRect().height))));
-    t.expect(lines.every(([top, evidence]) => top <= 32 && evidence <= 20), 'one top line and one evidence line per row at 1280', lines);
+    t.expect(lines.every(([top, evidence]) => top <= 32 && evidence <= 24), 'one top line and one evidence line per row at 1280', lines); // 24: an evidence link is a 24px target (FB2)
   } },
   { name: 'weijie-05 Drop it asks for a reason and keeps it', route: '?demo=focus', viewport: D, run: async (page, t) => {
     const row = page.locator('section.changed .changed-row', { hasText: 'PAY-377' });

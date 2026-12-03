@@ -179,7 +179,13 @@ modules:
     - key: flora-morning-digest
       function: morningDigest
       interval: day
+  # Uninstall: removes the Slack pairing Flora wrote on each person's Jira profile (petal-slack-member).
+  preUninstall:
+    - key: flora-uninstall-cleanup
+      function: preUninstall
   function:
+    - key: preUninstall
+      handler: index.preUninstall
     - key: morningDigest
       handler: index.morningDigest
     - key: onIssueEvent

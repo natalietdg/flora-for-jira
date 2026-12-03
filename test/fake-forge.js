@@ -7,7 +7,7 @@ export const secrets = {};
 export const T = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00.000+0000`;
 export const adf = (text) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 export const jira = { properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [] };
-const FRESH = () => ({ pages: {}, statuses: [], properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], hiddenProjects: [], userHiddenProjects: [], me: null, keepPosts: false, failComments: [], calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
+const FRESH = () => ({ userProps: {}, spaces: { recent: [], writable: [] }, pages: {}, statuses: [], properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], hiddenProjects: [], userHiddenProjects: [], me: null, keepPosts: false, failComments: [], calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
 const respond = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // `calls` logs each request as it starts and each comment read as it finishes, so a test can see what ran in parallel.
@@ -16,6 +16,13 @@ export const requestJira = vi.fn(async (path, init = {}) => {
   jira.clock += jira.latency; // a fake clock: each Jira call costs `latency` ms, for tests of the 25 s limit
   await tick();
   if (jira.delayMs) await new Promise((r) => setTimeout(r, jira.delayMs)); // real wall time per call, for profiling waves
+  const userProp = /^\/rest\/api\/3\/user\/properties\/([\w-]+)\?accountId=([\w:-]+)$/.exec(path); // userProps: `${accountId}/${key}` → value
+  if (userProp) {
+    const at = `${userProp[2]}/${userProp[1]}`;
+    if (init.method === 'PUT') { jira.userProps[at] = JSON.parse(init.body); return respond(200, {}); }
+    if (init.method === 'DELETE') { const had = at in jira.userProps; delete jira.userProps[at]; return respond(had ? 204 : 404, {}); }
+    return at in jira.userProps ? respond(200, { key: userProp[1], value: jira.userProps[at] }) : respond(404, {});
+  }
   if (path.startsWith('/rest/api/3/myself')) return jira.me ? respond(200, jira.me) : respond(404, {});
   if (init.method === 'POST' && /^\/rest\/api\/3\/issue(\?|$)/.test(path)) {
     const { project, summary } = JSON.parse(init.body).fields;
@@ -72,8 +79,17 @@ const asReader = (path, init) => {
   return key && (jira.userHiddenProjects ?? []).includes(key) ? respond(404, {}) : requestJira(path, init);
 };
 // Confluence: pages by id with a storage body and version; the Policy receipts property when a test sets one.
-export const requestConfluence = vi.fn(async (path) => {
+// spaces.recent: space ids of the pages the reader recently changed; spaces.writable: the ones they can add a page to.
+export const requestConfluence = vi.fn(async (path, init = {}) => {
   await tick();
+  if (init.method === 'POST' && path === '/wiki/api/v2/pages') {
+    const { spaceId, title, body } = JSON.parse(init.body);
+    if (!jira.spaces.writable.includes(spaceId)) return respond(403, { errors: [{ title: 'Not permitted to create a page' }] });
+    const id = String(9000 + Object.keys(jira.pages).length);
+    jira.pages[id] = { title, spaceId, storage: body.value, version: 1, versionAt: '2026-11-01T00:00:00.000Z' }; // before the fake's comments
+    return respond(200, { id, title, _links: { base: 'https://site.example/wiki', webui: `/spaces/${spaceId}/pages/${id}` } });
+  }
+  if (path.startsWith('/wiki/api/v2/pages?')) return respond(200, { results: jira.spaces.recent.map((spaceId, i) => ({ id: String(100 + i), spaceId })) });
   const prop = /\/wiki\/api\/v2\/pages\/(\d+)\/properties\?key=([\w-]+)/.exec(path);
   if (prop) { const v = jira.pages[prop[1]]?.properties?.[prop[2]]; return respond(200, { results: v === undefined ? [] : [{ key: prop[2], value: v }] }); }
   const ops = /\/wiki\/api\/v2\/pages\/(\d+)\/operations/.exec(path);

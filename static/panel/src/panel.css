@@ -310,7 +310,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .demo-note { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 3px; background: var(--fg); color: var(--bg); font-size: 13px; max-width: calc(100vw - 32px); }
 .error-note { background: var(--ds-background-danger-bold, var(--blocked)); color: var(--on-bold); }
 .row-link { overflow-wrap: anywhere; min-width: 0; }
-.prd-row .row-link { display: inline-flex; align-items: center; min-height: 24px; } /* Why this: a 24px target */
+a.key, .row-link { display: inline-flex; align-items: center; min-height: 24px; } /* every link: a 24px target */
 /* Phones: every control is at least 32px tall to tap. */
 @media (max-width: 600px), (max-height: 500px), (pointer: coarse) {
   .link, .row-edit, a.key, .hero-q, .row-link, .prd-row .row-link { display: inline-flex; align-items: center; min-height: 32px; }
@@ -346,7 +346,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .changed-row .focus-text { flex: 1 1 200px; min-width: 0; }
 .changed-row .focus-top > .link { margin-left: auto; }
 .changed-row .small { margin: 0; }
-.changed-done { box-sizing: border-box; min-height: 70px; display: flex; align-items: center; margin: 0 0 4px; padding: 12px 16px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); } /* holds a two-line row's height */
+.changed-done { box-sizing: border-box; min-height: 72px; display: flex; align-items: center; margin: 0 0 4px; padding: 12px 16px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); } /* holds a two-line row's height */
 /* Phones: the action shares the lozenge line, the text gets its own line, so Your list stays above the fold. */
 @media (max-width: 480px) { .changed-row .focus-text { flex-basis: 100%; order: 2; } }
 .drop-reason { display: inline-flex; gap: 6px; margin-left: auto; }

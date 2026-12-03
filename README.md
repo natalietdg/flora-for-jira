@@ -72,7 +72,7 @@ forge register "Flora" --accept-terms   # once, rewrites app.id in manifest.yml
 forge lint && forge deploy && forge install      # Jira, your dev site
 ```
 
-On an issue with no comments the panel offers **Create sample issue**: a forty-comment thread, a dependent issue it is blocked by, and a second unmarked thread. The first decision rests on `MAX_RETRIES`, a later hotfix comment says "PR #231 sets MAX_RETRIES=5", and the decision touches the dependent. You report the created issues, so on a brand-new site My focus shows Anchor changed and Needs review at once.
+On an issue with no comments the panel offers **Create sample issue**: a forty-comment thread, a dependent issue it is blocked by, and a second unmarked thread. The first decision rests on `MAX_RETRIES`, a later hotfix comment says "PR #231 sets MAX_RETRIES=5", and the decision touches the dependent. It also creates a spec page, "Payout retries spec", that names the sample issue and the dependent, in the first space of a page you recently worked in that lets you add pages; its line then counts the thread's decisions ("Since v1: 2 decisions"). With no such space the panel says so and the issues are still created. You report the created issues, so on a brand-new site My focus shows Anchor changed and Needs review at once.
 
 Demo without Jira: `cd static/panel && npx vite preview` then `/?demo`, `/?demo=unlabelled`, `/?demo=focus`.
 
@@ -85,7 +85,7 @@ From `manifest.yml`:
 | `read:jira-work`, `write:jira-work` | reading comments, links and the changelog; writing comments and issue properties |
 | `read:jira-user` | who is looking (`/rest/api/3/myself`) |
 | `storage:app` | edit history chain, channel webhooks, Slack pairings |
-| `read:page:confluence`, `write:page:confluence` | the `petal-decisions` property on a touched page |
+| `read:page:confluence`, `write:page:confluence` | the `petal-decisions` property on a touched page; the sample's spec page, in a space you recently worked in |
 | `write:comment:confluence` | the footer comment on a touched page, and on Still complies |
 | `read:graph:issue:jira`, `read:graph:pull-request:external` | PRs waiting on your review: the pull requests Jira links to your issues, through the Teamwork Graph |
 
@@ -102,11 +102,12 @@ My focus is one resolver call. Searches follow Jira's page cursor (up to 100 iss
 - **Edit history.** Every edit to Source, Owner, Affects, Anchors, Answers, Mark as and Superseded is kept in full in Forge app storage, which Jira users cannot write, hash-chained per issue. The issue property keeps the last 20 as a mirror, and the panel warns if the mirror differs. The CSV cover line carries "chain verified · N records" and the file has a "Recorded by" column.
 - **Spec said.** End a decision with "Spec said: the old words" and the spec page's line shows it as a change against the spec, matched to the approved version's exact text. Words that are not on the page are shown as the recorder's claim and not counted.
 - **On the page.** A touched Confluence page gets a footer comment and a `petal-decisions` property that the Policy review board reads. Policy review writes `policy-review-flags` on merge; Flora reads it for Page changed.
-- **In Forge storage.** Also the channel webhooks and signing secret (as a Forge secret), Slack pairings and 15-minute pairing codes, one claim per decision and Still holds date for the anchor @mention, and the digest's last signature with one claim per day, so neither repeats itself.
+- **On the person's Jira profile.** A Slack pairing is also saved as the `petal-slack-member` user property, so Policy review can offer it back. On uninstall Flora's `preUninstall` trigger removes the ones Flora wrote; one Policy review wrote stays.
+- **In Forge storage.** Also the channel webhooks and signing secret (as a Forge secret), the admin's Figma token (as a Forge secret, never sent back to the page or logged), Slack pairings and 15-minute pairing codes, one claim per decision and Still holds date for the anchor @mention, and the digest's last signature with one claim per day, so neither repeats itself.
 
 ## Outbound
 
-The only outbound addresses are the webhooks you paste. Manifest excerpt:
+The outbound addresses are the webhooks you paste and, once an admin saves a Figma token, `api.figma.com` (Design changed reads each linked frame's versions and content once a day). Manifest excerpt:
 
 ```yaml
 permissions:
@@ -116,6 +117,7 @@ permissions:
         - address: https://hooks.slack.com
         - address: '*.webhook.office.com'
         - address: '*.logic.azure.com'
+        - address: https://api.figma.com
 ```
 
 Inbound is one web trigger, `slack-events`. Slack signs every request with the app's signing secret and nothing is read from a request that fails the check (403 with no secret set, 401 on a missing, stale or bad signature).

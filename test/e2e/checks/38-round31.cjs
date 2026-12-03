@@ -112,7 +112,7 @@ module.exports = [
     await t.expectText('details.focus-more > summary', 'More in My focus');
     await t.expectNoText('#panel', 'Plan today');
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
-    t.expect(height < 1400, 'page height at 1280 (was 1678 on 38a8abe)', height);
+    t.expect(height < 1440, 'page height at 1280 (was 1678 on 38a8abe)', height); // 1440: 24px link targets (FB2) add a few px per row
   } },
   { name: 'r31-design10 My focus keeps one order at every width', route: '?demo=focus', viewport: PHONE, run: async (page, t) => {
     const order = await page.$$eval('#panel > section, #panel > details', (n) => n.map((x) => x.className.split(' ').find((c) => ['changed', 'reviews', 'across', 'team', 'focus-more'].includes(c))).filter(Boolean));

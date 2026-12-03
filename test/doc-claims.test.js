@@ -64,6 +64,13 @@ describe('docs claim only what the code does', () => {
   it('no retired claim is back', () => {
     expect(RETIRED.filter((p) => allDocs.includes(p))).toEqual([]);
   });
+  it('README Outbound lists every egress address in manifest.yml', () => {
+    const egress = [...code.manifest.split('backend:')[1].split(/\n\s*scopes:/)[0].matchAll(/address: '?([^'\n]+)'?/g)].map((m) => m[1]);
+    const outbound = docs['README.md'].split('## Outbound')[1].split('\n## ')[0];
+    expect(egress.length).toBeGreaterThan(0);
+    expect(egress.filter((a) => !outbound.includes(a))).toEqual([]);
+    expect(outbound).not.toMatch(/only outbound addresses are the webhooks/);
+  });
   it('the ticket card and My focus use the same word for an anchor change', () => {
     const cardWord = /A card whose anchor changed shows "([^·"]+?) ·/.exec(docs['README.md'])?.[1];
     expect(cardWord).toBeTruthy();
