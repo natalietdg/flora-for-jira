@@ -150,4 +150,14 @@ module.exports = [
   { name: 'r31-design22 the glance drops its filler line', route: '?demo=glance', viewport: [400, 600], run: async (page, t) => {
     await t.expectNoText('#panel', 'The full discussion is in the Flora panel');
   } },
+  { name: 'r31-design23 a cleared row leaves a recorded line in its place for 5 s, so the list does not jump', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    const below = () => page.locator('section.across').evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    const before = await below();
+    await page.locator('section.changed .changed-row', { hasText: 'PAY-405' }).locator('button', { hasText: 'Mark unaffected' }).click();
+    await t.expectText('section.changed .changed-done', 'Mark unaffected recorded');
+    const during = await below();
+    t.expect(before === during, 'Your list does not move while the line shows (was 46 px up)', [before, during]);
+    await page.waitForTimeout(5500);
+    t.expect(await t.count('section.changed .changed-done') === 0, 'line gone after 5 s', await t.count('section.changed .changed-done'));
+  } },
 ];
