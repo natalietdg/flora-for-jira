@@ -46,7 +46,7 @@ Open Rovo chat, pick the **Flora context** agent and type each prompt as written
 | Prompt | Action it runs | What the answer contains |
 |---|---|---|
 | `What was decided on <MAIN>?` | get-issue-states | The two decisions above, each with who and when, the not-taken options ("5, and a separate webhook budget"; "1%"), and that the first one settles "do webhook retries share this budget or get their own?" |
-| `What is my focus today?` | get-my-focus | Your Today, Tomorrow and Later lanes (empty until you place items), then Your list in the same order as the page. `<MAIN>` leads, with its other items in "+N more". |
+| `What is my focus today?` | get-my-focus | Your list in the same order as the My focus page, stuck first. `<MAIN>` leads, with its other items in "+N more". |
 | `Record this Slack decision on <MAIN>: the runbook lives in the Payouts space. Not taken: the team wiki.` | record-decision | Rovo asks you to confirm, then replies "Recorded on `<MAIN>` as Decided". The panel shows a new Decided card in your name with NOT TAKEN "the team wiki". |
 
 The agent answers only from marked states. If an issue has none, it says the discussion has no marked states yet.

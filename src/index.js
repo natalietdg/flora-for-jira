@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { getAppContext, route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, LABEL, capital, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, focusOnDay, localDay, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, ownerMentions, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses, withPeople } from './states.js';
+import { ALERT_MARK, LABEL, capital, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, ownerMentions, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses, withPeople } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
@@ -288,6 +288,7 @@ async function refreshIndex(issueKey, comments, overlay, client = api.asUser(), 
   try {
     const states = statesOf(comments, overlay);
     const named = await briefsOf(blockedKeys(states.blocked, issueKey), client);
+    if ([...named.values()].some((b) => b.hidden)) return; // this reader can't see a blocker's status: the index is shared, so leave it to a reader who can
     const next = stateIndex(states, overlay, { isDone: (k) => named.get(k)?.category === 'done', isKnown: (k) => !named.get(k)?.missing });
     const res = await client.requestJira(route`/rest/api/3/issue/${issueKey}/properties/${INDEX_PROPERTY}`);
     const current = res.ok ? (await res.json()).value : null;
@@ -450,13 +451,13 @@ async function waitingRows(me, read = commentReader(), cap = Infinity) {
   const { issues, error } = await searchAll(WAITING_JQL, 'summary,status,assignee,issuelinks', { properties: `${PROPERTY},flora-states`, expand: 'changelog' });
   if (error) return { rows: [], error: `${error} searching your issues` };
   const unread = [];
-  const skipped = issues.filter((issue, i) => i >= cap && !nothingMarked(issue)).length; // watched issues count too: the page asks again for these
+  const unreadKeys = issues.filter((issue, i) => i >= cap && !nothingMarked(issue)).map((issue) => issue.key); // watched issues count too: the page asks again for these
   const loaded = await Promise.all(issues.map(async (issue, i) => {
     try {
       return { ...brief(issue), links: linksOf(issue), linkLog: linkLogOf(issue), comments: nothingMarked(issue) || i >= cap ? [] : await read(issue.key), overlay: overlayOf(issue) };
     } catch { unread.push(issue.key); return null; }
   }));
-  return { rows: waitingOn((await me).accountId, loaded.filter(Boolean)), pending: skipped, ...unreadError(unread) };
+  return { rows: waitingOn((await me).accountId, loaded.filter(Boolean)), unreadKeys, ...unreadError(unread) };
 }
 // Issues whose comments could not be read, as an error the page shows (and never caches) instead of missing rows.
 const unreadError = (keys) => (keys.length ? { error: `Could not read ${[...keys].sort().join(', ')}` } : {});
@@ -487,7 +488,7 @@ resolver.define('concludedWeek', async () => {
 const MINE_OPEN_JQL = '(assignee = currentUser() OR reporter = currentUser()) AND statusCategory != Done ORDER BY updated DESC';
 const blockersOf = (issue) => linksOf(issue).filter((l) => /blocked by/i.test(l.relation ?? '') && l.category !== 'done');
 const searchMine = () => searchAll(MINE_OPEN_JQL, 'summary,issuelinks,issuetype,updated', { properties: `${PROPERTY},flora-states,${POLICY_FLAGS}`, expand: 'changelog' });
-// `cap` reads the first issues only (the rows the page shows first); `pending` says how many wait for the second call.
+// `cap` reads the first issues only (the rows the page shows first); `unreadKeys` names the issues that wait for the second call.
 // Each Blocked comment's keys are read as soon as its issue's comments are in, not after every issue's.
 async function acrossMyIssues(read = commentReader(), loaded = null, commentsRead = () => {}, { searched = searchMine(), cap = Infinity, briefs = briefCache() } = {}) {
   const { issues: all, error } = await searched;
@@ -534,7 +535,7 @@ async function acrossMyIssues(read = commentReader(), loaded = null, commentsRea
   });
   const items = perIssue.flat();
   const live = items.filter((i) => !i.names?.length || !i.names.every(isDone)).map(({ names, ...i }) => i);
-  return { rows: live.sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since)), pending: all.length - issues.length, ...unreadError(unread) };
+  return { rows: live.sort((a, b) => a.rank - b.rank || Date.parse(a.since) - Date.parse(b.since)), unreadKeys: all.slice(cap).map((issue) => issue.key), ...unreadError(unread) };
 }
 // The issue keys a Blocked comment names, other than its own issue; and which of a set of keys are Done, one read each.
 const namedKeys = (text, self) => [...new Set(text?.match(/\b[A-Z][A-Z0-9_]{1,9}-\d{1,6}\b/g) ?? [])].filter((k) => k !== self);
@@ -542,7 +543,8 @@ async function doneAmong(keys, client = api.asUser(), cache = briefCache(client)
   const found = await briefsOf(keys, client, cache);
   return new Set([...found.values()].filter((b) => b.category === 'done').map((b) => b.key));
 }
-// Summary and status of each key, one read each. A key Jira answers 404 for ("SHA-256") comes back `missing`;
+// Summary and status of each key, one read each. A key the app also gets 404 for ("SHA-256") comes back `missing`;
+// a 404 only the reader gets (a project they can't browse) comes back `hidden`, still a blocker of unknown status;
 // one it could not read (busy) is left out, so it is never mistaken for a non-issue.
 async function briefsOf(keys, client = api.asUser(), cache = briefCache(client)) {
   const found = await Promise.all([...new Set(keys)].map(cache));
@@ -553,7 +555,13 @@ function briefCache(client = api.asUser()) {
   const run = limiter();
   const seen = new Map();
   return (key) => {
-    if (!seen.has(key)) seen.set(key, run(async () => { const r = await client.requestJira(route`/rest/api/3/issue/${key}?fields=summary,status`); return r.ok ? brief({ key, ...(await r.json()) }) : r.status === 404 ? { key, missing: true } : null; }));
+    if (!seen.has(key)) seen.set(key, run(async () => {
+      // Jira answers 404 for "no permission" too, so the app asks at the same time: no extra wave on a 404.
+      const [r, asApp] = await Promise.all([client.requestJira(route`/rest/api/3/issue/${key}?fields=summary,status`), api.asApp().requestJira(route`/rest/api/3/issue/${key}?fields=status`).catch(() => null)]);
+      if (r.ok) return brief({ key, ...(await r.json()) });
+      if (r.status !== 404) return null;
+      return asApp?.status === 404 ? { key, missing: true } : asApp?.ok ? { key, hidden: true, summary: '', status: '' } : null;
+    }));
     return seen.get(key);
   };
 }
@@ -917,13 +925,13 @@ resolver.define('myFocus', async ({ payload, context }) => {
   const reviewsP = Promise.all([who, reviewerFields()]).then(([me, fields]) => reviewsFor(me, fields));
   const changedP = Promise.all([who, loadedReady]).then(([me]) => Promise.all([changedUnderYou(me, loaded, read, sourcesP), prReviews(me, context?.cloudId, loaded)]));
   for (const early of [reviewsP, changedP, sourcesP]) early.catch(() => {}); // still awaited below; this only stops an early failure counting as unhandled
-  const [me, stored, { rows: across, error: acrossError, pending = 0 }, waiting] = await Promise.all([who, who.then((m) => readFocus(m.accountId)), acrossMyIssues(read, loaded, commentsRead, { searched, cap, briefs }), waitingRows(who, read, cap)]);
+  const [me, stored, { rows: across, error: acrossError, unreadKeys = [] }, waiting] = await Promise.all([who, who.then((m) => readFocus(m.accountId)), acrossMyIssues(read, loaded, commentsRead, { searched, cap, briefs }), waitingRows(who, read, cap)]);
   const focus = refreshLanes(stored, across); // placed chips read as Your list does now, not as when they were placed
   const [[changed, prs], reviews] = await Promise.all([changedP, reviewsP]);
   if (prs.length) reviews.rows = [...prs, ...reviews.rows].slice(0, 5);
   const placed = new Set([...focus.lanes.today, ...focus.lanes.tomorrow, ...focus.lanes.later].map((i) => i.ref));
   const candidates = across.filter((i) => !placed.has(i.ref)).map(focusItemOf);
-  return { me, focus, candidates, across, acrossError, waiting: waiting.rows, waitingError: waiting.error, changed, reviews, pending: pending + (waiting.pending ?? 0) };
+  return { me, focus, candidates, across, acrossError, waiting: waiting.rows, waitingError: waiting.error, changed, reviews, pending: new Set([...unreadKeys, ...(waiting.unreadKeys ?? [])]).size }; // an issue both yours and watched counts once
 });
 
 // Changed under you: what moved under the person's open issues since they last answered. Each item carries its
@@ -1580,17 +1588,14 @@ export async function recordDecision(payload) {
   return { commentId: comment.id, message: `Recorded on ${issueKey} as Decided` };
 }
 
-// The Rovo action and MCP tool: "what is my focus today", as the person placed it. Empty lanes stay empty.
+// The Rovo action and MCP tool: "what is my focus today" is Your list, as the My focus page ranks it. The day planner
+// was cut, so no Today lanes and no items planned on an earlier day: Rovo and the page never disagree.
 export async function getMyFocus() {
   const me = await currentUser();
-  const lane = (items) => items.map((i) => `${i.issueKey}: ${i.kind} · ${i.text}`);
-  // The same merged list the My focus page shows (myList over across and waiting), so Rovo and the page never disagree.
-  const [stored, across, waiting] = await Promise.all([readFocus(me.accountId), acrossMyIssues(), waitingRows(me)]);
-  // The day is the person's own, in their Jira time zone, as the page reads it in their browser.
-  const day = focusOnDay(refreshLanes(stored, across.rows), localDay(me.timeZone));
+  const [across, waiting] = await Promise.all([acrossMyIssues(), waitingRows(me)]);
   const yourList = myList(across.rows, waiting.rows).map((i) => `${i.key}: ${i.label} · ${i.text}${i.more ? ` (+${i.more} more: ${i.others.map((o) => `${o.label} · ${o.text}`).join('; ')})` : ''}`);
   const errors = [across.error, waiting.error].filter(Boolean);
-  return { setOn: stored.date, todaySet: day.todaySet, today: lane(day.lanes.today), tomorrow: lane(day.lanes.tomorrow), later: lane(day.lanes.later), carriedOver: lane(day.carriedOver), yourList, ...(errors.length ? { error: errors.join(' · ') } : {}) };
+  return { yourList, ...(errors.length ? { error: errors.join(' · ') } : {}) };
 }
 
 // The Rovo action: the same grouping the panel shows, as plain data.

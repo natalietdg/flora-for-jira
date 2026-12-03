@@ -1956,7 +1956,7 @@ function paint(): void {
     if (cleared.length) main.append(section('Blocker cleared', cleared.length), ...cleared.map((item) => blockedCard(item, states, true)));
     if (!states.decided.length && !unresolved.length && !likelyOpen.length && !cleared.length) main.append(...unlabelled(states));
     parts.push(main);
-    // Everything else stays one click away, folded: the day, the page change, affected work, delivery.
+    // Everything else stays one click away, folded: the page change, affected work, delivery.
     const more = el('details', 'more'); more.open = moreOpen;
     more.addEventListener('toggle', () => { moreOpen = more.open; saveView(); });
     more.append(el('summary', undefined, 'More on this issue'));

@@ -32,18 +32,18 @@ Tools like Stale Work flag an issue because time passed. Flora flags it because 
 
 ## The rest of My focus
 
-My focus is a page in Jira's Apps menu. Sections run in this order: Changed under you, Waiting on your review, Your list, then Team. Team moves above Your list only for someone who saved team projects.
+My focus is a page in Jira's Apps menu. Sections run in this order: Changed under you, Your list, Waiting on your review. Team, the Decision register and Channels sit folded under More in My focus. Someone who saved team projects sees Team open instead: Changed under you, Waiting on your review, Team, then Your list.
 
-- **Waiting on your review.** Open issues that name you in a Reviewer or Approver field, oldest first. On a site with no such field, issues assigned to you while the status says review, never one you reported. PRs that name you as a reviewer who has not answered, from the pull requests Jira links to your issues (Teamwork Graph), sit at the top of this lane, each linked to the PR.
 - **Your list.** Every Next, Open and Blocked on your open issues, stuck work first, one row per issue with "+N more".
-- **Team · stuck next steps.** The issue at the root of each blocked-by chain leads, with the person who must act and "stuck N days". The chain unfolds under its root only. One line per project reads like "PAY · 3 blocked · median stuck 9 days · top root PAY-431". A notice says when the search cap cut the list. Team folds and stays folded.
+- **Waiting on your review.** Open issues that name you in a Reviewer or Approver field, oldest first. On a site with no such field, issues assigned to you while the status says review, never one you reported. PRs that name you as a reviewer who has not answered, from the pull requests Jira links to your issues (Teamwork Graph), sit at the top of this lane, each linked to the PR.
+- **Team · stuck next steps.** The issue at the root of each blocked-by chain leads, with the person who must act and "stuck N days". The chain unfolds under its root only. One line per project reads like "PAY · 3 blocked · median stuck 9 days · top root PAY-431". A notice says when the search cap cut the list. Team sits under More in My focus unless you saved team projects.
 - **Decision register.** Every Decided in your projects with issue type, who, when, Because, Not taken, the question it settles, its source and its edit history. Filter by project and date, then Download CSV. The register shows "Edit history chain verified · N records", or where the chain broke.
 
 **Keyboard everywhere.** `j` and `k` move through every row and card on My focus and the issue panel (the first `j` on My focus lands on Changed under you), Enter opens a row or reaches a card's first control, Esc closes an editor or the key sheet, `?` shows the keys.
 
 ## The issue panel
 
-The panel leads with the Next card, the Decided cards and Still unresolved. The original thread is one tab away, unchanged. The day row, the page change, Affected work and Delivery sit folded under More on this issue.
+The panel leads with the Next card, the Decided cards and Still unresolved. The original thread is one tab away, unchanged. The page change, Affected work and Delivery sit folded under More on this issue.
 
 - **Next.** The latest Next comment, its owner, the question it answers, and what it waits on from a Jira link. The holder is the person who must act: while the blocking issue is in review and a Reviewer or Approver field names someone, it reads "PAY-431: In review · you, as reviewer". Ages are time in status from the changelog ("In review 14 days").
 - **Carry this forward.** Each Decided: owner and recorder kept apart, Because, Settles, Not taken, the issues and pages it touches, its anchors, where it was made (a Slack or meeting link), the original wording. A card whose anchor changed shows "Anchor changed · PR #231 changed MAX_RETRIES · Still holds", the same words as the row on My focus.
@@ -84,7 +84,7 @@ From `manifest.yml`:
 | --- | --- |
 | `read:jira-work`, `write:jira-work` | reading comments, links and the changelog; writing comments and issue properties |
 | `read:jira-user` | who is looking (`/rest/api/3/myself`) |
-| `storage:app` | edit history chain, focus lanes, channel webhooks, Slack pairings |
+| `storage:app` | edit history chain, channel webhooks, Slack pairings |
 | `read:page:confluence`, `write:page:confluence` | the `petal-decisions` property on a touched page |
 | `write:comment:confluence` | the footer comment on a touched page, and on Still complies |
 | `read:graph:issue:jira`, `read:graph:pull-request:external` | PRs waiting on your review: the pull requests Jira links to your issues, through the Teamwork Graph |
@@ -102,7 +102,7 @@ My focus is one resolver call. Searches follow Jira's page cursor (up to 100 iss
 - **Edit history.** Every edit to Source, Owner, Affects, Anchors, Answers, Mark as and Superseded is kept in full in Forge app storage, which Jira users cannot write, hash-chained per issue. The issue property keeps the last 20 as a mirror, and the panel warns if the mirror differs. The CSV cover line carries "chain verified · N records" and the file has a "Recorded by" column.
 - **Spec said.** End a decision with "Spec said: the old words" and the spec page's line shows it as a change against the spec, matched to the approved version's exact text. Words that are not on the page are shown as the recorder's claim and not counted.
 - **On the page.** A touched Confluence page gets a footer comment and a `petal-decisions` property that the Policy review board reads. Policy review writes `policy-review-flags` on merge; Flora reads it for Page changed.
-- **In Forge storage.** Also your focus lanes, the channel webhooks and signing secret (as a Forge secret), Slack pairings and 15-minute pairing codes, one claim per decision and Still holds date for the anchor @mention, and the digest's last signature with one claim per day, so neither repeats itself.
+- **In Forge storage.** Also the channel webhooks and signing secret (as a Forge secret), Slack pairings and 15-minute pairing codes, one claim per decision and Still holds date for the anchor @mention, and the digest's last signature with one claim per day, so neither repeats itself.
 
 ## Outbound
 

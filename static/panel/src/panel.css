@@ -310,9 +310,10 @@ body.demo .panel { padding: 12px 0 24px; }
 .demo-note { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 3px; background: var(--fg); color: var(--bg); font-size: 13px; max-width: calc(100vw - 32px); }
 .error-note { background: var(--ds-background-danger-bold, var(--blocked)); color: var(--on-bold); }
 .row-link { overflow-wrap: anywhere; min-width: 0; }
+.prd-row .row-link { display: inline-flex; align-items: center; min-height: 24px; } /* Why this: a 24px target */
 /* Phones: every control is at least 32px tall to tap. */
 @media (max-width: 600px), (max-height: 500px), (pointer: coarse) {
-  .link, .row-edit, a.key, .hero-q, .row-link { display: inline-flex; align-items: center; min-height: 32px; }
+  .link, .row-edit, a.key, .hero-q, .row-link, .prd-row .row-link { display: inline-flex; align-items: center; min-height: 32px; }
   .row-edit { padding: 0 8px; }
   #panel summary { padding: 7px 0; }
   .write-label input { width: 20px; height: 32px; margin: 0; }

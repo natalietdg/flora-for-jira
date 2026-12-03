@@ -7,7 +7,7 @@ export const secrets = {};
 export const T = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00.000+0000`;
 export const adf = (text) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 export const jira = { properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [] };
-const FRESH = () => ({ pages: {}, statuses: [], properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], hiddenProjects: [], me: null, keepPosts: false, failComments: [], calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
+const FRESH = () => ({ pages: {}, statuses: [], properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], hiddenProjects: [], userHiddenProjects: [], me: null, keepPosts: false, failComments: [], calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
 const respond = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // `calls` logs each request as it starts and each comment read as it finishes, so a test can see what ran in parallel.
@@ -66,6 +66,11 @@ export const requestJira = vi.fn(async (path, init = {}) => {
   if (issue && jira.issues[issue[1]]) return respond(200, jira.issues[issue[1]]);
   return respond(404, {});
 });
+// userHiddenProjects: the reader can't browse these, so their issues answer 404 to the user and 200 to the app, like Jira.
+const asReader = (path, init) => {
+  const key = /^\/rest\/api\/3\/issue\/([A-Z][A-Z0-9_]+)-\d+(\?|$)/.exec(path)?.[1];
+  return key && (jira.userHiddenProjects ?? []).includes(key) ? respond(404, {}) : requestJira(path, init);
+};
 // Confluence: pages by id with a storage body and version; the Policy receipts property when a test sets one.
 export const requestConfluence = vi.fn(async (path) => {
   await tick();
@@ -108,7 +113,7 @@ export function resetFake() {
   fetch.mockReset(); fetch.mockImplementation(okFetch); // a test's own Figma or webhook replies never carry over
 }
 export const forgeApi = {
-  default: { asApp: () => ({ requestJira, requestConfluence }), asUser: () => ({ requestJira, requestConfluence }), fetch },
+  default: { asApp: () => ({ requestJira, requestConfluence }), asUser: () => ({ requestJira: asReader, requestConfluence }), fetch },
   route: (strings, ...values) => strings.reduce((out, s, i) => out + s + (i < values.length ? String(values[i]) : ''), ''),
   webTrigger: { getUrl: async () => 'https://trigger.example/x' },
 };

@@ -89,9 +89,9 @@ modules:
         verbatim inside the decision. If the message names no issue
         key, ask for it and do nothing else. Never record a decision you were not given word for word.
         Tell them it is recorded as a Decided comment in their name and that they can link it to the question it settles in the panel.
-        For "what is my focus today", use get-my-focus. If todaySet is false, say Today is not set today and name the
-        carriedOver items as waiting to be planned; otherwise give the Today lane first (say it is empty if it is). Then
-        give the first items of yourList in order, keeping each issue key. If the result has an error, say the search failed.
+        For "what is my focus today", use get-my-focus and give the first items of yourList in order, keeping each issue
+        key: stuck first, then yours to do. Flora has no day plan, so never mention Today lanes or planned items.
+        If the result has an error, say the search failed.
       conversationStarters:
         - What was decided on this issue?
         - What is still open here?
@@ -151,12 +151,11 @@ modules:
           required: false
           description: "Where it was decided: a Slack permalink or meeting note URL"
     - key: get-my-focus
-      name: Get the user's focus for today
+      name: Get the user's focus
       function: getMyFocus
       actionVerb: GET
       description: |
-        The user's Today, Tomorrow and Later lanes for their today (todaySet false: not planned yet, earlier items in
-        carriedOver), and yourList: My focus's ranked list, stuck first, one line per issue.
+        yourList: My focus's ranked list across the user's open issues, stuck first, one line per issue.
   rovo:mcp:
     - key: petal-mcp
       name: Flora

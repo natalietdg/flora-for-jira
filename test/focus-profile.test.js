@@ -53,7 +53,7 @@ describe('My focus loads in a few waves', () => {
     const reads = jira.calls.filter((c) => c.startsWith('read comments')).length;
     if (process.env.WAVES) console.log(jira.calls.join('\n'));
     console.log(`myFocus first paint · ${jira.calls.filter((c) => c.startsWith('GET')).length} GET calls · ${reads} comment reads · ~${waves} waves · ${first.pending} issues after paint`);
-    expect(first.pending).toBe(2 * (ISSUES - 8)); // the same 16 are yours and watched here: each list counts what it left
+    expect(first.pending).toBe(ISSUES - 8); // the same issues are yours and watched here: each counts once
     expect(reads).toBeLessThanOrEqual(8);
     expect(waves).toBeLessThanOrEqual(3);
   });

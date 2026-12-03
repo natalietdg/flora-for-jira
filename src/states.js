@@ -132,21 +132,6 @@ export function refreshLanes(focus, across = []) {
   }
   return { ...focus, lanes };
 }
-// A new day: Tomorrow joins Today, Later stays.
-export const rollLanes = (lanes) => ({ today: [...lanes.today, ...lanes.tomorrow], tomorrow: [], later: lanes.later });
-// The person's date as YYYY-MM-DD in their time zone; UTC when Jira sends none.
-export function localDay(timeZone, now = new Date()) {
-  try { return new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now); } catch { return now.toISOString().slice(0, 10); }
-}
-// The lanes as the My focus page shows them on `today`: an old day rolls on its own when the person said not to ask,
-// or had nothing to ask about; otherwise Today is not set and the rolled items wait in carriedOver.
-export function focusOnDay(focus, today) {
-  if (focus.date === today) return { todaySet: true, lanes: focus.lanes, carriedOver: [] };
-  const lanes = rollLanes(focus.lanes);
-  const asks = focus.askDaily !== false && lanes.today.length > 0;
-  return asks ? { todaySet: false, lanes: { today: [], tomorrow: [], later: lanes.later }, carriedOver: lanes.today } : { todaySet: true, lanes, carriedOver: [] };
-}
-
 // Your list: the across items (Blocked, Waiting, Next, Open question) and the waiting rows (blocker, link, owner, slack)
 // as one ranking. Fixed rule: stuck, then yours to do, then open questions, then decisions to link; oldest first in each.
 // Each issue shows once, as its highest-ranked item, with the others folded under it. Only the first row is red, and only when stuck.

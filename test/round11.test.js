@@ -191,12 +191,6 @@ describe('placed focus items follow the live list', () => {
       other,
     ]);
   });
-  it('Rovo\'s "what is my focus today" reads the refreshed lane', async () => {
-    jira.comments['KAN-9'] = [comment('c1', 'nat', 'Natalie', 4, '**Next:** roll the flag to 10% once PAY-431 is merged'), comment('c2', 'nat', 'Natalie', 14, '**Next:** roll the flag to 10% once KAN-8 is merged')];
-    jira.search = () => [{ key: 'KAN-9', fields: { summary: 'Retry', issuelinks: [blockedBy('KAN-8')], status: { name: 'To Do', statusCategory: { key: 'new' } } }, properties: {} }];
-    await (await import('./fake-forge.js')).store.set('focus:nat', { ...focus([stale]), date: new Date().toISOString().slice(0, 10) }); // set today (UTC: no time zone in the fake)
-    expect((await getMyFocus()).today).toEqual(['KAN-9: Blocked by KAN-8 · roll the flag to 10% once KAN-8 is merged']);
-  });
 });
 
 // "Create sample issue" timed out at Forge's 25 s limit and left KAN-14 and KAN-15 half made.

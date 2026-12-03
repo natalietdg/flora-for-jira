@@ -46,9 +46,13 @@ const CATEGORY_ORDER = { new: 0, indeterminate: 1, done: 2 };
 const after = (since) => (at) => ms(at) > ms(since);
 
 // An edit names its words: what went out and what came in, between the words both versions share at each end.
-// A few words (a typo, a rename) are shown but not counted as a scope change.
+// A few words (a typo, a rename) are shown but not counted as a scope change, unless they flip or resize the meaning.
 const MINOR_WORDS = 3, QUOTED_WORDS = 12;
 const quoted = (words) => `"${words.slice(0, QUOTED_WORDS).join(' ')}${words.length > QUOTED_WORDS ? ' …' : ''}"`;
+const NEGATION = /\b(not|no|never|without|out of)\b/gi;
+const NUMBER = /\d+(?:[.,]\d+)*/g;
+const matchesOf = (pattern, words) => (words.join(' ').match(pattern) ?? []).map((m) => m.toLowerCase()).sort().join('|');
+const changesMeaning = (out, inn) => matchesOf(NEGATION, out) !== matchesOf(NEGATION, inn) || matchesOf(NUMBER, out) !== matchesOf(NUMBER, inn);
 export function editedText(what, from, to) {
   const before = String(from ?? '').split(/\s+/).filter(Boolean), after = String(to ?? '').split(/\s+/).filter(Boolean);
   if (!before.length && !after.length) return { text: `${what} edited` }; // Jira sent no words: counted, as before
@@ -59,7 +63,7 @@ export function editedText(what, from, to) {
   const out = before.slice(start, before.length - end), inn = after.slice(start, after.length - end);
   const changed = Math.max(out.length, inn.length);
   const words = !out.length ? `added ${quoted(inn)}` : !inn.length ? `removed ${quoted(out)}` : `${quoted(out)} → ${quoted(inn)}`;
-  return { text: `${what} edited: ${words}`, ...(changed <= MINOR_WORDS ? { minor: true } : {}) };
+  return { text: `${what} edited: ${words}`, ...(changed <= MINOR_WORDS && !changesMeaning(out, inn) ? { minor: true } : {}) };
 }
 
 // The changes on one issue since the baseline: decisions recorded, scope added or edited, and slips (backward moves only).

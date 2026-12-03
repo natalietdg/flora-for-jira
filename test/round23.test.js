@@ -5,9 +5,9 @@ import { readFileSync } from 'node:fs';
 
 vi.mock('@forge/api', async () => (await import('./fake-forge.js')).forgeApi);
 vi.mock('@forge/kvs', async () => (await import('./fake-forge.js')).forgeKvs);
-const { handler, getIssueStates, getMyFocus, prdState, recordDecision } = await import('../src/index.js');
+const { handler, getIssueStates, prdState, recordDecision } = await import('../src/index.js');
 const { issueKeysOnPage } = await import('../src/prd.js');
-const { focusOnDay, glanceStatus, localDay } = await import('../src/states.js');
+const { glanceStatus } = await import('../src/states.js');
 
 const call = (functionKey, payload = {}) => handler({ call: { functionKey, payload }, context: {} });
 beforeEach(() => { resetFake(); jira.me = { accountId: 'mei', displayName: 'Mei' }; });
@@ -34,27 +34,6 @@ describe('a Rovo decision with a source posts a clean channel line (bug 2)', () 
     expect(bodies).toHaveLength(2);
     for (const body of bodies) { expect(body).not.toContain('acme.slack.com'); expect(body).not.toContain('source'); expect(body).toContain('max 3 retries'); }
     expect(jira.properties['PAY-412/petal-overlay'].sources).toMatchObject({ p1: { url: 'https://acme.slack.com/archives/C1/p1793786700000100' } }); // kept on the issue
-  });
-});
-
-describe('Rovo reads My focus as the page does on a new day (bug 3)', () => {
-  const chip = (key, text) => ({ ref: `${key}|open:c1`, issueKey: key, kind: 'Open question', text, who: 'Mei', lz: 'open' });
-  const old = { date: '2026-11-20', expanded: false, lanes: { today: [chip('PAY-1', 'old today')], tomorrow: [chip('PAY-2', 'was tomorrow')], later: [chip('PAY-3', 'later')] } };
-  it('an old day is not set today, and both old lanes wait in carriedOver', () => {
-    expect(focusOnDay(old, '2026-11-30')).toEqual({ todaySet: false, lanes: { today: [], tomorrow: [], later: old.lanes.later }, carriedOver: [...old.lanes.today, ...old.lanes.tomorrow] });
-  });
-  it('rolls Tomorrow into Today on its own when the person asked not to be asked', () => {
-    expect(focusOnDay({ ...old, askDaily: false }, '2026-11-30')).toMatchObject({ todaySet: true, lanes: { today: [...old.lanes.today, ...old.lanes.tomorrow], tomorrow: [] } });
-  });
-  it('reads the day in the person\'s time zone', () => {
-    const at = new Date('2026-11-29T20:00:00.000Z');
-    expect([localDay('Asia/Kuala_Lumpur', at), localDay('UTC', at), localDay(null, at)]).toEqual(['2026-11-30', '2026-11-29', '2026-11-29']);
-  });
-  it('get-my-focus says todaySet false for a lane set on an earlier day', async () => {
-    plain['focus:mei'] = old;
-    const focus = await getMyFocus();
-    expect([focus.todaySet, focus.today, focus.tomorrow]).toEqual([false, [], []]);
-    expect(focus.carriedOver).toEqual(['PAY-1: Open question · old today', 'PAY-2: Open question · was tomorrow']);
   });
 });
 
