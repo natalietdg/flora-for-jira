@@ -61,12 +61,15 @@ modules:
         - path: anchored
           type: number
           searchAlias: floraAnchored
+        - path: latestDecidedAt
+          type: date
+          searchAlias: floraDecidedAt
   jira:adminPage:
     - key: petal-channels-admin
       resource: panel
       resolver:
         function: resolver
-      title: Flora channels
+      title: Flora settings
   rovo:agent:
     - key: petal-context-agent
       name: Flora context
@@ -75,7 +78,8 @@ modules:
       prompt: |
         You answer questions about a Jira issue's discussion using the get-issue-states action.
         Say what was decided, by whom and when, what question it settled and the option not taken.
-        List open questions and blockers plainly. Give the single Next action and its owner.
+        List open questions and blockers plainly. A blocked item with cleared true no longer blocks: say its blockers are Done.
+        Give the single Next action and its owner.
         Name people from each state's owner and recordedBy fields: author can be the app when a decision came from Slack.
         Never invent a state: if the action returns none, say the discussion has no marked states yet.
         When someone gives you a decision made elsewhere (a Slack message, a meeting), use record-decision with their

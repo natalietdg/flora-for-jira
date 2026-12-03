@@ -92,7 +92,7 @@ describe('index on write', () => {
     expect(put?.value).toMatchObject({ decided: 1, latestDecided: 'ship at 10%' });
   });
   it('writes nothing when the index already says the same, and ignores an event with no issue', async () => {
-    jira.comments['PAY-9'] = [{ id: '1', author: { displayName: 'Mei', accountId: 'mei' }, created: '2026-11-19T00:00:00.000Z', body: adf('just chatting') }];
+    jira.comments['PAY-9'] = [{ id: '1', author: { displayName: 'Mei', accountId: 'mei' }, created: '2026-11-19T00:00:00.000Z', body: adf('**Decided:** one budget') }]; // a marked issue: one that has no states gets no write at all (round 31)
     await onIssueEvent({ issue: { key: 'PAY-9' } });
     expect(jira.puts.filter((p) => p.name === 'flora-states')).toHaveLength(1);
     await onIssueEvent({ issue: { key: 'PAY-9' } });

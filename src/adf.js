@@ -1,6 +1,11 @@
 // Atlassian Document Format in, the markdown Petal's parsers read out. Bold survives as **…** so a leading label is found;
 // everything else is plain text, one paragraph per line.
+import { LABEL } from './states.js';
+
 const strong = (node) => (node.marks ?? []).some((m) => m.type === 'strong');
+// The first paragraph opens with a bold state label ("**Decided:**"); a bold "**Note:**" is the author's own words.
+const opensWithLabel = (head) => head?.type === 'paragraph' && head.content?.[0]?.type === 'text' && strong(head.content[0]) && /:$/.test(head.content[0].text ?? '') && LABEL.test(`**${head.content[0].text}**`);
+const trimStart = (tail) => { if (tail[0]?.type === 'text') tail[0] = { ...tail[0], text: (tail[0].text ?? '').replace(/^\s+/, '') }; if (tail[0]?.type === 'text' && !tail[0].text) tail.shift(); };
 
 function inline(node) {
   if (node.type === 'text') return strong(node) ? `**${node.text}**` : node.text ?? '';
@@ -32,11 +37,9 @@ export function adfToMarkdown(doc) {
 export function unlabelParagraph(doc) {
   const content = Array.isArray(doc?.content) ? doc.content : [];
   const [head, ...rest] = content;
-  const opensWithLabel = head?.type === 'paragraph' && head.content?.[0]?.type === 'text' && strong(head.content[0]) && /:$/.test(head.content[0].text ?? '');
-  if (!opensWithLabel) return { version: 1, type: 'doc', content };
+  if (!opensWithLabel(head)) return { version: 1, type: 'doc', content };
   const tail = head.content.slice(1);
-  if (tail[0]?.type === 'text') tail[0] = { ...tail[0], text: (tail[0].text ?? '').replace(/^\s+/, '') };
-  if (tail[0]?.type === 'text' && !tail[0].text) tail.shift();
+  trimStart(tail);
   return { version: 1, type: 'doc', content: [{ ...head, content: tail }, ...rest] };
 }
 
@@ -46,10 +49,9 @@ export function labelParagraph(label, doc) {
   const content = Array.isArray(doc?.content) ? doc.content : [];
   const [head, ...rest] = content;
   // A comment that already opens with a label gets it replaced, never stacked.
-  const opensWithLabel = head?.type === 'paragraph' && head.content?.[0]?.type === 'text' && strong(head.content[0]) && /:$/.test(head.content[0].text ?? '');
-  if (opensWithLabel) {
+  if (opensWithLabel(head)) {
     const tail = head.content.slice(1);
-    if (tail[0]?.type === 'text' && /^\s*$/.test(tail[0].text ?? '')) tail.shift(); // the old label's own spacer, not stacked twice
+    trimStart(tail); // the old label's own spacer, not stacked twice
     return { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [...first.content, ...tail] }, ...rest] };
   }
   if (head?.type === 'paragraph') return { version: 1, type: 'doc', content: [{ type: 'paragraph', content: [...first.content, ...(head.content ?? [])] }, ...rest] };

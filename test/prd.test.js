@@ -54,7 +54,7 @@ describe('issueChanges', () => {
       { field: 'status', from: '10001', to: '3', fromString: 'Done', toString: 'In Progress' },
       { field: 'status', from: '1', to: '3', fromString: 'To Do', toString: 'In Progress' }, // forward: not a slip
     ] }] }, since, categoryOf);
-    expect(out.map((c) => c.text)).toEqual(['Due date moved from 1 Dec 2026 to 15 Dec 2026', 'Moved from Sprint 14 to Sprint 15', 'Moved back from Done to In Progress']);
+    expect(out.map((c) => c.text)).toEqual(['Due date moved from 1 Dec 2026 to 15 Dec 2026', 'Moved from Sprint 14 to Sprint 15', 'Reopened from Done to In Progress']);
   });
 });
 
@@ -110,7 +110,7 @@ describe('prdState and the byline title, against fake Jira and Confluence', () =
   it('reads the page, the issue it names, its decisions and history', async () => {
     const state = await prdState('42');
     expect(state.title).toBe('Since v7 was approved: 1 decision, 1 slip');
-    expect(state.shown.map((x) => [x.kind, x.text])).toEqual([['decision', 'Max 3 retries'], ['slip', 'Moved back from Done to In Progress']]);
+    expect(state.shown.map((x) => [x.kind, x.text])).toEqual([['decision', 'Max 3 retries'], ['slip', 'Reopened from Done to In Progress']]);
     expect(state.shown[0].commentId).toBe('c1'); // Why this opens the exact decision comment
   });
   it('only someone who can edit the page can say it still holds; it keeps who and when', async () => {

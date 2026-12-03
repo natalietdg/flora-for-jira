@@ -191,7 +191,7 @@ describe('slackPermalink', () => {
 // Jun: on a laptop, Your list sat under eight rows of lead content.
 describe('focusOrder', () => {
   it('puts Your list before Team for someone with no saved team projects', () => {
-    expect(focusOrder({ teamSaved: false })).toEqual(['changed', 'reviews', 'list', 'team']);
+    expect(focusOrder({ teamSaved: false })).toEqual(['changed', 'list', 'reviews', 'team']); // round 31: the phone's order, at every width
   });
   it('puts Team before Your list only when team projects are saved', () => {
     expect(focusOrder({ teamSaved: true })).toEqual(['changed', 'reviews', 'team', 'list']);

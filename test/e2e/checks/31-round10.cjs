@@ -1,4 +1,5 @@
 // Round 10 (outcome lens) fixes, each at the viewport of the persona who found it, light and dark.
+const openMore = require('../open-more.cjs');
 const fs = require('fs');
 const LAPTOP = [1280, 800];
 module.exports = [
@@ -6,11 +7,13 @@ module.exports = [
     await page.locator('h1').click();
     await page.keyboard.press('j');
     t.expect(await page.locator('.kbd-row.cursor').evaluate((r) => Boolean(r.closest('section.changed'))), 'first j in Changed under you');
-    await t.expectText('.kbd-row.cursor', ['NEEDS REVIEW', 'PAY-405']);
-    await page.keyboard.press('Enter');
-    t.expect(await page.evaluate(() => Boolean(document.activeElement?.closest('section.changed'))), 'Enter reaches the row control');
+    await t.expectText('.kbd-row.cursor', ['ANCHOR CHANGED', 'PAY-412']); // round 31: the anchor row comes first
+    await page.keyboard.press('Enter'); // the anchor row's first control is PAY-412, the demo issue itself
+    await page.waitForSelector('.hero');
+    t.expect(!page.url().includes('demo=focus'), 'Enter opened the demo issue', page.url());
   } },
   { name: 'r10-rashid-01 every row of the demo CSV names who recorded it', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    await openMore(page);
     await page.click('details.register summary');
     await page.waitForSelector('details.register button:has-text("Download CSV")');
     const [file] = await Promise.all([page.waitForEvent('download'), page.click('details.register button:has-text("Download CSV")')]);

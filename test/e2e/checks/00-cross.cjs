@@ -37,16 +37,17 @@ for (const route of ['?demo', '?demo=unlabelled']) for (const viewport of [[1280
     t.expect(before.every((c) => /crumbs|title|tabbar/.test(c)), 'only the crumbs, title and tabs above the hero', before);
   },
 });
-// Desktop: Changed under you, your reviews and Your list start above the fold, in that order; Team follows for someone
-// with no saved team projects (round 9, Jun's regression). Phone: Your list stays right under Changed under you.
-for (const [viewport, wanted] of [[[1280, 800], ['Changed under you', 'Waiting on your review', 'Your list']], [[390, 844], ['Changed under you', 'Your list']]]) checks.push({
+// Round 31: Changed under you, Your list, then your reviews at every width; the first two start above the fold.
+const wanted = ['Changed under you', 'Your list', 'Waiting on your review'];
+const aboveFold = ['Changed under you', 'Your list'];
+for (const viewport of [[1280, 800], [390, 844]]) checks.push({
   name: 'cross-04 My focus sections keep their order and stay above the fold', route: '?demo=focus', viewport,
   run: async (page, t, ctx) => {
     const tops = await page.evaluate(() => [...document.querySelectorAll('#panel > section, #panel > details')].map((s) => [s.querySelector('h2, summary')?.textContent?.split(' · ')[0] ?? s.className, Math.round(s.getBoundingClientRect().top)]).sort((a, b) => a[1] - b[1]));
     const seen = tops.map(([name]) => wanted.find((w) => name.startsWith(w))).filter(Boolean).filter((w, i, all) => all.indexOf(w) === i);
     t.expect(JSON.stringify(seen.slice(0, wanted.length)) === JSON.stringify(wanted), 'section order by position', tops);
-    const below = tops.filter(([name, top]) => wanted.some((w) => name.startsWith(w)) && top >= ctx.height);
-    t.expect(below.length === 0, 'these headings above the fold', tops.filter(([name]) => wanted.some((w) => name.startsWith(w))));
+    const below = tops.filter(([name, top]) => aboveFold.some((w) => name.startsWith(w)) && top >= ctx.height);
+    t.expect(below.length === 0, 'these headings above the fold', tops.filter(([name]) => aboveFold.some((w) => name.startsWith(w))));
   },
 });
 module.exports = checks;

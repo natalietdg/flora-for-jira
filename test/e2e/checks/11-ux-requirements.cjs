@@ -4,14 +4,12 @@ const DESK = [1280, 800];
 
 module.exports = [
   {
-    name: 'R1 the day plan opens only from "Review focus"',
+    name: 'R1 the day plan never opens over the issue (round 31 cut it)',
     route: '?demo', viewport: DESK,
     run: async (page, t) => {
       await page.click('details.more summary');
       t.expect(await t.count('.modal') === 0, 'no modal after unfolding More', await t.count('.modal'));
-      await page.click('.day-review');
-      t.expect(await t.count('.modal') === 1, 'modal after pressing Review focus', await t.count('.modal'));
-      await t.expectText('.modal', 'TODAY’S FOCUS · MEI');
+      t.expect(await t.count('.day-review') === 0, 'no Review focus button', await t.count('.day-review'));
     },
   },
   {
@@ -59,18 +57,10 @@ module.exports = [
       await page.click('text=Confirm next step');
       await t.expectNoText('.hero', 'UNCONFIRMED');
       await t.expectText('.hero', ['Roll the flag to 10% in production', 'Mei · 11 Nov 2026']);
-      const label = await page.locator('.hero select.pick').getAttribute('aria-label');
-      t.expect(label === 'Mark as · now Next', 'hero state', label);
+      const label = await t.text('.hero-label-row .lozenge');
+      t.expect(label.toUpperCase() === 'NEXT', 'hero state', label);
       const solid = await page.locator('.hero').evaluate((e) => getComputedStyle(e).borderTopStyle);
       t.expect(solid !== 'dashed', 'confirmed border', solid);
-    },
-  },
-  {
-    name: 'R13 the day row reads "Today · 3 placed"',
-    route: '?demo', viewport: DESK,
-    run: async (page, t) => {
-      await page.click('details.more summary');
-      await t.expectText('details.more', ['Today · 3 placed', 'Review focus']);
     },
   },
   {

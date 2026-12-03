@@ -1,4 +1,5 @@
 // flora-tiers round 2 (free-r2, paid-r2, power-r2): the findings fixed in 5.2.0.
+const openMore = require('../open-more.cjs');
 const D = [1280, 800];
 module.exports = [
   { name: 'r2-01 free/paid/power: Across and Waiting merged into one list', route: '?demo=focus', viewport: D, run: async (page, t) => {
@@ -25,15 +26,18 @@ module.exports = [
     await t.expectText('.demo-note', 'PAY-433 opens in Jira');
   } },
   { name: 'r2-05 free/paid: team box labelled Projects, header not repeating the list', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page);
     t.expect(await page.locator('section.team input').getAttribute('placeholder') === 'PAY RISK', 'placeholder', await page.locator('section.team input').getAttribute('placeholder'));
     await t.expectText('section.team .team-projects', 'PROJECTS');
     await t.expectNoText('section.team .section-head', 'PAY · RISK');
   } },
   { name: 'r2-06 free/paid: Show filters the team view in the demo', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page);
     await page.locator('section.team input').fill('RISK'); await page.locator('section.team button', { hasText: /^Show$/ }).click();
     await t.expectText('section.team', ['1 stuck', 'RISK-77']);
   } },
   { name: 'r2-07 paid: team rows oldest stuck first', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page);
     const dates = await page.locator('section.team .waiting-row:not(.root-row)').evaluateAll((rows) => rows.map((r) => r.querySelector('.small').textContent.split(' · ').pop()));
     const sorted = [...dates].sort((a, b) => Date.parse(`${a} 2026`) - Date.parse(`${b} 2026`));
     t.expect(JSON.stringify(dates) === JSON.stringify(sorted), 'team dates ascending', dates);

@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, dayMonthYear, decidedUsage, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, decisionAnchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rollLanes, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { STATE_WORDS, dayMonthYear, decidedUsage, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, decisionAnchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
 import { SAMPLE_ANSWERS, SAMPLE_ANCHORS, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_CONCLUDED_TEXT, SAMPLE_SUMMARY, sampleComments, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -13,7 +13,6 @@ interface Overlay { tags: Record<string, { label: State; by: string; at: string;
 interface HistoryEntry { field: string; old: unknown; new: unknown; by: string; at: string }
 interface FocusItem { ref: string; issueKey: string; kind: string; text: string; who: string; lz: string }
 interface Lanes { today: FocusItem[]; tomorrow: FocusItem[]; later: FocusItem[] }
-type Lane = keyof Lanes;
 interface Focus { date: string | null; expanded: boolean; lanes: Lanes; askDaily?: boolean } // askDaily false: no start-of-day modal for this person
 // Two generations of the flag: older ones carry the page title as `title`, the proposal as `proposal`, the merger as
 // `by` and the sentence under `change`; newer ones carry pageTitle / title / mergedBy and the sentence flat, plus state and reason.
@@ -177,7 +176,8 @@ async function load(): Promise<void> {
     const which = params.get('demo');
     across = sampleAcross(); team = demoTeam(savedDemoTeam()); changed = { items: sampleChanged().filter((i) => !demoHeld(i)), cleared: {}, scans: new URLSearchParams(location.search).has('scan') ? [{ project: 'PAY', checked: 50, total: 63 }] : [] }; reviews = { rows: sampleReviews() };
     if (which === 'glance') { panel.replaceChildren(glanceView(sampleGlance())); return; }
-    if (which === 'prd') { panel.replaceChildren(prdView(samplePrd())); return; }
+    if (which === 'prd') { showPrd(samplePrd()); return; }
+    if (which === 'admin') { panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Flora settings'), channelsAdmin()); return; }
     if (which === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     const done: Status = { name: 'Done', category: 'done' };
     const concludedComment: Comment = { id: 'c9', author: 'Mei', authorId: 'mei', created: '2026-11-14T10:00:00.000Z', markdown: '**Concluded:** payout retries on in production at 10%.\n\nResult: 0 double payouts in the first 1,000 retries.\n\nImpact: PAY-433 and PAY-418 can start.' };
@@ -194,13 +194,11 @@ async function load(): Promise<void> {
   try { await (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.theme.enable(); } catch { /* older hosts: light fallbacks */ }
   const context = (await view.getContext()) as { siteUrl?: string; accountId?: string; extension?: { type?: string; issue?: { key?: string }; project?: { key?: string } } };
   siteUrl = context.siteUrl ?? '';
-  if (context.extension?.type === 'confluence:contentBylineItem') { panel.replaceChildren(el('p', 'muted', 'Reading the Jira work this page names…')); panel.replaceChildren(prdView(((await invoke('prdState').catch((e: Error) => ({ error: `Couldn’t read the Jira work. ${e.message}` })))) as PrdState)); return; }
-  if (context.extension?.type === 'jira:adminPage') { adminOnly = true; panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Channels'), channelsAdmin()); return; }
+  if (context.extension?.type === 'confluence:contentBylineItem') { panel.replaceChildren(el('p', 'muted', 'Reading the Jira work this page names…')); showPrd(((await invoke('prdState').catch((e: Error) => ({ error: `Couldn’t read the Jira work. ${e.message}` })))) as PrdState); return; }
+  if (context.extension?.type === 'jira:adminPage') { adminOnly = true; panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Flora settings'), channelsAdmin()); return; }
   issueKey = context.extension?.issue?.key ?? '';
   if (context.extension?.type === 'jira:issueGlance') { panel.replaceChildren(glanceView((await invoke('glanceView', { issueKey })) as GlanceData)); return; }
   projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
-  const modal = (context as { extension?: { modal?: { focusModal?: boolean; issueKey?: string; projectKey?: string } } }).extension?.modal;
-  if (modal?.focusModal) { inModal = true; modalMode = 'lanes'; issueKey = modal.issueKey ?? ''; projectKey = modal.projectKey ?? ''; if (issueKey) { [, waiting] = await Promise.all([reload(), loadWaiting()]); render(); } else await loadFocusPage(context.accountId); return; }
   if (!issueKey) { await loadFocusPage(context.accountId); return; }
   await reload();
   restoreView();
@@ -221,7 +219,6 @@ function glanceView(g: GlanceData): HTMLElement {
   }
   const counts = [g.open ? `${g.open} open question${g.open === 1 ? '' : 's'}` : '', g.decided ? `${g.decided} decided` : ''].filter(Boolean).join(' · ');
   if (counts) box.append(el('p', 'small muted glance-counts', counts));
-  box.append(el('p', 'small muted', 'The full discussion is in the Flora panel on this issue.'));
   return box;
 }
 
@@ -241,7 +238,7 @@ async function loadFocusPage(accountId?: string): Promise<void> {
   void loadTeam(null);
   let raw: string | null = null; try { raw = localStorage.getItem(FOCUS_CACHE_KEY); } catch { /* private mode */ }
   const last = focusFromCache(raw, accountId) as FocusRead | null;
-  if (last) { focusUpdating = true; showFocus(last); }
+  if (last) { focusUpdating = true; showFocus(last); } else panel.replaceChildren(...focusSkeleton());
   // Without a last visit the first rows paint first; with one, the full list replaces it in one step.
   const [mine, week] = await Promise.all([invoke('myFocus', { first: true }) as Promise<FocusRead>, invoke('concludedWeek') as Promise<{ rows?: ConcludedRow[] }>]);
   concludedWeek = week.rows ?? [];
@@ -250,6 +247,12 @@ async function loadFocusPage(accountId?: string): Promise<void> {
   focusUpdating = false; showFocus(full);
   const partial = Boolean(full.acrossError || full.waitingError); // a partial read is never the "last full read"
   if (!partial) try { localStorage.setItem(FOCUS_CACHE_KEY, focusCacheEntry(full, accountId) as string); } catch { /* private mode or full */ }
+}
+// The first visit has no last read to show: the page's own header and three rows' worth of shape while Jira answers.
+function focusSkeleton(): HTMLElement[] {
+  const head = section('Changed under you');
+  const rows = [0, 1, 2].map(() => el('div', 'skeleton-row'));
+  return [el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), head, ...rows, el('p', 'small muted', 'Checking what changed under your work · the first visit takes about 10 seconds, later ones open from the last read.')];
 }
 function showFocus(mine: FocusRead): void {
   const { me, focus, candidates } = mine;
@@ -429,7 +432,7 @@ async function markMine(item: Stated, state: State | '', reason = '', notTaken =
   if (inText) await reload();
   return null;
 }
-// The state control: Mark as… on your own comment, Tag as… on anyone else's. Picking Decided opens the why form
+// The state control: Mark as… on every comment; on someone else's, Flora keeps the mark and the words stay. Picking Decided opens the why form
 // where the caller places it. On someone else's comment this is the only control.
 function stateControl(item: Stated, placeForm: (form: HTMLElement) => void, onError: (message: string) => void): HTMLSelectElement {
   const mine = item.authorId === discussion?.me.accountId;
@@ -441,15 +444,25 @@ function stateControl(item: Stated, placeForm: (form: HTMLElement) => void, onEr
       if (error) onError(error);
     }, 'Mark as…');
   }
-  return stateSelect(item.taggedBy ? item.state : null, async (state) => {
+  const select = stateSelect(item.taggedBy ? item.state : null, async (state) => {
     if (demo() && discussion) { if (state) await markByDrop(item.id, state); else { rememberEdit(item.id, 'Tag', discussion.overlay.tags[item.id]?.label, null); delete discussion.overlay.tags[item.id]; render(); } return; }
     applyOverlay((await invoke('tag', { issueKey, commentId: item.id, label: state || null })) as { overlay?: Overlay; error?: string });
-  }, 'Tag as…');
+  }, 'Mark as…');
+  select.title = 'Someone else’s comment: Flora keeps your mark and their words stay as written';
+  return select;
 }
-// The strip at the foot of a card without rows: the state control alone.
+// Whether Mark as on your own comment also writes "Decided:" into its text. Beside the control it applies to.
+function writeLabelBox(): HTMLElement {
+  const pref = el('label', 'small write-label'); const box = el('input'); box.type = 'checkbox'; box.checked = writeLabel();
+  box.addEventListener('change', () => { try { localStorage.setItem(WRITE_LABEL_KEY, box.checked ? '1' : '0'); } catch { /* private mode */ } });
+  pref.append(box, document.createTextNode(' Also write the label into my comment'));
+  return pref;
+}
+// The strip at the foot of a card without rows: the state control alone, and on your own comment the write-label box.
 function actions(item: Stated): HTMLElement {
   const row = el('div', 'card-actions');
   row.append(stateControl(item, (form) => row.append(form), (message) => row.append(el('span', 'error', message))));
+  if (item.authorId === discussion?.me.accountId) row.append(writeLabelBox());
   return row;
 }
 // A card head whose state word is the control itself, where the lozenge stood. Someone else's own label cannot be
@@ -479,7 +492,8 @@ function foldedRows(specs: (RowSpec | null)[]): HTMLElement {
       closeOpen?.();
       closeOpen = fold;
       row.classList.add('row-open');
-      row.replaceChildren(el('span', 'row-tag', spec.tag), spec.editor!(() => { fold(); closeOpen = null; }));
+      row.replaceChildren(el('span', 'row-tag', spec.tag), spec.editor!(() => { fold(); closeOpen = null; row.querySelector<HTMLElement>('.row-edit')?.focus(); }));
+      row.querySelector<HTMLElement>('.row-editor :is(input, select, textarea, button)')?.focus();
     };
     fold();
     box.append(row);
@@ -604,12 +618,15 @@ function withKeys(text: string, plain?: 'nowrap'): HTMLElement {
 // The hero: the next move in large type, who owns it, and on the right what its own sentence says must happen first.
 let heroQOpen = false; // the open questions unfolded under the next step
 let moreOpen = false; // "More on this issue" unfolded
-let peekOpen = false; // the unresolved badge unfolded under the title
+let focusMoreOpen = false; // "More in My focus" unfolded
 function hero(next: Stated & { settles: Stated | null }, states: States): HTMLElement {
   const card = el('section', 'hero');
   const left = el('div', 'hero-main');
+  // A plain lozenge says the state; the "…" menu changes it, so a status never doubles as a dropdown.
   const head = el('div', 'hero-label-row');
-  head.append(stateControl(next, (form) => head.after(form), (message) => head.append(el('span', 'error', message))));
+  const menu = el('button', 'link menu-button', '…'); menu.type = 'button'; menu.setAttribute('aria-label', 'Change state');
+  menu.addEventListener('click', () => { const control = stateControl(next, (form) => head.after(form), (message) => head.append(el('span', 'error', message))); menu.replaceWith(control); control.focus(); });
+  head.append(lozenge(STATE_WORDS.next, 'next'), menu);
   left.append(head);
   const t = firstLine(next.text); left.append(el('h2', 'hero-title', /[.?!]$/.test(t) ? t : `${t}.`));
   const meta = el('p', 'hero-meta');
@@ -772,53 +789,108 @@ const waitingFor = (since: string | null): string => {
 };
 // Forge's iframe does not let a plain link open a tab; the bridge router does. The href stays for hover and copy.
 async function openIssue(key: string): Promise<void> { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(`/browse/${key}`); }
-// The PRD line's popup: the line, the changes behind it (decisions, scope, slips), and the one action.
-interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string | null; by: string; commentId?: string | null }
-interface PrdState { error?: string; keys: string[]; read?: number; title: string | null; shown: PrdChange[]; more: number; queriesSkipped?: number; next?: { version: number; effectiveDate: string | null } | null; held?: { by: string; at: string; earlier: number } | null }
+// The PRD line's popup: the line as a headline with its counts, the changes behind it, and the one action.
+interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string | null; by: string; commentId?: string | null; label?: string; minor?: boolean; history?: boolean; decision?: string; specSaid?: string; specWhere?: string }
+interface PrdCount { kind: PrdChange['kind']; n: number; text: string }
+interface PrdState { error?: string; keys: string[]; read?: number; title: string | null; since?: string; counts?: PrdCount[]; against?: number; shown: PrdChange[]; more: number; queriesSkipped?: number; next?: { version: number; effectiveDate: string | null } | null; held?: { by: string; at: string; earlier: number } | null }
 const PRD_WORD: Record<PrdChange['kind'], string> = { decision: 'Decided', scope: 'Scope', slip: 'Slipped' };
+const PRD_DECISION: PrdChange = { kind: 'decision', key: 'PAY-412', text: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it · spec v7 said "webhook retries have their own budget"', decision: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it', specSaid: 'webhook retries have their own budget', specWhere: 'spec v7 said', at: '2026-11-04T10:05:00.000Z', by: 'Arjun', commentId: 'c4' };
 // The demo thread's decision (c4) and its Spec said, as the page line reads them: one story across the demo views.
-const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 1 decision (1 against the spec), 1 scope change, 1 slip', more: 0, shown: [
-  { kind: 'decision', key: 'PAY-412', text: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it · spec v7 said "webhook retries have their own budget"', at: '2026-11-04T10:05:00.000Z', by: 'Arjun', commentId: 'c4' },
-  { kind: 'scope', key: 'PAY-440', text: 'Added: Retry report for finance', at: '2026-11-22T09:00:00.000Z', by: 'Dana' },
-  { kind: 'slip', key: 'PAY-431', text: 'Moved from Sprint 14 to Sprint 15', at: '2026-11-24T08:00:00.000Z', by: 'Arjun' },
-] });
-function prdView(state: PrdState): HTMLElement {
+const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 1 decision (1 against the spec), 1 scope change, 1 slip', since: 'Since v7 was approved', against: 1, more: 0,
+  counts: [{ kind: 'decision', n: 1, text: '1 decision' }, { kind: 'scope', n: 1, text: '1 scope change' }, { kind: 'slip', n: 1, text: '1 slip' }],
+  shown: [PRD_DECISION,
+    { kind: 'scope', key: 'PAY-440', text: 'Added: Retry report for finance', at: '2026-11-22T09:00:00.000Z', by: 'Dana' },
+    { kind: 'slip', key: 'PAY-431', text: 'Moved from Sprint 14 to Sprint 15', history: true, at: '2026-11-24T08:00:00.000Z', by: 'Arjun' }] });
+// After Mark spec reviewed in the demo: the line counts from now, and a decision against the spec still counts (prdBaseline).
+const sampleReviewed = (): PrdState => ({ ...samplePrd(), title: 'Since you confirmed it: 1 decision (1 against the spec)', since: 'Since you confirmed it', counts: [{ kind: 'decision', n: 1, text: '1 decision' }], shown: [PRD_DECISION], held: { by: 'you', at: new Date().toISOString(), earlier: 0 } });
+const HISTORY_TAB = '?page=com.atlassian.jira.plugin.system.issuetabpanels%3Achangehistory-tabpanel';
+const countChip = (c: PrdCount, against: number): string => (c.kind !== 'decision' || !against ? c.text : against === c.n ? `${c.text} against the spec` : `${c.text} (${against} against the spec)`);
+function prdView(state: PrdState, undoable = false): HTMLElement {
   const box = el('section', 'prd');
   if (state.error) { box.append(el('p', 'error', state.error)); return box; }
   if (!state.keys.length) { box.append(el('p', 'small muted', 'This page names no Jira issues. Add a Jira issue to the page and Flora lists what changes in it.')); return box; }
-  box.append(el('p', 'prd-line', state.title ?? ''));
+  box.append(el('h2', 'prd-headline', state.since ?? (state.title ?? '').split(':')[0] ?? ''));
+  const chips = el('p', 'prd-counts');
+  const counts = state.counts ?? [];
+  for (const c of counts) chips.append(el('span', 'prd-count', countChip(c, state.against ?? 0)));
+  if (!counts.length) chips.append(el('span', 'prd-count', 'Nothing changed'));
+  box.append(chips);
   for (const c of state.shown) {
     const row = el('div', 'prd-row');
-    // Why this: the exact comment a decision is, or the issue's history for a scope change or slip.
+    // Why this: the exact comment a decision is, the issue's history for an edit or a slip, else the issue.
     const why = el('a', 'row-link', 'Why this'); why.target = '_blank'; why.rel = 'noopener';
-    why.href = c.commentId ? `${siteUrl}/browse/${c.key}?focusedCommentId=${c.commentId}` : `${siteUrl}/browse/${c.key}`;
+    why.href = c.commentId ? `${siteUrl}/browse/${c.key}?focusedCommentId=${c.commentId}` : `${siteUrl}/browse/${c.key}${c.history ? HISTORY_TAB : ''}`;
     // A plain link does not open from inside the app frame; the bridge router does.
-    why.addEventListener('click', (e) => { e.preventDefault(); if (demo()) flash(`Demo · opens ${c.key}${c.commentId ? ' at the decision comment' : ''}`); else void (async () => { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(why.href); })(); });
-    const meta = el('span', 'small muted', c.by); if (c.at) meta.append(c.by ? ' · ' : '', el('span', 'nowrap', dayMonthYear(c.at))); const tail = el('span', 'nowrap', meta.textContent ? ' · ' : ''); tail.append(why); meta.append(tail); // "· Why this" wraps as one // a date slip has no author or time
-    row.append(lozenge(PRD_WORD[c.kind], c.kind === 'slip' ? 'warn' : c.kind === 'decision' ? 'decided' : 'neutral'), issueAnchor(c.key, 'key', c.key), el('span', 'focus-text', c.text), meta);
+    why.addEventListener('click', (e) => { e.preventDefault(); if (demo()) flash(`Demo · opens ${c.key}${c.commentId ? ' at the decision comment' : c.history ? ' at its history' : ''}`); else void (async () => { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(why.href); })(); });
+    const meta = el('span', 'small muted', c.by); if (c.at) meta.append(c.by ? ' · ' : '', el('span', 'nowrap', dayMonthYear(c.at))); if (c.minor) meta.append(meta.textContent ? ' · ' : '', 'not counted'); const tail = el('span', 'nowrap', meta.textContent ? ' · ' : ''); tail.append(why); meta.append(tail); // "· Why this" wraps as one
+    const text = el('span', 'focus-text', c.decision ?? c.text);
+    row.append(lozenge(c.label ?? PRD_WORD[c.kind], 'neutral'), issueAnchor(c.key, 'key', c.key), text);
+    if (c.decision && c.specSaid) {
+      const diff = el('span', 'prd-diff small');
+      diff.append(`${firstLine(c.specWhere ?? 'spec said')}: `, el('del', undefined, c.specSaid), ' → ', el('ins', undefined, c.decision));
+      row.append(diff);
+    }
+    row.append(meta);
     box.append(row);
   }
   if (state.more) box.append(el('p', 'small muted', `${state.more} more on the issues this page names`));
   if (state.next) box.append(el('p', 'small muted', `Version ${state.next.version} is approved${state.next.effectiveDate ? ` and takes effect ${dayMonthYear(state.next.effectiveDate)}` : ''}; this line counts from the version in force until then, and open work due after that date is a slip.`));
-  // Who said it still holds, and that it has been said before: the history stays with the page.
-  if (state.held) box.append(el('p', 'small muted', `Still holds · confirmed by ${state.held.by} · ${when(state.held.at)}${state.held.earlier ? ` · ${state.held.earlier} earlier` : ''}`));
-  if (state.shown.length) {
-    const hold = el('button', 'button', 'Still holds'); hold.type = 'button';
-    hold.title = 'The page still says what the work does; count changes from now';
-    hold.addEventListener('click', async () => {
-      document.querySelector('.demo-note')?.remove(); // a Why this note belongs to the rows this replaces
-      if (demo()) { panel.replaceChildren(prdView({ ...state, title: 'Since you confirmed it: nothing changed', shown: [], more: 0 })); return; }
-      hold.disabled = true;
-      const next = (await invoke('prdStillHolds').catch((e: Error) => ({ error: `Not saved · ${e.message}` }))) as PrdState;
-      hold.disabled = false;
-      if (next.error) { flash(next.error, true); return; } // the rows stay; only the answer failed
-      panel.replaceChildren(prdView(next));
-    });
-    box.append(hold);
-  }
+  // Who marked it reviewed, and that it has been before: the history stays with the page.
+  if (state.held) box.append(el('p', 'small muted', `Spec reviewed · by ${state.held.by} · ${when(state.held.at)}${state.held.earlier ? ` · ${state.held.earlier} earlier` : ''}`));
+  if (undoable) box.append(undoLine());
+  else if (state.shown.length) box.append(reviewButton());
   const read = state.read ?? state.keys.length;
-  box.append(el('p', 'small muted', `Read ${read} of the ${state.keys.length} issue${state.keys.length === 1 ? '' : 's'} this page names${read < state.keys.length ? ' (the rest are past the first 20 or not open to you)' : ''}: ${state.keys.slice(0, 6).join(', ')}${state.keys.length > 6 ? ', …' : ''}${state.queriesSkipped ? ` · ${state.queriesSkipped} more Jira list${state.queriesSkipped === 1 ? '' : 's'} on this page not read` : ''}`));
+  const footer = el('p', 'small muted');
+  footer.append(`Read ${read} of the ${state.keys.length} issue${state.keys.length === 1 ? '' : 's'} this page names${read < state.keys.length ? ' (the rest are past the first 20 or not open to you)' : ''}: `, withKeys(`${state.keys.slice(0, 6).join(', ')}${state.keys.length > 6 ? ', …' : ''}`, 'nowrap'), state.queriesSkipped ? ` · ${state.queriesSkipped} more Jira list${state.queriesSkipped === 1 ? '' : 's'} on this page not read` : '');
+  box.append(footer);
   return box;
+}
+// Mark spec reviewed moves the line for every reader, so it asks first; Undo stays for ten seconds after.
+let prdBefore: PrdState | null = null;
+function reviewButton(): HTMLElement {
+  const hold = el('button', 'button', 'Mark spec reviewed'); hold.type = 'button';
+  hold.title = 'The page still says what the work does; count changes from now';
+  hold.addEventListener('click', () => {
+    const ask = el('div', 'prd-confirm');
+    const reset = el('button', 'button primary', 'Reset'); reset.type = 'button';
+    const cancel = el('button', 'link', 'Cancel'); cancel.type = 'button';
+    ask.append(el('span', 'small', 'Reset the line for everyone who reads this page?'), reset, cancel);
+    cancel.addEventListener('click', () => { ask.replaceWith(hold); hold.focus(); });
+    reset.addEventListener('click', () => void markReviewed(reset));
+    hold.replaceWith(ask); reset.focus();
+  });
+  return hold;
+}
+async function markReviewed(reset: HTMLButtonElement): Promise<void> {
+  document.querySelector('.demo-note')?.remove(); // a Why this note belongs to the rows this replaces
+  const before = (panel.firstElementChild as HTMLElement & { prdState?: PrdState } | null)?.prdState ?? null;
+  if (demo()) { prdBefore = before; showPrd(sampleReviewed(), true); return; }
+  reset.disabled = true;
+  const next = (await invoke('prdStillHolds').catch((e: Error) => ({ error: `Not saved · ${e.message}` }))) as PrdState;
+  reset.disabled = false;
+  if (next.error) { flash(next.error, true); return; } // the rows stay; only the answer failed
+  prdBefore = before; showPrd(next, true);
+}
+function undoLine(): HTMLElement {
+  const line = el('p', 'small prd-undo', 'Spec marked reviewed · ');
+  const undo = el('button', 'link', 'Undo'); undo.type = 'button';
+  undo.addEventListener('click', async () => {
+    if (demo()) { showPrd(prdBefore ?? samplePrd()); return; }
+    const back = (await invoke('prdStillHolds', { undo: true }).catch((e: Error) => ({ error: `Not undone · ${e.message}` }))) as PrdState;
+    if (back.error) { flash(back.error, true); return; }
+    showPrd(back);
+  });
+  line.append(undo);
+  setTimeout(() => { if (line.isConnected) { const shown = (panel.firstElementChild as HTMLElement & { prdState?: PrdState } | null)?.prdState; if (shown) showPrd(shown); } }, 10000);
+  return line;
+}
+function showPrd(state: PrdState, undoable = false): void {
+  const view = prdView(state, undoable) as HTMLElement & { prdState?: PrdState };
+  view.prdState = state;
+  panel.replaceChildren(view);
+  const target = view.querySelector<HTMLElement>(undoable ? '.prd-undo .link' : '.prd-headline');
+  if (target && !target.hasAttribute('tabindex')) target.tabIndex = -1;
+  target?.focus({ preventScroll: true });
 }
 function issueAnchor(key: string, className: string, text?: string): HTMLAnchorElement {
   const a = el('a', className, text); a.href = `${siteUrl}/browse/${key}`; a.target = '_blank'; a.rel = 'noopener';
@@ -837,28 +909,8 @@ function flash(text: string, error = false): void {
   document.body.append(note); setTimeout(() => note.remove(), error ? 5000 : 2500);
 }
 function issueLink(key: string): HTMLAnchorElement { return issueAnchor(key, 'key', key); }
-function waitingLane(rows: WaitingRow[] | null, inDayModal = false): HTMLElement {
-  const box = el('section', 'waiting');
-  const head = el('div', 'section-head');
-  head.append(el('h2', undefined, 'Waiting on you'), el('span', 'small', rows === null ? 'checking your issues…' : rows.length ? `${rows.length} item${rows.length === 1 ? '' : 's'} · blocking first` : ''));
-  box.append(head);
-  if (rows === null) return box;
-  if (waitingError) { box.append(el('p', 'small error', `${waitingError} · reload to retry`)); return box; }
-  if (!rows.length) { box.append(el('p', 'small muted', 'Nothing is waiting on you')); return box; }
-  rankWaiting(rows).forEach((r, k) => {
-    const a = issueAnchor(r.key, `waiting-row${k === 0 ? ' first' : ''}`);
-    // A row for the issue already open closes the day box instead of opening the issue again.
-    if (inDayModal && r.key === issueKey) a.addEventListener('click', (e) => { e.preventDefault(); e.stopImmediatePropagation(); void closeDayModal(); }, { capture: true });
-    const top = el('p', 'focus-top');
-    top.append(lozenge(KIND_WORD[r.kind], k === 0 && (r.kind === 'blocker' || r.kind === 'link') ? 'blocked' : 'neutral'), el('b', 'key', r.key));
-    const line = el('span', 'focus-text'); line.append(withKeys(r.line)); top.append(line);
-    a.append(top, el('p', 'small muted', `${r.summary} · ${r.by ?? 'Jira link'} · ${waitingFor(r.since)}`));
-    box.append(a);
-  });
-  return box;
-}
 // Changed under you: up to five things that moved under your work, each with its evidence and one action that clears it.
-interface ChangedItem { id: string; kind: 'review' | 'anchor' | 'design' | 'page' | 'followup'; key: string; decision?: string; text: string; evidence: string; url: string | null; at: string | null; clear: Record<string, unknown> & { action: string } }
+interface ChangedItem { id: string; kind: 'review' | 'anchor' | 'design' | 'page' | 'followup'; key: string; decision?: string; text: string; evidence: string; url: string | null; at: string | null; clear: Record<string, unknown> & { action: string }; mention?: { who: string; times: number; at: string } }
 interface ChangedRow extends ChangedItem { keys: string[]; kinds: ChangedItem['kind'][]; members: ChangedItem[] } // one row for every issue the same change reached
 interface AnchorScan { project: string; checked: number; total: number | null }
 let changed: { items: ChangedItem[]; cleared: Record<string, unknown>; scans?: AnchorScan[] } | null = null;
@@ -869,21 +921,29 @@ const sampleChanged = (): ChangedItem[] => [
   // The same decision also needs review on PAY-431: one row names both issues and both reasons.
   { id: 'review:PAY-412:c4:PAY-431', kind: 'review', key: 'PAY-431', decision: 'PAY-412:c4', text: 'PAY-412 decided: One shared retry budget: max 3 retries', evidence: 'Arjun · 4 Nov 2026', url: null, at: '2026-11-04T10:05:00.000Z', clear: { action: 'review' } },
   { id: 'anchor:PAY-412:c4:c10', kind: 'anchor', key: 'PAY-412', decision: 'PAY-412:c4', text: 'One shared retry budget: max 3 retries', evidence: 'PR #231 changed MAX_RETRIES', url: 'https://github.com/acme/payouts/pull/231', at: '2026-11-15T22:40:00.000Z', clear: { action: 'stillHolds' } },
-  { id: 'anchor:PAY-412:c4:INC-88:i1', kind: 'anchor', key: 'PAY-412', decision: 'PAY-412:c4', text: 'One shared retry budget: max 3 retries', evidence: 'INC-88 · PR #236 changed MAX_RETRIES', url: 'https://github.com/acme/payouts/pull/236', at: '2026-11-17T03:10:00.000Z', clear: { action: 'stillHolds' } },
-  { id: 'design:PAY-433:F1:1:2:2026-11-18T09:30:00.000Z', kind: 'design', key: 'PAY-433', text: 'Retry dashboard / Summary', evidence: 'Mei · “Spacing fix” · 18 Nov 2026', url: 'https://www.figma.com/design/F1/Payouts?node-id=1-2', at: '2026-11-18T09:30:00.000Z', clear: { action: 'stillMatches' } },
+  { id: 'anchor:PAY-412:c4:INC-88:i1', kind: 'anchor', key: 'PAY-412', decision: 'PAY-412:c4', text: 'One shared retry budget: max 3 retries', evidence: 'INC-88 · PR #236 changed MAX_RETRIES', url: 'https://github.com/acme/payouts/pull/236', at: '2026-11-17T03:10:00.000Z', clear: { action: 'stillHolds' }, mention: { who: 'Mei', times: 1, at: '2026-11-17T03:11:00.000Z' } },
+  // Figma is not in the pitch: the Design changed row shows only with ?design.
+  ...(new URLSearchParams(location.search).has('design') ? [{ id: 'design:PAY-433:F1:1:2:2026-11-18T09:30:00.000Z', kind: 'design', key: 'PAY-433', text: 'Retry dashboard / Summary', evidence: 'Mei · “Spacing fix” · 18 Nov 2026', url: 'https://www.figma.com/design/F1/Payouts?node-id=1-2', at: '2026-11-18T09:30:00.000Z', clear: { action: 'stillMatches' } } as ChangedItem] : []),
   // The same page change reached two issues: one row names both.
   ...['PAY-412', 'PAY-440'].map((key): ChangedItem => ({ id: `page:${key}:4210:4`, kind: 'page', key, text: pageChangeText(samplePolicyFlags()[0]!, new Date().toISOString().slice(0, 10)), evidence: 'Dana · effective 1 Dec 2026', url: null, at: '2026-11-13T10:00:00.000Z', clear: { action: 'policyComplies' } })),
   { id: 'followup:PAY-377:c3', kind: 'followup', key: 'PAY-377', text: 'Add an alert when retries run out', evidence: `Incident · no word from a person for ${Math.floor((Date.now() - Date.parse('2026-10-28T09:00:00.000Z')) / 86400000)} days`, url: null, at: '2026-10-28T09:00:00.000Z', clear: { action: 'dismiss' } }, // the live wording, aged from today
 ];
 // A grouped row answers for each issue it names, one call per issue.
-async function clearRow(row: ChangedRow, reason = ''): Promise<void> { await Promise.all(row.members.map((m) => clearChanged(m, reason))); }
+// A cleared row leaves one line in its place for five seconds, so the list does not jump and the click shows it landed.
+const recentClears = new Map<string, string>();
+async function clearRow(row: ChangedRow, reason = ''): Promise<void> {
+  const word = `${CLEAR_WORD[row.clear.action] ?? 'Cleared'} recorded`;
+  for (const m of row.members) recentClears.set(m.id, word);
+  setTimeout(() => { for (const m of row.members) recentClears.delete(m.id); render(); }, 5000);
+  await Promise.all(row.members.map((m) => clearChanged(m, reason)));
+}
 async function clearChanged(item: ChangedItem, reason = ''): Promise<void> {
   if (!changed) return;
   changed.cleared[item.id] = { at: new Date().toISOString(), reason }; // gone from the lane at once; the answer is written behind it
   render();
   if (demo()) return;
   const result = (await saveClear(item, reason).catch((e: Error) => ({ error: `Not saved · ${e.message}` }))) as { error?: string };
-  if (result?.error) { delete changed.cleared[item.id]; flash(result.error, true); render(); }
+  if (result?.error) { delete changed.cleared[item.id]; recentClears.delete(item.id); flash(result.error, true); render(); }
 }
 // One call answers the item: the review, Still holds, Still complies, or a plain clear for this person.
 function saveClear(item: ChangedItem, reason: string): Promise<unknown> {
@@ -895,26 +955,33 @@ function saveClear(item: ChangedItem, reason: string): Promise<unknown> {
 }
 function changedSection(): HTMLElement | null {
   if (!changed) return null;
-  const { shown, more } = changedList(changed.items, changed.cleared) as { shown: ChangedRow[]; more: number };
+  const cleared = Object.fromEntries(Object.entries(changed.cleared).filter(([id]) => !recentClears.has(id)));
+  const { shown, more } = changedList(changed.items, cleared) as { shown: ChangedRow[]; more: number };
   const scans = changed.scans ?? [];
   if (!shown.length && !scans.length) return null;
   const box = el('section', 'waiting changed');
   const head = el('div', 'section-head');
-  head.append(el('h2', undefined, 'Changed under you'), el('span', 'small', `${shown.length + more}${more ? ` · showing ${shown.length}` : ''}`));
+  const live = shown.filter((r) => !r.members.every((m) => recentClears.has(m.id)));
+  head.append(el('h2', undefined, 'Changed under you'), el('span', 'small', `${live.length + more}${more ? ` · showing ${live.length}` : ''}`));
   box.append(head);
   // A capped anchor check says so: anchors on the issues it did not read can change without a row here.
   for (const s of scans) box.append(el('p', 'small muted anchor-scan', `Anchor check read ${s.checked} of ${s.total ?? 'more'} anchored issues in ${s.project}`));
-  // One line per row: what, which issue, the evidence, and the one action. Dropping a follow-up asks why.
+  // Two lines per row: what and which issue with its one action, then the evidence. Dropping a follow-up asks why.
   for (const item of shown) {
+    const done = item.members.every((m) => recentClears.has(m.id));
+    if (done) { box.append(el('p', 'small changed-done', recentClears.get(item.members[0]!.id) ?? 'Recorded')); continue; }
     const row = el('div', 'changed-row kbd-row');
-    for (const kind of item.kinds) row.append(lozenge(CHANGED_WORD[kind], 'warn')); // one decision, every reason it is here
+    const top = el('p', 'focus-top');
+    for (const kind of item.kinds) top.append(lozenge(CHANGED_WORD[kind], 'neutral')); // one decision, every reason it is here
     const keys = el('span', 'changed-keys');
     item.keys.forEach((k, n) => { if (n) keys.append(', '); keys.append(issueAnchor(k, 'key', k)); });
-    row.append(keys);
-    const line = el('span', 'focus-text'); line.append(withKeys(item.text)); row.append(line);
-    const evidence = el('span', 'small muted');
+    const line = el('span', 'focus-text'); line.append(withKeys(item.text));
+    top.append(keys, line);
+    const evidence = el('p', 'small muted');
     if (item.url) { const a = el('a', 'row-link', item.evidence); a.href = item.url; a.target = '_blank'; a.rel = 'noopener'; evidence.append(a); } else evidence.append(item.evidence);
-    row.append(evidence);
+    // The one mention Flora sent the owner, so the row shows it went out.
+    const mention = item.members.find((m) => m.mention)?.mention;
+    if (mention) evidence.append(` · ${mention.who} was mentioned ${mention.times === 1 ? 'once' : `${mention.times} times`}, ${when(mention.at).replace(/ \d{4}$/, '')}`);
     const clear = el('button', 'link', CLEAR_WORD[item.clear.action] ?? 'Clear'); clear.type = 'button';
     if (item.clear.action === 'dismiss') clear.addEventListener('click', () => {
       const form = el('span', 'drop-reason'); const why = el('input'); why.placeholder = 'Why, in one line'; why.setAttribute('aria-label', 'Why drop it');
@@ -924,7 +991,8 @@ function changedSection(): HTMLElement | null {
       form.append(why, drop); clear.replaceWith(form); why.focus();
     });
     else clear.addEventListener('click', () => void clearRow(item));
-    row.append(clear);
+    top.append(clear);
+    row.append(top, evidence);
     box.append(row);
   }
   return box;
@@ -988,7 +1056,6 @@ function listSection(): HTMLElement {
   return box;
 }
 // Esc closes the day overlay wherever focus is, even in the instant before it moves into the dialog.
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dayOpen && !document.querySelector('.modal')?.contains(document.activeElement)) void closeDayModal(); });
 // Keys on every list and panel: j and k move through each row and card, Enter opens or acts, Esc closes, ? shows them.
 // On My focus the first j lands on Changed under you, else Your list. Typing in a field is left alone.
 const KEYS: [string, string][] = [['j / k', 'next / previous row or card'], ['Enter', 'open the row, or reach the card’s first control'], ['Esc', 'close an open editor, this sheet or the cursor'], ['?', 'show or hide these keys']];
@@ -1011,7 +1078,7 @@ function applyCursor(scroll = false): void {
   if (scroll) { if (row.tabIndex < 0 && !(row instanceof HTMLAnchorElement)) row.tabIndex = -1; row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'nearest' }); }
 }
 document.addEventListener('keydown', (e) => {
-  if (inModal || dayOpen || e.metaKey || e.ctrlKey || e.altKey || !discussion) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || !discussion) return;
   const target = e.target as HTMLElement | null;
   if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) { if (e.key === 'Escape') target.closest('.row-open')?.querySelector<HTMLButtonElement>('.row-editor .link')?.click(); return; }
   if (e.key === '?') { kbdOpen = !kbdOpen; render(); return; }
@@ -1141,6 +1208,7 @@ function registerSection(): HTMLElement {
   const rows = register ? (filterDecisions(register.rows, registerFilter) as DecisionRow[]) : [];
   box.append(el('summary', undefined, register ? `Decision register · ${rows.length}` : 'Decision register'));
   if (!registerOpen) return box;
+  if (concludedWeek.length) box.append(concludedRows(concludedWeek));
   if (register === null) { box.append(el('p', 'small muted', 'Reading your projects…')); return box; }
   if (register.error && !register.rows.length) { box.append(el('p', 'small error', `${register.error} · reload to retry`)); return box; }
   if (registerGaps()) box.append(el('p', 'small error', `Incomplete · ${registerGaps()} · reload to retry`)); // one unreadable issue never hides the rest
@@ -1174,27 +1242,20 @@ function registerSection(): HTMLElement {
   }
   return box;
 }
-// Concluded this week: the person's Done issues that got a Concluded comment in the last seven days.
-function concludedTray(rows: ConcludedRow[]): HTMLElement | null {
-  if (!rows.length) return null;
-  const box = el('div', 'tray tray-concluded');
+
+// Concluded this week, inside the register in its own row style: the person's Done issues with a Concluded comment.
+function concludedRows(rows: ConcludedRow[]): HTMLElement {
+  const box = el('div', 'concluded-week');
   box.append(el('p', 'label', `Concluded this week · ${rows.length}`));
   for (const r of rows) {
-    const row = el('p', 'tray-row');
-    // Text and meta are one flex item, so the middot stays on the line it follows; the date reads as the rest of My focus.
-    const what = el('span', undefined, firstLine(r.line).replace(/\.$/, '')); what.append(el('span', 'small', `\u00a0·\u00a0${r.status} · ${r.by} · ${dayMonthYear(r.at)}`));
-    row.append(lozenge('Concluded', 'concluded'), issueLink(r.key), what);
-    box.append(row);
+    const item = el('div', 'waiting-row register-row');
+    const top = el('p', 'focus-top'); top.append(lozenge('Concluded', 'neutral'), issueLink(r.key), el('span', 'focus-text', firstLine(r.line).replace(/\.$/, '')));
+    item.append(top, el('p', 'small muted', `${r.status} · ${r.by} · ${dayMonthYear(r.at)}`));
+    box.append(item);
   }
   return box;
 }
-
 const lozenge = (text: string, kind: string): HTMLElement => el('span', `lozenge lz-${kind}`, text);
-function cardHead(kind: string, item: Comment, state: State): HTMLElement {
-  const head = el('div', 'card-head');
-  head.append(lozenge(kind, state), el('span', 'date', byline(item)));
-  return head;
-}
 
 // Who owns a decision is set by a person, never read off who typed it. The pick saves on Save, not on change.
 const decisionOwner = (item: Stated): { accountId: string | null; name: string } | null => discussion?.overlay.owners?.[item.id] ?? null;
@@ -1354,9 +1415,11 @@ function openCard(item: Stated, states: States): HTMLElement {
   return card;
 }
 
-function blockedCard(item: Stated, states: States): HTMLElement {
+// `cleared`: every issue it names is Done, so it reads as history, without the red of a live blocker.
+function blockedCard(item: Stated, states: States, cleared = false): HTMLElement {
   const card = el('article', 'card card-blocked');
-  card.append(cardHead('Blocked', item, 'blocked'));
+  const head = el('div', 'card-head'); head.append(cleared ? lozenge('Was blocked', 'neutral') : lozenge('Blocked', 'blocked'), el('span', 'date', byline(item)));
+  card.append(head);
   // "Blocked: on PAY-398, we need the keys" reads as "We need the keys", with PAY-398 as the chip below.
   const stripped = firstLine(item.text.replace(/^on\s+[A-Z][A-Z0-9_]+-\d+,?\s*/i, ''));
   card.append(el('h3', 'card-title', stripped || firstLine(item.text)));
@@ -1478,25 +1541,18 @@ function relatedCard(states: States): HTMLElement {
   for (const page of pages) card.append(pageRow(page));
   return card;
 }
-// The first-run strip on an unmarked thread: the three labels, one example, and where Mark as lives. Dismissed once
-// per browser; nothing is inferred from the thread to fill it.
-const HOWTO_KEY = 'petal-howto-dismissed';
+// How to start, folded to one line under the possible next step; the example opens on request.
 function howTo(): HTMLElement {
-  const strip = el('div', 'howto');
-  let dismissed = false; try { dismissed = localStorage.getItem(HOWTO_KEY) === '1'; } catch { dismissed = false; }
-  if (dismissed) { strip.append(el('p', 'small muted', 'Nothing marked yet')); return strip; }
-  strip.append(el('p', 'label', 'How to start'));
+  const strip = el('details', 'howto');
+  strip.append(el('summary', 'small', 'Start a comment with Decided:, Next:, Open: or Blocked: · Show example'));
   const ex = el('p', 'howto-example');
   ex.append(el('b', undefined, 'Decided:'), document.createTextNode(' hold refunds 7 days. '), el('b', undefined, 'Because:'), document.createTextNode(' chargebacks land inside the hold. '), el('b', undefined, 'Not taken:'), document.createTextNode(' a 3-day hold.'));
-  strip.append(el('p', 'small', 'Start a comment with Decided:, Next:, Open:, Blocked: or Done:'), ex, el('p', 'small', 'Changes the spec? Add Spec said: and the old words, and the spec page lists it'), el('p', 'small', 'Or pick Mark as / Tag as on a card'));
-  const got = el('button', 'link', 'Got it'); got.type = 'button';
-  got.addEventListener('click', () => { try { localStorage.setItem(HOWTO_KEY, '1'); } catch { /* private mode */ } render(); });
-  strip.append(got);
+  strip.append(ex, el('p', 'small', 'Changes the spec? Add Spec said: and the old words, and the spec page lists it. Or pick Mark as… on a card.'));
   return strip;
 }
 
 // Nothing marked yet: most real threads arrive like this. The latest word from each person, with the issues it names,
-// is still worth reading, and Mark as or Tag as sits on each card so the first state is one click away.
+// is still worth reading, and Mark as sits on each card so the first state is one click away.
 let guessSkip = 0; // how many latest comments the person has passed over with "Pick another"
 // Not inferred: the latest comment, shown as a possible next step, unconfirmed until the person confirms it.
 function possibleNext(): HTMLElement | null {
@@ -1520,7 +1576,7 @@ function unlabelled(states: States): HTMLElement[] {
   const latest = new Map<string, Comment>();
   for (const c of discussion?.comments ?? []) latest.set(c.author, c);
   const people = [...latest.values()].sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
-  const parts: HTMLElement[] = [section('Latest from each person', people.length)];
+  const parts: HTMLElement[] = [...(states.total && states.unmarked === states.total ? [howTo()] : []), section('Latest from each person', people.length)];
   for (const c of people) {
     const item: Stated = { ...c, state: null, text: c.markdown.replace(/\*\*/g, ''), taggedBy: null };
     const card = el('article', 'card card-plain');
@@ -1533,228 +1589,20 @@ function unlabelled(states: States): HTMLElement[] {
     card.append(actions(item));
     parts.push(card);
   }
-  if (states.total && states.unmarked === states.total) parts.push(howTo());
   return parts;
 }
 
-// ---- Focus: one person's Today / Tomorrow / Later across issues, placed by hand. On a new day Tomorrow rolls into
-// Today and the person is asked once: review it, or continue with it. Nothing is suggested or inferred.
-const todayStr = (): string => { const d = new Date(); const two = (n: number): string => String(n).padStart(2, '0'); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
-function focusItems(states: States): FocusItem[] {
-  const items: FocusItem[] = [];
-  const ref = (id: string): string => `${issueKey}|${id}`;
-  if (states.next) items.push({ ref: ref(`next:${states.next.id}`), issueKey, kind: 'Next', text: firstLine(states.next.text), who: states.next.author, lz: 'next' });
-  const likely = likelyOf(states);
-  for (const o of states.open.filter((x) => !likely[x.id])) items.push({ ref: ref(`open:${o.id}`), issueKey, kind: 'Open question', text: firstLine(o.text), who: o.author, lz: 'open' });
-  for (const b of states.blocked.filter((x) => !blockerDone(x))) items.push({ ref: ref(`blocked:${b.id}`), issueKey, kind: 'Blocked', text: firstLine(b.text.replace(/^on\s+[A-Z][A-Z0-9_]+-\d+,?\s*/i, '')), who: b.author, lz: 'blocked' });
-  for (const issue of related.values()) {
-    const decision = discussion ? (decisionFor(states, discussion.overlay, issue.key) as Stated | null) : null;
-    if (decision && needsReview(decision, issue, discussion?.overlay.reviews?.[issue.key], issueKey)) items.push({ ref: ref(`dep:${issue.key}`), issueKey, kind: 'Needs review', text: `${issue.key} · ${issue.summary}`, who: issue.owner ?? 'unassigned', lz: 'warn' });
-  }
-  return items;
-}
-const focusOf = (): Focus => discussion?.focus ?? { date: null, expanded: false, lanes: { today: [], tomorrow: [], later: [] } };
-// Ask at the start of a day only when there is something to ask about; never on a first visit with nothing placed.
-const shouldAsk = (f: Focus): boolean => f.date !== todayStr() && f.askDaily !== false && f.lanes.today.length + f.lanes.tomorrow.length > 0;
-async function saveFocus(focus: Focus): Promise<void> {
-  if (!discussion || (!demo() && !discussion.me.accountId)) return; // who you are wasn't read: the empty stand-in focus is never saved over yours
-  discussion.focus = focus;
-  if (!demo()) { const result = (await invoke('focus', { focus })) as { focus: Focus }; discussion.focus = result.focus; }
-  render();
-}
-function placeFocus(item: FocusItem, lane: Lane | null, before: string | null): Promise<void> {
-  const f = focusOf();
-  const lanes: Lanes = { today: [], tomorrow: [], later: [] };
-  for (const k of ['today', 'tomorrow', 'later'] as Lane[]) lanes[k] = f.lanes[k].filter((x) => x.ref !== item.ref);
-  if (lane) { const list = lanes[lane]; const at = before ? list.findIndex((x) => x.ref === before) : -1; if (at >= 0) list.splice(at, 0, item); else list.push(item); }
-  return saveFocus({ ...f, lanes });
-}
-// A new day: Tomorrow becomes Today, Later stays. The person then reviews or continues.
-function rolled(f: Focus): Focus {
-  return { ...f, date: todayStr(), lanes: rollLanes(f.lanes) as Lanes }; // the rule Rovo's get-my-focus reads too
-}
-let dragging: FocusItem | string | null = null;
-function dragSource(node: HTMLElement, payload: FocusItem | string): void {
+let dragging: string | null = null; // the comment id being dragged onto a state
+function dragSource(node: HTMLElement, payload: string): void {
   node.draggable = true;
-  node.addEventListener('dragstart', (e) => { dragging = payload; node.classList.add('dragging'); e.dataTransfer?.setData('text/plain', typeof payload === 'string' ? payload : payload.ref); });
-  node.addEventListener('dragend', () => { dragging = null; node.classList.remove('dragging'); });
+  node.addEventListener('dragstart', (e) => { dragging = payload; node.classList.add('dragging'); e.dataTransfer?.setData('text/plain', payload); document.body.classList.add('dragging-comment'); });
+  node.addEventListener('dragend', () => { dragging = null; node.classList.remove('dragging'); document.body.classList.remove('dragging-comment'); });
 }
-function dropTarget(node: HTMLElement, onDrop: (payload: FocusItem | string) => void): void {
+function dropTarget(node: HTMLElement, onDrop: (payload: string) => void): void {
   node.addEventListener('dragover', (e) => { e.preventDefault(); node.classList.add('over'); });
   node.addEventListener('dragleave', () => node.classList.remove('over'));
   node.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); node.classList.remove('over'); if (dragging !== null) onDrop(dragging); });
 }
-function focusCard(item: FocusItem, lane: Lane | null): HTMLElement {
-  const c = el('div', 'focus-item');
-  const top = el('p', 'focus-top');
-  // The key opens its issue; the issue already open closes the focus window instead of opening itself again.
-  const key = issueAnchor(item.issueKey, 'key', item.issueKey);
-  if (item.issueKey === issueKey) key.addEventListener('click', (e) => { if (!inModal && !dayOpen) return; e.preventDefault(); e.stopImmediatePropagation(); void closeDayModal(); }, { capture: true });
-  top.append(lozenge(item.kind, item.lz), key, el('span', 'small', item.who));
-  c.append(top, el('p', 'focus-text', item.text));
-  const pick = el('select', 'pick pick-lane');
-  for (const [v, t] of [['', 'Not placed'], ['today', 'Today'], ['tomorrow', 'Tomorrow'], ['later', 'Later']] as const) pick.append(new Option(t, v, false, (lane ?? '') === v));
-  pick.addEventListener('change', () => void placeFocus(item, (pick.value || null) as Lane | null, null));
-  c.append(pick);
-  dragSource(c, item);
-  dropTarget(c, (p) => { if (typeof p !== 'string' && p.ref !== item.ref) void placeFocus(p, lane, item.ref); });
-  return c;
-}
-function laneColumn(lane: Lane, title: string, items: FocusItem[]): HTMLElement {
-  const col = el('div', `lane lane-${lane}`);
-  col.append(el('p', 'label', title));
-  for (const item of items) col.append(focusCard(item, lane));
-  if (!items.length) col.append(el('p', 'small lane-empty', 'Drop here'));
-  dropTarget(col, (p) => { if (typeof p !== 'string') void placeFocus(p, lane, null); });
-  return col;
-}
-// The tray of states not yet placed: this issue's on the panel, your issues' on the My focus page.
-function tray(title: string, items: FocusItem[]): HTMLElement {
-  const box = el('div', 'tray');
-  box.append(el('p', 'label', `${title} · ${items.length}`));
-  const list = el('div', 'tray-list');
-  for (const item of items) list.append(focusCard(item, null));
-  box.append(list);
-  dropTarget(box, (p) => { if (typeof p !== 'string') void placeFocus(p, null, null); });
-  return box;
-}
-function mineTray(f: Focus): HTMLElement | null {
-  const placed = new Set([...f.lanes.today, ...f.lanes.tomorrow, ...f.lanes.later].map((i) => i.ref));
-  const rest = (discussion?.candidates ?? []).filter((i) => !placed.has(i.ref));
-  return focusOnly && rest.length ? tray('From your issues, not placed', rest) : null;
-}
-let planOpenedAt = 0; // a double-click on Plan today lands its second click on Done, in the same spot
-function focusBox(states: States): HTMLElement {
-  const f = focusOf();
-  const box = el('section', 'focus');
-  const head = el('div', 'section-head');
-  const me = discussion?.me.displayName ?? 'you';
-  if (f.date !== todayStr() && !shouldAsk(f)) { void saveFocus({ ...rolled(f), expanded: f.expanded }); }
-  if (f.date !== todayStr()) { head.append(el('h2', undefined, 'Today'), el('span', 'small', 'not set today')); const plan = el('button', 'link', 'Plan today'); plan.type = 'button'; plan.addEventListener('click', () => { planOpenedAt = Date.now(); void saveFocus({ ...rolled(f), expanded: true }); }); head.append(plan); box.append(head); return box; }
-  // 2. Continue mode: just Today, compact, one click to edit.
-  if (!f.expanded) {
-    head.append(el('h2', undefined, 'Today'), el('span', 'small', `${f.lanes.today.length} item${f.lanes.today.length === 1 ? '' : 's'} · ${me}`));
-    const edit = el('button', 'link', 'Edit focus'); edit.type = 'button';
-    edit.addEventListener('click', () => void saveFocus({ ...f, expanded: true }));
-    head.append(edit);
-    const row = el('div', 'today-row');
-    for (const item of f.lanes.today) { const chip = el('span', 'today-chip'); chip.append(lozenge(item.kind, item.lz), el('b', 'key', item.issueKey), document.createTextNode(` ${item.text}`)); row.append(chip); }
-    if (!f.lanes.today.length) row.append(el('span', 'small', 'Nothing placed for today'));
-    box.append(head, row);
-    const mine = mineTray(f); if (mine) box.append(mine);
-    return box;
-  }
-  // 3. Review mode: three lanes and the tray of this issue's candidates.
-  head.append(el('h2', undefined, 'Your focus'), el('span', 'small', `${me} only`));
-  const done = el('button', 'link', 'Done'); done.type = 'button';
-  done.addEventListener('click', () => { if (Date.now() - planOpenedAt > 500) void saveFocus({ ...f, expanded: false }); });
-  if (f.askDaily === false) { const on = el('button', 'link', 'Ask each morning'); on.type = 'button'; on.addEventListener('click', () => void saveFocus({ ...f, askDaily: true })); head.append(on); }
-  head.append(done);
-  const lanes = el('div', 'lanes');
-  lanes.append(laneColumn('today', 'Today', f.lanes.today), laneColumn('tomorrow', 'Tomorrow', f.lanes.tomorrow), laneColumn('later', 'Later', f.lanes.later));
-  box.append(head, lanes);
-  const placed = new Set([...f.lanes.today, ...f.lanes.tomorrow, ...f.lanes.later].map((i) => i.ref));
-  const rest = focusItems(states).filter((i) => !placed.has(i.ref));
-  if (rest.length) box.append(tray(`On ${issueKey}, not placed`, rest));
-  const mine = mineTray(f); if (mine) box.append(mine);
-  return box;
-}
-
-// ---- Start of day: the first landing of a new day opens a modal. Inside Jira it is a real modal from the Forge
-// bridge, loading this same resource with focusModal in its context; in the demo it is an overlay over the panel.
-let modalMode: 'prompt' | 'lanes' = 'prompt';
-let inModal = false;
-let dayOpen = false; // the demo's overlay, open only after "Review focus"
-const modalPayload = (): Record<string, unknown> => ({ focusModal: true, issueKey, projectKey });
-async function openDayModal(): Promise<void> {
-  const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge);
-  await new b.Modal({ resource: 'panel', size: 'large', context: modalPayload(), onClose: async () => { await reload(); const f = focusOf(); if (f.date !== todayStr()) await saveFocus({ ...rolled(f), expanded: false }); } }).open();
-}
-async function closeDayModal(): Promise<void> {
-  if (inModal && !demo()) { await (bridge as Bridge).view.close(); return; }
-  modalMode = 'prompt'; dayOpen = false;
-  pendingFocus = '.day-review';
-  render();
-}
-// The one line the ticket carries about the day: how much is placed, and the way to review it. It never opens itself.
-function dayRow(): HTMLElement {
-  const f = focusOf();
-  if (f.date !== todayStr()) void saveFocus({ ...rolled(f), expanded: false });
-  const n = f.date === todayStr() ? f.lanes.today.length : f.lanes.today.length + f.lanes.tomorrow.length;
-  const row = el('div', 'day-row');
-  row.append(el('span', 'small muted', n ? `Today · ${n} placed` : 'Today · nothing placed'));
-  const review = el('button', 'link day-review', 'Review focus'); review.type = 'button';
-  review.addEventListener('click', () => { modalMode = 'lanes'; if (demo()) { dayOpen = true; render(); } else void openDayModal(); });
-  row.append(review);
-  return row;
-}
-function dayModalContent(states: States): HTMLElement {
-  const f = focusOf();
-  const me = discussion?.me.displayName ?? 'you';
-  const wrap = el('div', 'modal-body');
-  if (modalMode === 'prompt') {
-    const carried = f.lanes.tomorrow.length;
-    const count = f.lanes.today.length + carried;
-    wrap.append(el('p', 'label', `Start of day · ${me}`));
-    wrap.append(el('h2', 'modal-title', count ? `Today · ${count} placed` : 'Nothing placed yet'));
-    if (carried) wrap.append(el('p', 'modal-text', `${carried} moved from Tomorrow`));
-    wrap.append(waitingLane(waiting, true)); // what waits on you comes before what you placed
-    const preview = el('div', 'today-row');
-    for (const item of [...f.lanes.today, ...f.lanes.tomorrow]) { const chip = el('span', 'today-chip'); chip.append(lozenge(item.kind, item.lz), el('b', 'key', item.issueKey), document.createTextNode(` ${item.text}`)); preview.append(chip); }
-    if (count) wrap.append(preview);
-    const row = el('div', 'compose-actions');
-    const review = el('button', 'button primary', count ? 'Review today’s focus' : 'Place items'); review.type = 'button';
-    review.addEventListener('click', () => { modalMode = 'lanes'; void saveFocus({ ...rolled(f), expanded: true }); });
-    const keep = el('button', 'button', count ? 'Continue with it' : 'Continue without'); keep.type = 'button';
-    keep.addEventListener('click', () => { void saveFocus({ ...rolled(f), expanded: false }).then(closeDayModal); });
-    row.append(review, keep);
-    const off = el('button', 'link', 'Don’t ask each morning'); off.type = 'button';
-    off.addEventListener('click', () => { void saveFocus({ ...rolled(f), expanded: false, askDaily: false }).then(closeDayModal); });
-    row.append(off);
-    wrap.append(row);
-    return wrap;
-  }
-  wrap.append(el('p', 'label', `Today’s focus · ${me}`));
-  const lanes = el('div', 'lanes');
-  lanes.append(laneColumn('today', 'Today', f.lanes.today), laneColumn('tomorrow', 'Tomorrow', f.lanes.tomorrow), laneColumn('later', 'Later', f.lanes.later));
-  wrap.append(lanes);
-  const placed = new Set([...f.lanes.today, ...f.lanes.tomorrow, ...f.lanes.later].map((i) => i.ref));
-  const rest = issueKey ? focusItems(states).filter((i) => !placed.has(i.ref)) : [];
-  if (rest.length) {
-    const tray = el('div', 'tray');
-    tray.append(el('p', 'label', `On ${issueKey}, not placed · ${rest.length}`));
-    const list = el('div', 'tray-list');
-    for (const item of rest) list.append(focusCard(item, null));
-    tray.append(list);
-    dropTarget(tray, (p) => { if (typeof p !== 'string') void placeFocus(p, null, null); });
-    wrap.append(tray);
-  }
-  const done = el('button', 'button primary', 'Done for today'); done.type = 'button';
-  done.addEventListener('click', () => { void saveFocus({ ...focusOf(), expanded: false }).then(closeDayModal); });
-  const row = el('div', 'compose-actions'); row.append(done);
-  wrap.append(row);
-  return wrap;
-}
-function dayOverlay(states: States): HTMLElement {
-  const backdrop = el('div', 'modal-backdrop');
-  const box = el('div', 'modal');
-  box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
-  box.tabIndex = -1;
-  backdrop.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { void closeDayModal(); return; }
-    if (e.key !== 'Tab') return;
-    const stops = [...box.querySelectorAll<HTMLElement>('button, select, input, a[href], textarea')].filter((x) => !x.hidden && x.offsetParent !== null);
-    if (!stops.length) return;
-    const first = stops[0]!, last = stops[stops.length - 1]!;
-    if (e.shiftKey && (document.activeElement === first || document.activeElement === box)) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && (document.activeElement === last || !box.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
-  });
-  setTimeout(() => { if (!box.contains(document.activeElement)) { box.focus({ preventScroll: true }); backdrop.scrollTop = 0; } }, 0);
-  box.append(dayModalContent(states));
-  backdrop.append(box);
-  return backdrop;
-}
-
 // ---- Drag to mark: drop a comment from the thread onto a state; your own gets Mark as, anyone else's gets Tag as.
 async function markByDrop(commentId: string, state: State): Promise<void> {
   if (!discussion) return;
@@ -1770,7 +1618,7 @@ function dropBar(): HTMLElement {
   bar.append(el('span', 'small', 'Drag a comment onto a state:'));
   for (const state of ALL_STATES) {
     const t = el('span', `drop lozenge lz-${state}`, STATE_WORDS[state]); t.setAttribute('aria-label', `Drop a comment here to mark it ${STATE_WORDS[state]}`);
-    dropTarget(t, (p) => { if (typeof p === 'string') void markByDrop(p, state); });
+    dropTarget(t, (p) => void markByDrop(p, state));
     bar.append(t);
   }
   return bar;
@@ -1778,26 +1626,20 @@ function dropBar(): HTMLElement {
 
 // A Blocked whose named issues are all Done is shown apart and not counted as unresolved.
 const blockerDone = (item: Stated): boolean => blockerCleared(item.text, (k: string) => related.get(k)?.category === 'done', issueKey);
+// The hero's "1 open question" and the Still unresolved section already count what is open; the title carries no badge.
 function header(states: States): HTMLElement[] {
-  const unresolved = (openCount(states) as number) + states.blocked.filter((b) => !blockerDone(b)).length;
   const crumbs = el('p', 'crumbs', `${discussion?.project || projectKey} / Issue discussion`);
   const title = el('h1', 'title');
   title.append(el('span', undefined, discussion?.summary ?? issueKey));
-  if (unresolved) { const b = el('button', 'badge badge-quiet', `${unresolved} unresolved ${peekOpen ? '⌄' : '›'}`); b.type = 'button'; b.setAttribute('aria-expanded', String(peekOpen)); b.addEventListener('click', () => { peekOpen = !peekOpen; render(); }); title.append(b); }
   const context = el('button', `tab${inOrder ? '' : ' on'}`, 'Working context');
-  const thread = el('button', `tab tab-right${inOrder ? ' on' : ''}`);
+  const thread = el('button', `tab${inOrder ? ' on' : ''}`);
   thread.append(document.createTextNode('Original thread '), el('span', 'count', String(states.total)));
   context.type = thread.type = 'button';
   context.addEventListener('click', () => { inOrder = false; render(); });
   thread.addEventListener('click', () => { inOrder = true; render(); });
   const bar = el('div', 'tabbar');
   bar.append(context, thread);
-  // The badge unfolds the unresolved items right under the title; nothing scrolls.
-  if (!unresolved || !peekOpen) return [crumbs, title, bar];
-  const peek = el('div', 'unresolved-peek');
-  for (const q of stillOpenOf(states)) { const p = el('p', 'small'); p.append(lozenge('Open', 'open'), ` ${firstLine(q.text)} · ${q.author}`); peek.append(p); }
-  for (const b of states.blocked.filter((x) => !blockerDone(x))) { const p = el('p', 'small'); p.append(lozenge('Blocked', 'blocked'), ' '); p.append(withKeys(`${firstLine(b.text)} · ${b.author}`)); peek.append(p); }
-  return [crumbs, title, peek, bar];
+  return [crumbs, title, bar];
 }
 
 // An unmarked comment worded like a decision gets a quiet chip; nothing is marked until the person presses it.
@@ -1856,10 +1698,11 @@ function figmaStatusLine(s: ChannelSettings): string {
 interface FigmaLastCheck { at: string; checked: number; files: number; error: string | null }
 interface ChannelSettings { figma?: boolean; figmaLast?: FigmaLastCheck | null; slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null; linked?: string | null; suggested?: { slackUserId: string; from: string } | null }
 const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
+// A label above the field, so its name stays once someone types.
+const labelled = (text: string, input: HTMLInputElement): HTMLLabelElement => { const l = el('label', 'field'); l.append(el('span', 'small', text), input); return l; };
 const linkButton = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 function channelsAdmin(): HTMLElement {
-  const block = el('div', 'card slack');
-  block.append(el('p', 'label', 'Channels · site'));
+  const block = el('div', 'card slack settings');
   const status = el('p', 'small', demo() ? 'Slack connected · Teams connected.' : 'Checking…');
   status.setAttribute('aria-live', 'polite');
   const slack = field('Slack incoming webhook · https://hooks.slack.com/services/…');
@@ -1872,7 +1715,8 @@ function channelsAdmin(): HTMLElement {
     figmaStatus.textContent = figmaStatusLine(s);
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
-  const save = linkButton('Save', async () => {
+  const save = el('button', 'button primary', 'Save'); save.type = 'button';
+  save.addEventListener('click', async () => {
     if (demo()) { status.textContent = 'Saved.'; return; }
     const payload: Record<string, unknown> = { siteUrl };
     if (slack.value.trim()) payload.slackUrl = slack.value.trim();
@@ -1889,16 +1733,26 @@ function channelsAdmin(): HTMLElement {
   // Design changed reads Figma with this token; it needs file_content:read and file_versions:read.
   const figma = field('Figma personal access token', 'password');
   const figmaStatus = el('p', 'small', demo() ? 'Figma connected · checked each morning.' : '');
-  const figmaSave = linkButton('Save Figma token', async () => {
+  const figmaSave = el('button', 'button primary', 'Save Figma token'); figmaSave.type = 'button';
+  figmaSave.addEventListener('click', async () => {
     if (demo()) { figmaStatus.textContent = 'Figma connected · checked each morning.'; return; }
     const r = (await invoke('figmaTokenSet', { token: figma.value })) as { error?: string; figma?: boolean };
     figmaStatus.textContent = r.error ?? (r.figma ? 'Figma connected · checked each morning.' : 'Figma not connected.');
     figma.value = '';
   });
-  const disconnect = linkButton('Disconnect all', async () => { if (demo()) return; await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); });
-  const row = el('div', 'row'); row.append(save, disconnect);
+  // Destructive, so it sits apart from Save, looks like a danger button and asks first.
+  const disconnect = el('button', 'button subtle-danger', 'Disconnect all'); disconnect.type = 'button';
+  disconnect.addEventListener('click', () => {
+    const ask = el('span', 'confirm');
+    const yes = el('button', 'button subtle-danger', 'Disconnect Slack and Teams'); yes.type = 'button';
+    const no = linkButton('Cancel', () => { ask.replaceWith(disconnect); disconnect.focus(); });
+    yes.addEventListener('click', async () => { if (!demo()) { await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); } ask.replaceWith(disconnect); });
+    ask.append(yes, no); disconnect.replaceWith(ask); yes.focus();
+  });
+  const row = el('div', 'row settings-actions'); row.append(save, disconnect);
   const figmaRow = el('div', 'row'); figmaRow.append(figmaSave);
-  block.append(status, slack, teams, signing, row, inbound, figmaStatus, figma, figmaRow);
+  block.append(el('h2', 'settings-head', 'Channels'), status, labelled('Slack incoming webhook', slack), labelled('Teams workflow webhook', teams), labelled('Slack signing secret', signing), row, inbound,
+    el('h2', 'settings-head', 'Figma'), figmaStatus, labelled('Figma personal access token', figma), figmaRow);
   void refresh();
   return block;
 }
@@ -1999,7 +1853,7 @@ let pendingFocus: string | null = null;
 const focusSig = (x: Element): string => `${x.tagName}|${x.className}|${(x as HTMLInputElement).placeholder ?? ''}`;
 function render(): void {
   const active = document.activeElement;
-  const mark = active && active !== document.body && panel.contains(active) ? { sig: focusSig(active), text: active.textContent ?? '', n: [...panel.querySelectorAll('*')].filter((x) => focusSig(x) === focusSig(active)).indexOf(active) } : null;
+  const mark = active && active !== document.body && panel.contains(active) ? { sig: focusSig(active), text: active.textContent ?? '', n: [...panel.querySelectorAll('*')].filter((x) => focusSig(x) === focusSig(active)).indexOf(active), home: [...panel.querySelectorAll(FOCUS_HOME)].indexOf(active.closest(FOCUS_HOME) as Element) } : null;
   paint();
   const wanted = pendingFocus ? panel.querySelector<HTMLElement>(pendingFocus) : null;
   pendingFocus = null;
@@ -2008,8 +1862,16 @@ function render(): void {
   if (wanted) { wanted.focus({ preventScroll: true }); return; }
   if (!mark || (document.activeElement && document.activeElement !== document.body)) return;
   const same = [...panel.querySelectorAll<HTMLElement>('*')].filter((x) => focusSig(x) === mark.sig);
-  (same.find((x) => (x.textContent ?? '') === mark.text && mark.text) ?? same[mark.n] ?? same[same.length - 1])?.focus({ preventScroll: true });
+  const control = same.find((x) => (x.textContent ?? '') === mark.text && mark.text) ?? same[mark.n] ?? same[same.length - 1];
+  if (control) { control.focus({ preventScroll: true }); return; }
+  // The control went with the render (Mark as, Got it): land on the card it sat in, else the nearest one left.
+  const homes = [...panel.querySelectorAll<HTMLElement>(FOCUS_HOME)];
+  const home = homes[Math.min(Math.max(mark.home, 0), homes.length - 1)];
+  if (!home) return;
+  if (!home.hasAttribute('tabindex')) home.tabIndex = -1;
+  home.focus({ preventScroll: true });
 }
+const FOCUS_HOME = 'section.hero, article.card, .section-head, .prd, .title';
 // Cards take Tab and name themselves; status and error lines announce when their text changes.
 function reachable(): void {
   for (const card of panel.querySelectorAll<HTMLElement>('article.card')) {
@@ -2026,15 +1888,17 @@ function paint(): void {
   const states = statesOf(discussion.comments, discussion.overlay) as States;
   const parts: HTMLElement[] = [...header(states), ...kbdSheet()];
 
-  if (inModal) { panel.replaceChildren(dayModalContent(states)); return; }
   if (focusOnly) {
-    const week = concludedTray(concludedWeek);
     panel.classList.add('focus-page');
-    // Your list before Team unless this person saved team projects (focusOrder); the lead sections never push it down for an IC.
+    // One order at every width (focusOrder); Team, the register and Channels fold unless this person saved team projects.
     const sections: Record<string, () => HTMLElement | null> = { changed: changedSection, reviews: reviewsSection, team: teamSection, list: listSection };
-    const ordered = (focusOrder({ teamSaved: Boolean(team?.saved) }) as string[]).map((k) => sections[k]!()).filter((x): x is HTMLElement => Boolean(x));
-    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), ...kbdSheet(), ...ordered, focusBox(states), registerSection(), ...(week ? [week] : []), channelsMine());
-    if (dayOpen && demo()) panel.append(dayOverlay(states));
+    const order = focusOrder({ teamSaved: Boolean(team?.saved) }) as string[];
+    const build = (keys: string[]): HTMLElement[] => keys.map((k) => sections[k]!()).filter((x): x is HTMLElement => Boolean(x));
+    const folded = team?.saved ? [] : ['team']; // Team stays open for someone who saved team projects
+    const more = el('details', 'more focus-more'); more.open = focusMoreOpen;
+    more.addEventListener('toggle', () => { focusMoreOpen = more.open; });
+    more.append(el('summary', undefined, 'More in My focus'), ...build(folded), registerSection(), channelsMine());
+    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), ...kbdSheet(), ...build(order.filter((k) => !folded.includes(k))), more);
     return;
   }
   if (inOrder) {
@@ -2089,13 +1953,13 @@ function paint(): void {
     if (unresolved.length) { const head = section('Still unresolved', unresolved.length); head.id = 'unresolved'; main.append(head, ...stillOpen.map((item) => openCard(item, states)), ...stillBlocked.map((item) => blockedCard(item, states))); }
     const likelyOpen = states.open.filter((q) => likely[q.id]);
     if (likelyOpen.length) main.append(section('Likely answered', likelyOpen.length), ...likelyOpen.map((q) => likelyCard(q, likely[q.id]!)));
-    if (cleared.length) main.append(section('Blocker done', cleared.length), ...cleared.map((item) => blockedCard(item, states)));
+    if (cleared.length) main.append(section('Blocker cleared', cleared.length), ...cleared.map((item) => blockedCard(item, states, true)));
     if (!states.decided.length && !unresolved.length && !likelyOpen.length && !cleared.length) main.append(...unlabelled(states));
     parts.push(main);
     // Everything else stays one click away, folded: the day, the page change, affected work, delivery.
     const more = el('details', 'more'); more.open = moreOpen;
     more.addEventListener('toggle', () => { moreOpen = more.open; saveView(); });
-    more.append(el('summary', undefined, 'More on this issue'), dayRow());
+    more.append(el('summary', undefined, 'More on this issue'));
     if (flags.length) more.append(policyCard(flags));
     if (related.size || pages.length) more.append(relatedCard(states));
     if (states.done.length || states.next) more.append(deliveryCard(states));
@@ -2104,15 +1968,11 @@ function paint(): void {
 
   const foot = el('div', 'foot');
   foot.append(el('span', 'small', `${states.total} original comment${states.total === 1 ? '' : 's'} · ${states.unmarked} unmarked`));
-  const pref = el('label', 'small write-label'); const box = el('input'); box.type = 'checkbox'; box.checked = writeLabel();
-  box.addEventListener('change', () => { try { localStorage.setItem(WRITE_LABEL_KEY, box.checked ? '1' : '0'); } catch { /* private mode */ } });
-  pref.append(box, document.createTextNode(' Also write the label into my comment')); foot.append(pref);
   const all = el('button', 'link', inOrder ? '← Back to working context' : 'Read the thread →');
   all.type = 'button';
   all.addEventListener('click', () => { inOrder = !inOrder; render(); });
   foot.append(all);
   parts.push(foot);
-  if (dayOpen && demo()) parts.push(dayOverlay(states));
   const y = window.scrollY;
   panel.replaceChildren(...parts);
   window.scrollTo(0, y);

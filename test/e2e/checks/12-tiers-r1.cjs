@@ -1,4 +1,5 @@
 // Tier personas, round 1 (codegeist-personas/flora-tiers/free.md, paid.md, power.md), each asserted as fixed.
+const openMore = require('../open-more.cjs');
 const DESK = [1280, 800];
 
 module.exports = [
@@ -37,17 +38,10 @@ module.exports = [
     },
   },
   {
-    name: 'paid-13 My focus can plan Today from the page',
-    route: '?demo=focus', viewport: DESK,
-    run: async (page, t) => {
-      await t.expectText('.focus', ['Today', 'not set today', 'Plan today']);
-      t.expect(await page.locator('.focus button', { hasText: 'Plan today' }).count() === 1, '"Plan today" is a button');
-    },
-  },
-  {
     name: 'paid-S1 team view lists stuck next steps across projects',
     route: '?demo=focus', viewport: DESK,
     run: async (page, t) => {
+      await openMore(page);
       const text = await t.expectText('.team', ['Team · stuck next steps', 'PAY-433', 'RISK-77', 'LEDG-203']);
       t.expect(/\d+ stuck/.test(text), 'stuck count shown', text.match(/\d+ stuck/)?.[0]);
     },

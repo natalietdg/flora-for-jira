@@ -79,9 +79,9 @@ export async function issuePairCode(slackUserId, pending = null) {
 // Returns the action Slack was holding for this code, if any, so the caller can run it now as the paired person.
 export async function pairSlack({ accountId, name, slackUserId, appName = '' }) {
   const previous = await kvs.get(reverseKey(accountId));
-  if (previous) await kvs.delete(pairKey(previous));
+  const unlinkPrevious = async () => { if (previous) await kvs.delete(pairKey(previous)); }; // only once the new link is sure
   let id = (slackUserId ?? '').trim().toUpperCase();
-  if (!id) { await kvs.delete(reverseKey(accountId)); await kvs.delete(workspaceKey(accountId)); return { slackUserId: null }; }
+  if (!id) { await unlinkPrevious(); await kvs.delete(reverseKey(accountId)); await kvs.delete(workspaceKey(accountId)); return { slackUserId: null }; }
   let pending = null;
   if (id.length === 6 && !SLACK_ID.test(id)) {
     const issued = await kvs.get(codeKey(id));
@@ -90,6 +90,7 @@ export async function pairSlack({ accountId, name, slackUserId, appName = '' }) 
     id = issued.slackUserId;
     pending = issued.pending ?? null;
   } else return { error: '6-character code from /decided in Slack' }; // a member ID anyone can copy proves nothing
+  await unlinkPrevious();
   await kvs.delete(workspaceKey(accountId)); // a new link learns its workspace again, from the code or the next /decided
   if (pending?.teamDomain) await rememberWorkspace(accountId, pending.teamDomain);
   await kvs.set(pairKey(id), { accountId, name });

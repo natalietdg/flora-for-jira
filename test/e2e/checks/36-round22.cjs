@@ -1,5 +1,6 @@
 // Rounds 21 and 22 (Flora): one demo story across the panel, glance and PRD line; anchor hits from other issues in the
 // panel; PRD columns; dark hero; Concluded tray; phone meta; PRD flash; Channels usage.
+const openMore = require('../open-more.cjs');
 const LAPTOP = [1280, 800];
 const SIDEBAR = [420, 700];
 const PHONE = [390, 844];
@@ -9,7 +10,7 @@ module.exports = [
     await t.expectText('.card-decided:has-text("One shared retry budget") .row:has(.row-tag:text-is("Spec said"))', 'webhook retries have their own budget');
     await page.goto(themed(ctx, '?demo=prd'));
     await page.waitForSelector('.prd-row');
-    await t.expectText('.prd-row:has-text("PAY-412")', ['One shared retry budget: max 3 retries', 'spec v7 said "webhook retries have their own budget"', 'Arjun · 4 Nov 2026']);
+    await t.expectText('.prd-row:has-text("PAY-412")', ['One shared retry budget: max 3 retries', 'Spec v7 said: webhook retries have their own budget', 'Arjun · 4 Nov 2026']);
     await t.expectNoText('.prd', ['5 times', 'Not taken: 1%']); // nothing the panel's decision ruled out
   } },
   { name: 'r22-04 the glance says what the panel says: the same Next and the same number of decisions', route: '?demo', viewport: LAPTOP, run: async (page, t, ctx) => {
@@ -38,26 +39,30 @@ module.exports = [
     const lum = await page.locator('.hero').evaluate((e) => { const [r, g, b] = getComputedStyle(e).backgroundColor.match(/\d+/g).map(Number); return (r + g + b) / 3; });
     t.expect(ctx.theme === 'dark' ? lum < 80 : lum > 180, 'hero background follows the theme', lum);
   } },
-  { name: 'r21-11 the Concluded tray is this week and its middot never starts a line', route: '?demo=focus', viewport: PHONE, run: async (page, t) => {
-    const meta = page.locator('.tray-concluded .tray-row .small').first();
+  { name: 'r21-11 Concluded this week, in the Decision register, and its middot never starts a line', route: '?demo=focus', viewport: PHONE, run: async (page, t) => {
+    await openMore(page);
+    await page.locator('details.register > summary').click();
+    const meta = page.locator('.concluded-week .register-row .small').first();
     const text = await meta.innerText();
     const day = /(\d+ \w{3} \d{4})/.exec(text)?.[1];
     const age = (Date.now() - Date.parse(`${day} 12:00`)) / 86400000;
     t.expect(day && age < 7, 'dated within the week, day month year', text);
-    const [dot, row] = await meta.evaluate((e) => { const r = document.createRange(); const n = e.firstChild; const i = n.textContent.indexOf('·'); r.setStart(n, i); r.setEnd(n, i + 1); return [r.getBoundingClientRect().left, e.closest('.tray-row').getBoundingClientRect().left]; });
+    const [dot, row] = await meta.evaluate((e) => { const r = document.createRange(); const n = e.firstChild; const i = n.textContent.indexOf('·'); r.setStart(n, i); r.setEnd(n, i + 1); return [r.getBoundingClientRect().left, e.closest('.register-row').getBoundingClientRect().left]; });
     t.expect(dot - row > 8, 'middot follows the text', [dot, row]);
   } },
   { name: 'r21-12 on a phone the Changed under you text gets its own line, so no word is orphaned', route: '?demo=focus', viewport: PHONE, run: async (page, t) => {
     const [text, meta] = await page.locator('section.changed .changed-row:has-text("RISK-77")').evaluate((row) => [row.querySelector('.focus-text'), row.querySelector('.small.muted')].map((e) => e.getBoundingClientRect()));
     t.expect(meta.top >= text.bottom - 1, 'meta under the text', [text.bottom, meta.top]);
   } },
-  { name: 'r21-13 Still holds on the PRD line clears the Why this note', route: '?demo=prd', viewport: SIDEBAR, run: async (page, t) => {
+  { name: 'r21-13 Mark spec reviewed on the PRD line clears the Why this note', route: '?demo=prd', viewport: SIDEBAR, run: async (page, t) => {
     await page.locator('.prd-row a.row-link').first().click();
     t.expect(await t.count('.demo-note') === 1, 'note shown');
-    await page.locator('.prd button:text-is("Still holds")').click();
+    await page.locator('.prd button:text-is("Mark spec reviewed")').click();
+    await page.locator('.prd-confirm button:text-is("Reset")').click();
     t.expect(await t.count('.demo-note') === 0, 'note cleared', await t.count('.demo-note'));
   } },
   { name: 'r21-14 the Channels footer names Spec said, as the Slack usage does', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    await openMore(page);
     await t.expectText('.slack', '/decided PAY-412 what was decided. Because: why. Not taken: the other option. Spec said: the old words it replaces.');
   } },
 ];

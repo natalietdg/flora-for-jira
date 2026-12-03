@@ -53,7 +53,7 @@ describe('changedList', () => {
   it('orders by kind then age, shows five, counts the rest, and drops cleared items', () => {
     const items = [item('f', 'followup', '2026-10-01'), item('p', 'page', '2026-11-01'), item('a2', 'anchor', '2026-11-10'), item('a1', 'anchor', '2026-11-02'), item('r', 'review', '2026-11-12'), item('f2', 'followup', '2026-10-02'), item('x', 'review', '2026-11-13')];
     const { shown, more } = changedList(items, { x: '2026-11-18' });
-    expect(shown.map((i) => i.id)).toEqual(['r', 'a1', 'a2', 'p', 'f']);
+    expect(shown.map((i) => i.id)).toEqual(['a1', 'a2', 'r', 'p', 'f']); // round 31: Anchor changed leads
     expect(more).toBe(1);
   });
 });

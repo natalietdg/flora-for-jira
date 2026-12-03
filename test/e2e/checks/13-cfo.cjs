@@ -1,4 +1,5 @@
 // CFO persona, Flora findings only (codegeist-personas/overload2/cfo.md). She ran on a phone.
+const openMore = require('../open-more.cjs');
 const PHONE = [390, 844];
 
 module.exports = [
@@ -14,6 +15,7 @@ module.exports = [
     name: 'cfo-17 team rows no longer wait on a Done issue (LEDG-203 is blocked by RISK-77)',
     route: '?demo=focus', viewport: PHONE,
     run: async (page, t) => {
+      await openMore(page);
       await t.expectText('.team .waiting-row:has-text("LEDG-203")', 'blocked by RISK-77');
       await t.expectNoText('.team', 'blocked by PAY-398');
     },
@@ -22,6 +24,7 @@ module.exports = [
     name: 'cfo-i3 the team project filter survives a reload',
     route: '?demo=focus', viewport: PHONE,
     run: async (page, t) => {
+      await openMore(page);
       await page.locator('.team-projects input').fill('LEDG RISK');
       await page.click('.team-form button:has-text("Show")');
       await page.reload();

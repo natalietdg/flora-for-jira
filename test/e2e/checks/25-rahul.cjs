@@ -1,4 +1,5 @@
 // atlassian-pro/rahul.md: the beat-Rovo list (5.5.0 and 5.6.0).
+const openMore = require('../open-more.cjs');
 const D = [1280, 800];
 module.exports = [
   { name: 'rahul-01 Mark as on your own comment leaves its text alone by default', route: '?demo', viewport: D, run: async (page, t) => {
@@ -8,6 +9,7 @@ module.exports = [
     await t.expectText('.ordered-row:has-text("Proposing we cap")', ['NEXT', 'tagged by Mei', 'Proposing we cap at 5 retries with backoff, thoughts?']);
   } },
   { name: 'rahul-02 the decision register filters by project and date and downloads CSV', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page);
     await page.locator('details.register > summary').click(); await page.waitForSelector('.register-row');
     await page.locator('.register-filters select').selectOption('RISK');
     await t.expectText('details.register > summary', 'Decision register · 1');

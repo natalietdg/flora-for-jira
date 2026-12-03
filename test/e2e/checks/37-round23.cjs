@@ -1,5 +1,6 @@
 // Round 23 (Flora): saves that fail keep what is on screen; the demo register, dates, CSV and follow-up age; the PRD
 // popup at 288 wide; keys that never break; DEMO-SCRIPT quotes what the demo shows.
+const openMore = require('../open-more.cjs');
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
@@ -39,17 +40,18 @@ module.exports = [
   { name: 'r23-05 Still holds from a reader who cannot edit keeps the rows and flashes why', route: '?demo=prd', viewport: [420, 700], run: async (page, t, ctx) => {
     await fakeBridge(page, PRD_CONTEXT, `{ prdState: ${PRD_STATE}, prdStillHolds: { error: 'Only someone who can edit this page can confirm it still holds.' } }`);
     await page.goto(themed(ctx, '')); await page.waitForSelector('.prd-row');
-    await page.locator('.prd button', { hasText: /still holds/i }).click();
+    await page.locator('.prd button', { hasText: 'Mark spec reviewed' }).click(); await page.locator('.prd-confirm button:text-is("Reset")').click();
     await t.expectText('.error-note', 'Only someone who can edit this page');
     t.expect(await t.count('.prd-row') === 3, 'rows kept', await t.count('.prd-row'));
   } },
   { name: 'r23-05 a Still holds call that throws keeps the rows, flashes, and the button works again', route: '?demo=prd', viewport: [420, 700], run: async (page, t, ctx) => {
     await fakeBridge(page, PRD_CONTEXT, `{ prdState: ${PRD_STATE}, prdStillHolds: () => { throw new Error('timed out'); } }`);
     await page.goto(themed(ctx, '')); await page.waitForSelector('.prd-row');
-    const hold = page.locator('.prd button', { hasText: /still holds/i });
-    await hold.click();
+    await page.locator('.prd button', { hasText: 'Mark spec reviewed' }).click();
+    const reset = page.locator('.prd-confirm button:text-is("Reset")');
+    await reset.click();
     await t.expectText('.error-note', 'Not saved · timed out');
-    t.expect(await t.count('.prd-row') === 3 && await hold.isEnabled(), 'rows kept, button live', await t.count('.prd-row'));
+    t.expect(await t.count('.prd-row') === 3 && await reset.isEnabled(), 'rows kept, Reset live', await t.count('.prd-row'));
   } },
   { name: 'r23-06 a My focus answer that throws brings the row back and flashes the error', route: '?demo=focus', viewport: LAPTOP, run: async (page, t, ctx) => {
     await fakeBridge(page, { siteUrl: 'https://x.atlassian.net', accountId: 'mei', extension: { type: 'jira:globalPage' } }, FOCUS_HANDLERS);
@@ -59,6 +61,7 @@ module.exports = [
     t.expect(await t.count('section.changed .changed-row:has-text("One shared retry budget")') === 1, 'row back after the failed save', await t.count('section.changed .changed-row'));
   } },
   { name: 'r23-09 the demo register\'s PAY-412 row and its CSV carry the Spec said the panel quotes', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    await openMore(page);
     await page.locator('details.register > summary').click(); await page.waitForSelector('.register-row');
     await t.expectText('.register-row:has-text("PAY-412")', 'Spec said webhook retries have their own budget');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('button', { hasText: 'Download CSV' }).click()]);
@@ -66,12 +69,14 @@ module.exports = [
     t.expect(row.includes('webhook retries have their own budget'), 'CSV Spec said filled', row.slice(0, 200));
   } },
   { name: 'r23-11 register rows and panel bylines carry the year', route: '?demo=focus', viewport: LAPTOP, run: async (page, t, ctx) => {
+    await openMore(page);
     await page.locator('details.register > summary').click(); await page.waitForSelector('.register-row');
     await t.expectText('.register-row:has-text("PAY-412")', 'Arjun · 4 Nov 2026');
     await page.goto(themed(ctx, '?demo')); await page.waitForSelector('.card-decided');
     await t.expectText('.card-decided:has-text("One shared retry budget")', '4 Nov 2026');
   } },
   { name: 'r23-12 the register CSV starts with a UTF-8 BOM and its hash still covers only the rows', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    await openMore(page);
     await page.locator('details.register > summary').click(); await page.waitForSelector('.register-row');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('button', { hasText: 'Download CSV' }).click()]);
     const bytes = fs.readFileSync(await dl.path());
@@ -103,9 +108,11 @@ module.exports = [
   } },
   { name: 'r23-10 DEMO-SCRIPT quotes the strings the demo shows', route: '?demo=prd', viewport: LAPTOP, run: async (page, t, ctx) => {
     const script = fs.readFileSync(path.resolve(__dirname, '../../../DEMO-SCRIPT.md'), 'utf8');
-    const prd = await t.text('.prd-line');
-    t.expect(script.includes(`"${prd}"`), 'PRD title quoted', prd);
-    await page.goto(themed(ctx, '?demo=focus')); await page.waitForSelector('section.changed');
+    const line = script.split('\n').find((l) => l.includes('Under the title:')) ?? '';
+    const headline = await t.text('.prd-headline');
+    const counts = (await page.locator('.prd-count').allInnerTexts()).map((c) => c.split(' ').slice(0, 2).join(' ')); // "1 decision", "1 scope", "1 slip"
+    t.expect(line.includes(`"${headline}: `) && counts.every((c) => line.includes(c)), 'PRD headline and counts quoted', [headline, counts]);
+    await page.goto(themed(ctx, '?demo=focus')); await page.waitForSelector('section.changed'); await openMore(page);
     const anchor = t.flat(await page.locator('section.changed .changed-row:has-text("ANCHOR CHANGED"), section.changed .changed-row:has-text("Anchor changed")').first().innerText());
     for (const bit of ['One shared retry budget: max 3 retries', 'INC-88 · PR #236 changed MAX_RETRIES · 1 earlier']) t.expect(anchor.includes(bit) && script.includes(bit), `anchor row: ${bit}`, anchor);
     const team = (await page.locator('.team-line').allInnerTexts()).find((l) => l.startsWith('PAY ')) ?? '';

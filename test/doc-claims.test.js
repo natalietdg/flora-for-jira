@@ -22,7 +22,6 @@ const CLAIMS = [
   { claim: 'floraAnchored', needs: [['manifest', 'searchAlias: floraAnchored'], ['index', 'floraAnchored > 0'], ['states', 'anchored: states.decided']] },
   { claim: /Anchor check read \d+ of \d+/, needs: [['main', 'Anchor check read ${s.checked} of'], ['index', 'anchorScan:']] },
   { claim: 'Teamwork Graph', needs: [['index', 'requestTeamworkGraph'], ['manifest', 'read:graph:pull-request:external'], ['main', 'PR waiting on your review']] },
-  { claim: 'Review focus', needs: [['main', "'Review focus'"]] },
   { claim: '/decided', needs: [['index', 'export async function slackEvents'], ['manifest', 'slack-events']] },
   { claim: 'Recorded by', needs: [['states', "['Recorded by', 'recordedBy']"], ['states', 'r.recordedBy || r.who']] },
   { claim: 'chain verified', needs: [['states', 'chain verified']] },

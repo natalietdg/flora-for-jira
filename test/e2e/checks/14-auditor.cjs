@@ -1,4 +1,5 @@
 // Auditor persona, Flora findings only (codegeist-personas/overload2/auditor.md, first round).
+const openMore = require('../open-more.cjs');
 const fs = require('fs');
 const DESK = [1280, 800];
 
@@ -23,6 +24,7 @@ module.exports = [
     name: 'auditor-20 Decision register exports decisions as a CSV with who, when, why and source',
     route: '?demo=focus', viewport: DESK,
     run: async (page, t) => {
+      await openMore(page);
       await page.click('details.register summary');
       await page.waitForSelector('details.register button:has-text("Download CSV")'); // rows are read on first open
       await t.expectText('details.register', ['Decision register · 3', 'Download CSV']);

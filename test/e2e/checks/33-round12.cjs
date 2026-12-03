@@ -1,4 +1,5 @@
 // Round 12 (live dev site, 2026-11-21) fixes, light and dark.
+const openMore = require('../open-more.cjs');
 const LAPTOP = [1280, 800];
 module.exports = [
   { name: 'r12-01 an open question is offered the later step that fits it', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
@@ -20,6 +21,7 @@ module.exports = [
     t.expect(!/· (and|or) /.test(got), 'no joining word after the dot', got);
   } },
   { name: 'r12-05 Slack shows Unlink when linked and Link when not, never both', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    await openMore(page);
     const visible = async (text) => page.locator('.card.slack button', { hasText: new RegExp(`^${text}$`) }).isVisible();
     t.expect(await visible('Unlink me') && !(await visible('Link')), 'linked: Unlink only', [await visible('Unlink me'), await visible('Link')]);
     await page.locator('.card.slack button', { hasText: 'Unlink me' }).click();

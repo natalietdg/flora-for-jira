@@ -80,6 +80,7 @@ describe('one blocker line on every surface', () => {
     ];
     const issue = (key, links) => ({ key, fields: { summary: key === 'KAN-9' ? 'Retry failed payouts automatically' : 'Webhook retries', issuelinks: links, status: { name: 'To Do', statusCategory: { key: 'new' } } }, properties: {} });
     jira.search = () => [issue('KAN-9', [blockedBy('KAN-8')]), issue('KAN-8', [blockedBy('KAN-3')])];
+    jira.issues['PAY-398'] = { key: 'PAY-398', fields: { summary: 'Idempotency keys', status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } } }; // a real issue: a key Jira 404s is not a blocker
   };
   it('Your list leads with the Jira link, as the panel and Team do, with the root', async () => {
     myIssues();

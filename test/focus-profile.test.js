@@ -2,20 +2,28 @@
 // so wall time over 40 ms is the number of waves of calls the page waits through. Before round 12: 23 calls in about
 // ten waves. After: the same 23 calls in about five. Round 13: the full read in 3 waves (4 before, by the @n stamps),
 // and the first paint in 3 waves on 8 comment reads and 15 calls.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { comment, jira, resetFake } from './fake-forge.js';
 import { sampleComments } from '../src/sample.js';
 
 vi.mock('@forge/api', async () => (await import('./fake-forge.js')).forgeApi);
 vi.mock('@forge/kvs', async () => (await import('./fake-forge.js')).forgeKvs);
 const { handler } = await import('../src/index.js');
-const call = (functionKey, payload = {}) => handler({ call: { functionKey, payload }, context: {} });
+// Fake timers: each 40 ms wait ends in order whatever else the machine is running, so the wave count never flakes (AUDIT #23).
+const call = async (functionKey, payload = {}) => {
+  let done = false;
+  const result = handler({ call: { functionKey, payload }, context: {} }).finally(() => { done = true; });
+  while (!done) await vi.advanceTimersByTimeAsync(1);
+  return result;
+};
 
 const DELAY = 40;
 // The wave each call started in, from the fake's @n stamp: steadier than wall time when other test files run beside it.
 const wavesOf = (calls) => 1 + Math.max(...calls.map((c) => Number(/@(\d+)$/.exec(c)?.[1] ?? 0)));
 const ISSUES = 16; // the dev site: KAN-1 to KAN-16, seven of them forty-comment samples
+afterEach(() => vi.useRealTimers());
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
   resetFake();
   jira.me = { accountId: 'nat', displayName: 'Natalie' };
   const thread = sampleComments('KAN-14');
@@ -45,7 +53,7 @@ describe('My focus loads in a few waves', () => {
     const reads = jira.calls.filter((c) => c.startsWith('read comments')).length;
     if (process.env.WAVES) console.log(jira.calls.join('\n'));
     console.log(`myFocus first paint · ${jira.calls.filter((c) => c.startsWith('GET')).length} GET calls · ${reads} comment reads · ~${waves} waves · ${first.pending} issues after paint`);
-    expect(first.pending).toBe(ISSUES - 8);
+    expect(first.pending).toBe(2 * (ISSUES - 8)); // the same 16 are yours and watched here: each list counts what it left
     expect(reads).toBeLessThanOrEqual(8);
     expect(waves).toBeLessThanOrEqual(3);
   });

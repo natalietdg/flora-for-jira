@@ -1,8 +1,10 @@
 // The anti-switch batch: Daniel (overload2/lead), Wei Jie (techlead/weijie), Rashid (overload2/auditor).
+const openMore = require('../open-more.cjs');
 const fs = require('fs');
 const D = [1280, 800];
 module.exports = [
   { name: 'daniel-01 the root blocker leads the team view and folds its chain', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page);
     await t.expectText('section.team .root-row', ['PAY-431', 'you, as reviewer · in review', 'days · holding PAY-412, PAY-433, PAY-418']);
     const first = await page.locator('section.team a.waiting-row').first().getAttribute('class');
     t.expect(first.includes('root-row'), 'first team row is the root', first);
@@ -11,6 +13,7 @@ module.exports = [
     t.expect(await t.count('section.team .chain-row') === 3, 'chain unfolded', await t.count('section.team .chain-row'));
   } },
   { name: 'daniel-02 Team starts above the fold on a laptop once team projects are saved', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page);
     await page.locator('section.team input').fill('PAY RISK LEDG'); await page.locator('section.team button', { hasText: /^Show$/ }).click();
     await page.reload(); await page.waitForSelector('section.team h2');
     const top = await page.evaluate(() => Math.round(document.querySelector('section.team h2').getBoundingClientRect().top));
@@ -21,8 +24,9 @@ module.exports = [
     await t.expectText('section.reviews .changed-row', 'waiting');
   } },
   { name: 'daniel-04 Changed under you stays first and compact', route: '?demo=focus', viewport: D, run: async (page, t) => {
-    const heights = await page.locator('section.changed .changed-row').evaluateAll((rows) => rows.map((r) => Math.round(r.getBoundingClientRect().height)));
-    t.expect(heights.every((h) => h <= 40), 'one line per row at 1280', heights);
+    // Round 31 (design #9): two lines per row, what and its action, then the evidence.
+    const lines = await page.locator('section.changed .changed-row').evaluateAll((rows) => rows.map((r) => [r.querySelector('.focus-top'), r.querySelector('p.small')].map((p) => Math.round(p.getBoundingClientRect().height))));
+    t.expect(lines.every(([top, evidence]) => top <= 32 && evidence <= 20), 'one top line and one evidence line per row at 1280', lines);
   } },
   { name: 'weijie-05 Drop it asks for a reason and keeps it', route: '?demo=focus', viewport: D, run: async (page, t) => {
     const row = page.locator('section.changed .changed-row', { hasText: 'PAY-377' });
@@ -33,11 +37,6 @@ module.exports = [
     await row.locator('button', { hasText: 'Drop' }).click();
     t.expect(await page.locator('section.changed .changed-row', { hasText: 'PAY-377' }).count() === 0, 'row dropped');
   } },
-  { name: 'jun-esc Esc closes Review focus at once, before focus lands inside', route: '?demo', viewport: D, run: async (page, t) => {
-    await page.locator('details.more > summary').click();
-    await page.locator('.day-review').click(); await page.keyboard.press('Escape'); await page.waitForTimeout(100);
-    t.expect(await t.count('.modal') === 0, 'modal closed', await t.count('.modal'));
-  } },
   { name: 'rashid-01 a Source edit keeps who, when, old and new, shown on hover', route: '?demo', viewport: D, run: async (page, t) => {
     await t.expectText('.card-decided .row:has-text("Source")', 'added 4 Nov 2026 by Arjun');
     await page.locator('.card-decided').first().hover();
@@ -47,6 +46,7 @@ module.exports = [
     t.expect(title.includes('Source · Mei') && title.includes('p1793786700000100 → https://example.com/meeting-notes'), 'tooltip history', title);
   } },
   { name: 'rashid-02 the register CSV names its period and opens with a cover line and hash', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page);
     await page.locator('details.register > summary').click(); await page.waitForSelector('.register-row');
     await page.locator('.register-filters input[type=date]').first().fill('2026-11-01');
     await page.locator('.register-filters input[type=date]').nth(1).fill('2026-11-30');
@@ -60,9 +60,10 @@ module.exports = [
     t.expect(cover.endsWith(hash), 'hash matches the rows', hash.slice(0, 12));
   } },
   { name: 'rashid-03 the register filter survives a reload and says so', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page);
     await page.locator('details.register > summary').click(); await page.waitForSelector('.register-row');
     await page.locator('.register-filters select').selectOption('PAY');
-    await page.reload(); await page.waitForSelector('section.across');
+    await page.reload(); await page.waitForSelector('section.across'); await openMore(page);
     await page.locator('details.register > summary').click(); await page.waitForSelector('.register-row');
     t.expect(await page.locator('.register-filters select').inputValue() === 'PAY', 'project after reload', await page.locator('.register-filters select').inputValue());
     await t.expectText('details.register', 'Kept from your last visit · PAY');

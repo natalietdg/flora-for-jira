@@ -37,7 +37,6 @@ My focus is a page in Jira's Apps menu. Sections run in this order: Changed unde
 - **Waiting on your review.** Open issues that name you in a Reviewer or Approver field, oldest first. On a site with no such field, issues assigned to you while the status says review, never one you reported. PRs that name you as a reviewer who has not answered, from the pull requests Jira links to your issues (Teamwork Graph), sit at the top of this lane, each linked to the PR.
 - **Your list.** Every Next, Open and Blocked on your open issues, stuck work first, one row per issue with "+N more".
 - **Team · stuck next steps.** The issue at the root of each blocked-by chain leads, with the person who must act and "stuck N days". The chain unfolds under its root only. One line per project reads like "PAY · 3 blocked · median stuck 9 days · top root PAY-431". A notice says when the search cap cut the list. Team folds and stays folded.
-- **Your focus.** Today, Tomorrow and Later lanes, placed by drag or a day picker, yours alone. Review focus on an issue opens them in a modal. Nothing opens by itself.
 - **Decision register.** Every Decided in your projects with issue type, who, when, Because, Not taken, the question it settles, its source and its edit history. Filter by project and date, then Download CSV. The register shows "Edit history chain verified · N records", or where the chain broke.
 
 **Keyboard everywhere.** `j` and `k` move through every row and card on My focus and the issue panel (the first `j` on My focus lands on Changed under you), Enter opens a row or reaches a card's first control, Esc closes an editor or the key sheet, `?` shows the keys.
@@ -53,7 +52,7 @@ The panel leads with the Next card, the Decided cards and Still unresolved. The 
 - **Affected work.** Issues a decision touches show Needs review until they answer: Unaffected with a reason, or their own Decided or Done that names the decision. Jira's "updated" moves on any comment or bot, so it never clears the flag. Ask the decision owner, the recorder and the issue owner in one editable comment.
 - **Concluded.** When an issue is Done and nobody said why, the panel asks what was done, the result and the impact, and writes one comment in your name.
 - **Original thread.** Chronological, nothing hidden. Drag a comment onto a state to mark it (your own) or tag it (anyone else's). Marking stores the state beside the comment; tick "Also write the label into my comment" to put `**Decided:**` into the text instead. Labels you type yourself keep working.
-- **Edit history.** Every edit to Source, Owner, Affects, Anchors, Answers, Tag as and Superseded is kept. The card shows the count and unfolds it; a cleared Source shows who cleared it.
+- **Edit history.** Every edit to Source, Owner, Affects, Anchors, Answers, Mark as and Superseded is kept. The card shows the count and unfolds it; a cleared Source shows who cleared it.
 
 No state is set without a person. A state is a bold label the author wrote (`**Decided:** …`) or a tag a reader placed. A dependency is a Jira issue link. Rovo answers from the same records and never invents a state.
 
@@ -100,7 +99,7 @@ My focus is one resolver call. Searches follow Jira's page cursor (up to 100 iss
 
 - **On the issue.** Tags, settles, owners, touches, anchors, reviews and sources are one issue property (`petal-overlay`), so they stay with the issue after uninstall. Jira caps a property at 32 KB; a save past it is refused with "Not saved · KEY picks are full (32 KB)".
 - **Searchable, indexed on write.** `flora-states` holds the counts and the latest Decided and Next. A Jira event trigger (`avi:jira:commented:issue`, `avi:jira:updated:issue`) refreshes it when a comment lands or the issue changes (the same trigger posts the anchor @mention), and a Slack `/decided` refreshes it too, so nobody has to open the issue. JQL: `floraDecided > 0`, `floraAnchored > 0`, `floraOpen > 0 AND project = PAY`, `floraDecision ~ "production"`, `floraTouches = "PAY-431"`.
-- **Edit history.** Every edit to Source, Owner, Affects, Anchors, Answers, Tag as and Superseded is kept in full in Forge app storage, which Jira users cannot write, hash-chained per issue. The issue property keeps the last 20 as a mirror, and the panel warns if the mirror differs. The CSV cover line carries "chain verified · N records" and the file has a "Recorded by" column.
+- **Edit history.** Every edit to Source, Owner, Affects, Anchors, Answers, Mark as and Superseded is kept in full in Forge app storage, which Jira users cannot write, hash-chained per issue. The issue property keeps the last 20 as a mirror, and the panel warns if the mirror differs. The CSV cover line carries "chain verified · N records" and the file has a "Recorded by" column.
 - **Spec said.** End a decision with "Spec said: the old words" and the spec page's line shows it as a change against the spec, matched to the approved version's exact text. Words that are not on the page are shown as the recorder's claim and not counted.
 - **On the page.** A touched Confluence page gets a footer comment and a `petal-decisions` property that the Policy review board reads. Policy review writes `policy-review-flags` on merge; Flora reads it for Page changed.
 - **In Forge storage.** Also your focus lanes, the channel webhooks and signing secret (as a Forge secret), Slack pairings and 15-minute pairing codes, one claim per decision and Still holds date for the anchor @mention, and the digest's last signature with one claim per day, so neither repeats itself.
@@ -130,12 +129,12 @@ Out: every state mark, check-with-owner and confirmation posts one line to the S
 One Slack app serves both Flora and Policy review.
 
 1. Create a Slack app with an incoming webhook (the channel), a slash command `/decided`, and note its signing secret.
-2. In Jira, open Apps → Flora channels (admin only). Paste the Slack webhook, the Teams workflow webhook if you use one, and the signing secret. Each newly saved webhook gets one test line.
+2. In Jira, open Apps → Flora settings (admin only). Paste the Slack webhook, the Teams workflow webhook if you use one, and the signing secret. Each newly saved webhook gets one test line.
 3. The admin page shows the trigger URL. In the Slack app, put it under Slash Commands as the request URL for `/decided`. Policy review's URL goes under Interactivity. Save the same signing secret on both admin pages.
 
 ### Linking a person
 
-Each person links their own Slack identity once, under My focus → Channels. Either paste your member ID, or type `/decided` in Slack first: an unlinked user gets a 6-character code, the command is held for 15 minutes, and pressing Link with that code records the held decision for you. Already linked in Policy review? Paste the same member ID. Nothing is matched by name or email.
+Each person links their own Slack identity once, under My focus → More in My focus → Channels. Either paste your member ID, or type `/decided` in Slack first: an unlinked user gets a 6-character code, the command is held for 15 minutes, and pressing Link with that code records the held decision for you. Already linked in Policy review? Paste the same member ID. Nothing is matched by name or email.
 
 ## Rovo and MCP
 

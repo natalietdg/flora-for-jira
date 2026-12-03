@@ -1,5 +1,7 @@
 // qa8/flora.md: the QA pass on 5.3.0, fixed in 5.4.0. Numbers follow the report's bug table.
+const openMore = require('../open-more.cjs');
 const D = [1280, 800], P = [390, 844];
+// Round 31 cut the Review focus overlay and Plan today: qa8-03, 06, 07 and 13 went with them.
 const act = (page) => page.evaluate(() => `${document.activeElement.tagName}.${document.activeElement.className}`);
 module.exports = [
   { name: 'qa8-01 Concluded: Enter walks the steps with focus in the next field', route: '?demo=done', viewport: D, run: async (page, t) => {
@@ -15,27 +17,9 @@ module.exports = [
     await marked.last().selectOption(''); await page.waitForTimeout(150);
     await t.expectText('.ordered-row:has-text("roll the flag to 10%") .ordered-meta', 'Unmarked');
   } },
-  { name: 'qa8-03 the Review focus tray leaves out a cleared blocker', route: '?demo', viewport: D, run: async (page, t) => {
-    await page.locator('details.more > summary').click(); await page.locator('.day-review').click();
-    await page.waitForSelector('.modal');
-    await t.expectNoText('.modal', 'idempotency');
-  } },
   { name: 'qa8-05 focus stays on the control after an in-panel action', route: '?demo', viewport: D, run: async (page, t) => {
     await page.locator('.hero-q').click();
     t.expect((await act(page)).includes('hero-q'), 'focus after open-question click', await act(page));
-  } },
-  { name: 'qa8-06 the Review focus overlay opens at its title on a phone', route: '?demo', viewport: P, run: async (page, t) => {
-    await page.locator('details.more > summary').click(); await page.locator('.day-review').click(); await page.waitForSelector('.modal');
-    await page.waitForTimeout(100);
-    const at = await page.evaluate(() => [document.querySelector('.modal-backdrop').scrollTop, Math.round(document.querySelector('.modal .label').getBoundingClientRect().top)]);
-    t.expect(at[0] === 0 && at[1] > 0 && at[1] < 200, 'backdrop scrollTop and label top', at);
-  } },
-  { name: 'qa8-07 Tab stays inside the overlay', route: '?demo', viewport: D, run: async (page, t) => {
-    await page.locator('details.more > summary').click(); await page.locator('.day-review').click(); await page.waitForSelector('.modal');
-    for (let i = 0; i < 30; i++) await page.keyboard.press('Tab');
-    t.expect(await page.evaluate(() => document.querySelector('.modal').contains(document.activeElement)), 'focus inside after 30 Tabs');
-    await page.keyboard.press('Escape'); await page.waitForTimeout(100);
-    t.expect((await act(page)).includes('day-review'), 'focus back on Review focus', await act(page));
   } },
   { name: 'qa8-08 no "Nothing marked yet" after a confirmed Next', route: '?demo=unlabelled', viewport: D, run: async (page, t) => {
     if (await page.locator('button', { hasText: 'Got it' }).count()) await page.locator('button', { hasText: 'Got it' }).click();
@@ -63,11 +47,8 @@ module.exports = [
     await page.locator('button', { hasText: 'Something changes' }).click(); await page.locator('button', { hasText: 'Record as Decided' }).click();
     await t.expectText('.compose .error', 'Say what changes, in one line');
   } },
-  { name: 'qa8-13 a double-click on Plan today opens the lanes', route: '?demo=focus', viewport: D, run: async (page, t) => {
-    await page.locator('button', { hasText: 'Plan today' }).dblclick(); await page.waitForTimeout(200);
-    await t.expectText('.focus .section-head', 'Your focus');
-  } },
   { name: 'qa8-14 typed project keys survive a repaint', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page);
     await page.locator('section.team input').fill('PAY'); await page.locator('section.across button', { hasText: '+1 more' }).first().click();
     t.expect(await page.locator('section.team input').inputValue() === 'PAY', 'team input', await page.locator('section.team input').inputValue());
   } },
@@ -75,14 +56,15 @@ module.exports = [
     t.expect(!(await page.locator('.hero-concluded button', { hasText: 'Cancel' }).isVisible()), 'Cancel hidden');
   } },
   { name: 'qa8-16 the how-to copy says where Mark as is', route: '?demo=unlabelled', viewport: D, run: async (page, t) => {
-    if (await page.locator('.howto').count()) await t.expectText('.howto', 'Or pick Mark as / Tag as on a card');
-    else t.expect(true, 'how-to dismissed in this profile');
+    await t.expectText('details.howto > summary', 'Start a comment with Decided:, Next:, Open: or Blocked:');
+    await t.expectNoText('details.howto', 'Tag as');
   } },
   { name: 'qa8-17 the demo conclusion is PAY-412\'s own', route: '?demo=concluded', viewport: D, run: async (page, t) => {
     await t.expectText('.hero', 'Payout retries on in production at 10%');
     await t.expectNoText('.hero', 'Idempotency keys');
   } },
   { name: 'qa8-18 Unlink me answers in the demo', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page);
     await page.locator('.slack button', { hasText: 'Unlink me' }).click();
     await t.expectText('.slack', 'Not linked');
   } },
@@ -94,10 +76,12 @@ module.exports = [
     t.expect(await t.count('.card-decided') === before + 1, 'Decided cards', [before, await t.count('.card-decided')]);
   } },
   { name: 'qa8-21 more than four projects says which were left out', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page);
     await page.locator('section.team input').fill('pay, risk ledg app xyz'); await page.locator('section.team button', { hasText: /^Show$/ }).click();
     await t.expectText('section.team', 'Showing the first 4 · XYZ left out');
   } },
   { name: 'qa8-22 the Slack hint uses a key from this site', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page);
     await t.expectNoText('.slack', 'KAN-9');
     await t.expectText('.slack', '/decided PAY-412 what was decided');
   } },

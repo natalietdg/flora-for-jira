@@ -86,6 +86,7 @@ describe('Waiting on: both blockers at once, aged like My focus', () => {
     const fields = { summary: 'Retry failed payouts automatically', issuelinks: [blockedBy('KAN-14')], status: { name: 'To Do', statusCategory: { key: 'new' } } };
     const changelog = { histories: [{ created: T(3), author: { displayName: 'Natalie' }, items: [{ field: 'Link', toString: 'This issue is blocked by KAN-14' }] }] };
     jira.issues['KAN-15'] = { key: 'KAN-15', fields, changelog, properties: {} };
+    jira.issues['PAY-398'] = { key: 'PAY-398', fields: { summary: 'Idempotency keys', status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } } }; // a real issue: a key Jira 404s is not a blocker
     jira.search = (jql) => (/statusCategory != Done/.test(jql) ? [{ key: 'KAN-15', fields, changelog, properties: {} }] : []);
   };
   it('the panel read returns both blockers and the same since My focus shows', async () => {
@@ -117,10 +118,10 @@ describe('Waiting on: both blockers at once, aged like My focus', () => {
 describe('Changed under you names one decision once', () => {
   const review = { id: 'review:KAN-15:c5:KAN-14', kind: 'review', key: 'KAN-14', decision: 'KAN-15:c5', text: 'KAN-15 decided: max 3 retries', evidence: 'Natalie · 2026-11-21', url: null, at: '2026-11-21T10:00:00.000Z', clear: { action: 'review' } };
   const anchor = { id: 'anchor:KAN-15:c5:c40', kind: 'anchor', key: 'KAN-15', decision: 'KAN-15:c5', text: 'max 3 retries', evidence: 'PR #236 changed MAX_RETRIES', url: null, at: '2026-11-21T11:00:00.000Z', clear: { action: 'stillHolds' } };
-  it('a review and an anchor change on the same decision are one row naming both issues', () => {
+  // Round 31: the anchor hit carries the pitch, so it keeps its own row and leads; the review stays one row.
+  it('a review and an anchor change on the same decision are two rows, the anchor first', () => {
     const { shown } = states.changedList([review, anchor]);
-    expect(shown.map((r) => `${r.keys.join(', ')} · ${r.kinds.join(' + ')} · ${r.text} · ${r.evidence}`)).toEqual(['KAN-14, KAN-15 · review + anchor · max 3 retries · Natalie · 2026-11-21 · PR #236 changed MAX_RETRIES']);
-    expect(shown[0].members.map((m) => m.id)).toEqual([review.id, anchor.id]);
+    expect(shown.map((r) => `${r.keys.join(', ')} · ${r.kinds.join(' + ')}`)).toEqual(['KAN-15 · anchor', 'KAN-14 · review']);
   });
   it('My focus tags both rows with their decision', async () => {
     const d = comment('c5', 'nat', 'Natalie', 4, '**Decided:** max 3 retries');

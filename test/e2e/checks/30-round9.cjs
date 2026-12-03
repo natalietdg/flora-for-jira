@@ -1,4 +1,5 @@
 // Round 9 fixes, each at the viewport of the persona who found it, light and dark (the runner runs both).
+const openMore = require('../open-more.cjs');
 const fs = require('fs');
 const LAPTOP = [1280, 800], PHONE = [390, 844], TABLET = [768, 1024], WIDE = [1360, 900];
 const editRow = async (page, tag) => {
@@ -7,48 +8,39 @@ const editRow = async (page, tag) => {
 };
 module.exports = [
   { name: 'r9-jun-01 Your list starts high on a laptop for someone with no team projects', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    await openMore(page);
     const top = await page.evaluate(() => Math.round(document.querySelector('section.across h2').getBoundingClientRect().top));
     const team = await page.evaluate(() => Math.round(document.querySelector('section.team h2').getBoundingClientRect().top));
     t.expect(top < 600, 'Your list heading y (was 698)', top);
     t.expect(team > top, 'Team below Your list', [top, team]);
   } },
-  { name: 'r9-jun-02 the unresolved badge opens in place, no scroll', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
-    await page.locator('.badge').click(); await page.waitForTimeout(200);
-    t.expect(await page.evaluate(() => window.scrollY) === 0, 'scrollY after badge (was 548)', await page.evaluate(() => window.scrollY));
-    const box = await page.locator('.unresolved-peek').boundingBox();
-    t.expect(box && box.y + box.height < 800, 'peek on screen', box);
-    t.expect((await page.locator('.badge').getAttribute('aria-expanded')) === 'true', 'badge says expanded');
-  } },
-  { name: 'r9-jun-03 a Review focus row for this issue closes the window', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
-    await page.locator('details.more > summary').click();
-    await page.locator('.day-review').click(); await page.waitForSelector('.modal');
-    await page.locator('.modal .focus-item a.key', { hasText: 'PAY-412' }).first().click(); await page.waitForTimeout(150);
-    t.expect(await t.count('.modal') === 0, 'modal closed', await t.count('.modal'));
-    t.expect(page.url().includes('demo'), 'stayed on the issue', page.url());
-  } },
   { name: 'r9-jun-04 the ticket, the root row and the review lane name the same holder', route: '?demo', viewport: PHONE, run: async (page, t, ctx) => {
     await t.expectText('.hero-before', ['PAY-431: In review · you, as reviewer', 'In review']);
     await page.goto(`${ctx.base}?demo=focus${ctx.theme === 'dark' ? '&theme=dark' : ''}`);
+    await page.waitForSelector('section.across'); await openMore(page);
     await page.waitForSelector('section.team .root-row');
     await t.expectText('section.team .root-row', 'you, as reviewer · in review');
     await t.expectText('section.reviews', ['PAY-431', 'named in Reviewers']);
   } },
   { name: 'r9-daniel-01 Show 3 keeps the chain together under its root', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    await openMore(page);
     await page.locator('section.team .root-row button', { hasText: 'Show 3' }).click();
     const order = await page.locator('section.team a.waiting-row').evaluateAll((rows) => rows.map((r) => `${r.querySelector('b.key').textContent}${r.classList.contains('chain-row') ? '*' : ''}`));
     t.expect(JSON.stringify(order) === JSON.stringify(['PAY-431', 'PAY-412*', 'PAY-433*', 'PAY-418*', 'RISK-77', 'LEDG-203']), 'team order', order);
   } },
   { name: 'r9-ben-01 team rows say stuck N days, with a line per project', route: '?demo=focus', viewport: TABLET, run: async (page, t) => {
+    await openMore(page);
     const ages = await page.locator('section.team .waiting-row:not(.root-row) .small').allInnerTexts();
     t.expect(ages.length > 0 && ages.every((a) => /stuck (\d+ days?|since today)$/.test(a)), 'stuck N days on every row', ages);
     await t.expectText('section.team', ['PAY · 3 blocked · median stuck', 'top root PAY-431', 'RISK · 1 blocked', 'LEDG · 1 blocked']);
     t.expect(await t.count('.team-cap') === 0, 'no cap notice under the cap');
   } },
   { name: 'r9-ben-02 the search cap is announced', route: '?demo=focus&cap=1', viewport: TABLET, run: async (page, t) => {
+    await openMore(page);
     await t.expectText('.team-cap', 'Showing the oldest 5 stuck issues · more in Jira');
   } },
-  { name: 'r9-dark red and amber lozenges differ', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
-    const [stuck, changed] = await page.evaluate(() => ['.lz-blocked', '.lz-warn'].map((s) => { const c = getComputedStyle(document.querySelector(s)); return `${c.backgroundColor}/${c.color}`; }));
+  { name: 'r9-dark the Blocked lozenge differs from the neutral ones', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    const [stuck, changed] = await page.evaluate(() => ['.lz-blocked', '.changed-row .lozenge'].map((s) => { const c = getComputedStyle(document.querySelector(s)); return `${c.backgroundColor}/${c.color}`; }));
     t.expect(stuck !== changed, 'stuck vs changed colours', [stuck, changed]);
   } },
   { name: 'r9-weijie-01 an anchor changed on another issue shows in Changed under you', route: '?demo=focus', viewport: WIDE, run: async (page, t) => {
@@ -68,7 +60,7 @@ module.exports = [
     const lines = await page.locator('.card-decided .history-list li').allInnerTexts();
     t.expect(lines.length === 2 && lines[1].includes('https://example.com/notes → none'), 'both edits listed', lines);
   } },
-  { name: 'r9-rashid-02 Superseded and Tag as keep history', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
+  { name: 'r9-rashid-02 Superseded and Mark as keep history', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
     await editRow(page, 'Superseded'); await page.locator('.row-editor input').last().fill('PAY-520'); await page.locator('.row-editor button', { hasText: 'Save' }).click();
     await page.locator('.card-superseded > summary').click();
     await t.expectText('.card-superseded .history-list', ['Superseded · Mei', 'none → PAY-520']);
@@ -86,6 +78,7 @@ module.exports = [
     await t.expectText('.warn-note', 'differs from Flora’s record');
   } },
   { name: 'r9-rashid-04 the register states its chain, verified or broken, and the CSV cover carries it', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    await openMore(page);
     await page.locator('details.register > summary').click(); await page.waitForSelector('.register-row');
     await t.expectText('.chain-line', 'Edit history chain verified · 3 decisions · 4 edits'); // round 11: counts the rows shown
     const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('button', { hasText: 'Download CSV' }).click()]);
@@ -94,13 +87,15 @@ module.exports = [
     t.expect(header.includes('Who,Recorded by,When'), 'Recorded by column', header);
   } },
   { name: 'r9-rashid-05 a broken chain is shown', route: '?demo=focus&tamper=1', viewport: LAPTOP, run: async (page, t) => {
+    await openMore(page);
     await page.locator('details.register > summary').click(); await page.waitForSelector('.register-row');
     await t.expectText('.chain-line', 'chain broken at RISK-77 record 2');
   } },
   { name: 'r9-aisha-01 a folded Team stays folded after reload', route: '?demo=focus', viewport: PHONE, run: async (page, t) => {
+    await openMore(page);
     await page.locator('section.team .team-fold').click();
     t.expect(await t.count('section.team input') === 0, 'folded');
-    await page.reload(); await page.waitForSelector('section.team h2');
+    await page.reload(); await page.waitForSelector('section.across'); await openMore(page); await page.waitForSelector('section.team h2');
     t.expect(await t.count('section.team input') === 0, 'still folded after reload', await t.count('section.team input'));
     await page.locator('section.team .team-fold').click();
     t.expect(await t.count('section.team input') === 1, 'unfolds again');

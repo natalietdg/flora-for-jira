@@ -84,6 +84,7 @@ describe('one blocker list for the glance, the panel and My focus', () => {
     ];
     const fields = { summary: 'Retry failed payouts automatically', issuelinks: [blockedBy('KAN-14')], status: { name: 'To Do', statusCategory: { key: 'new' } } };
     jira.issues['KAN-15'] = { key: 'KAN-15', fields, properties: {} };
+    jira.issues['PAY-398'] = { key: 'PAY-398', fields: { summary: 'Idempotency keys', status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } } }; // a real issue: a key Jira 404s is not a blocker
     jira.search = (jql) => (/statusCategory != Done/.test(jql) ? [{ key: 'KAN-15', fields, properties: {} }] : []);
   };
   it('the shared rule: unfinished Jira links, then issues a live Blocked comment names that are not Done', () => {

@@ -1,44 +1,9 @@
 // Jun's overload findings (codegeist-personas/flora-overload/jun.md, jun-answers.md), each asserted as fixed.
 const DESK = [1280, 800];
 const PHONE = [390, 844];
-const heroTop = (page) => page.locator('.hero').evaluate((e) => Math.round(e.getBoundingClientRect().top + scrollY));
-const openReviewFocus = async (page) => {
-  await page.click('details.more summary');
-  await page.click('.day-review');
-  await page.waitForFunction(() => document.activeElement?.closest('.modal')); // focus moves into the dialog
-};
+// Round 31 cut Review focus, the day modal, Plan today and the unresolved badge: jun-03, 04, 07, 12 and 23 went with them.
 
 module.exports = [
-  {
-    name: 'jun-03 Esc closes Review focus',
-    route: '?demo', viewport: DESK,
-    run: async (page, t) => {
-      await openReviewFocus(page);
-      t.expect(await t.count('.modal') === 1, 'Review focus open', await t.count('.modal'));
-      await page.keyboard.press('Escape');
-      t.expect(await t.count('.modal') === 0, 'no modal after Escape', await t.count('.modal'));
-    },
-  },
-  {
-    name: 'jun-04 Review focus never says "carried from Tomorrow"',
-    route: '?demo', viewport: DESK,
-    run: async (page, t) => {
-      await openReviewFocus(page);
-      await t.expectText('.modal', ['TODAY', 'TOMORROW', 'LATER']);
-      await t.expectNoText('.modal', ['carried from', 'Carried from']);
-    },
-  },
-  {
-    name: 'jun-07 hero keeps its place after Review focus closes',
-    route: '?demo', viewport: DESK,
-    run: async (page, t) => {
-      const before = await heroTop(page);
-      await openReviewFocus(page);
-      await page.keyboard.press('Escape');
-      const after = await heroTop(page);
-      t.expect(before === after, 'hero top unchanged', { before, after });
-    },
-  },
   {
     name: 'jun-08 the next action shows at most 3 times on the ticket',
     route: '?demo', viewport: DESK,
@@ -77,15 +42,6 @@ module.exports = [
     },
   },
   {
-    name: 'jun-12 unresolved badge is quiet, not red',
-    route: '?demo', viewport: DESK,
-    run: async (page, t) => {
-      await t.expectText('.badge', '1 UNRESOLVED');
-      const [r, g] = (await page.locator('.badge').evaluate((e) => getComputedStyle(e).color)).match(/\d+/g).map(Number);
-      t.expect(!(r > 150 && g < 100), 'badge text colour is not red (was rgb(174,46,36))', [r, g]);
-    },
-  },
-  {
     name: 'jun-14 Your list lozenges say the task, not the source',
     route: '?demo=focus', viewport: DESK,
     run: async (page, t) => {
@@ -113,8 +69,8 @@ module.exports = [
     name: 'jun-18 blocked card says its blocker is done',
     route: '?demo', viewport: DESK,
     run: async (page, t) => {
-      await t.expectText('#panel', 'Blocker done');
-      await t.expectText('.card:has-text("We need the idempotency keys first.")', ['BLOCKED', 'PAY-398 · Done']);
+      await t.expectText('#panel', 'Blocker cleared');
+      await t.expectText('.card:has-text("We need the idempotency keys first.")', ['WAS BLOCKED', 'PAY-398 · Done']);
     },
   },
   {
@@ -123,7 +79,7 @@ module.exports = [
     run: async (page, t) => {
       await t.expectText('.hero', ['POSSIBLE NEXT STEP · UNCONFIRMED', 'Roll the flag to 10% in production', 'Confirm next step']);
       const text = await t.text('#panel');
-      t.expect(text.indexOf('HOW TO START') > text.indexOf('Confirm next step'), 'HOW TO START comes after the guess', text.indexOf('HOW TO START'));
+      t.expect(text.indexOf('Start a comment with') > text.indexOf('Confirm next step'), 'the how-to line comes after the guess', text.indexOf('Start a comment with'));
     },
   },
   {
@@ -157,17 +113,6 @@ module.exports = [
       const wrapped = await page.evaluate(() => [...document.querySelectorAll('.key')]
         .filter((e) => e.getClientRects().length > 1).map((e) => e.innerText));
       t.expect(wrapped.length === 0, 'keys broken across lines (was "PAY-" / "412")', wrapped);
-    },
-  },
-  {
-    name: 'jun-23 planning today on My focus unfolds one board, no second modal',
-    route: '?demo=focus', viewport: DESK,
-    run: async (page, t) => {
-      await page.click('text=Plan today');
-      t.expect(await t.count('.modal') === 0, 'no modal', await t.count('.modal'));
-      const boards = await page.locator('h2, h3', { hasText: 'Your focus' }).count();
-      t.expect(boards === 1, '"Your focus" boards on screen (was 2)', boards);
-      await t.expectText('.focus', ['TODAY', 'TOMORROW', 'LATER']);
     },
   },
 ];

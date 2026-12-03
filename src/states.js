@@ -175,8 +175,8 @@ export function myList(across = [], waiting = []) {
 
 // A Blocked that names issues, all of them Done, no longer blocks anything. isDone answers per key.
 /** @param {string} text @param {(key: string) => boolean} isDone @param {string | null} [self] */
-export function blockerCleared(text, isDone, self = null) {
-  const keys = [...new Set(text?.match(ISSUE_KEY) ?? [])].filter((k) => k !== self);
+export function blockerCleared(text, isDone, self = null, isKnown = () => true) {
+  const keys = [...new Set(text?.match(ISSUE_KEY) ?? [])].filter((k) => k !== self && isKnown(k)); // "SHA-256" is not an issue
   return keys.length > 0 && keys.every((k) => isDone(k));
 }
 
@@ -253,13 +253,13 @@ export function blockedSince({ blockers, linkLog = [], blocked = [], next = null
 
 // What blocks an issue, on every surface: its unfinished "is blocked by" links, then the issues its live Blocked
 // comments name that are not Done. Links carry `relation` (server) or `link` (panel).
-/** @param {{ self?: string | null, links?: any[], blocked?: { text: string }[], isDone?: (key: string) => boolean }} args */
-export function issueBlockers({ self = null, links = [], blocked = [], isDone = () => false }) {
+/** @param {{ self?: string | null, links?: any[], blocked?: { text: string }[], isDone?: (key: string) => boolean, isKnown?: (key: string) => boolean }} args */
+export function issueBlockers({ self = null, links = [], blocked = [], isDone = () => false, isKnown = () => true }) {
   const out = links.filter((l) => /^is blocked by$/i.test(l.relation ?? l.link ?? '') && l.category !== 'done')
     .map((l) => ({ key: l.key, summary: l.summary ?? '', status: l.status ?? null, via: 'link' }));
   const seen = new Set(out.map((b) => b.key));
   for (const b of blocked) for (const key of b.text?.match(ISSUE_KEY) ?? []) {
-    if (key === self || seen.has(key) || isDone(key)) continue;
+    if (key === self || seen.has(key) || isDone(key) || !isKnown(key)) continue;
     seen.add(key);
     out.push({ key, summary: '', status: null, via: 'comment' });
   }
@@ -269,7 +269,7 @@ export function issueBlockers({ self = null, links = [], blocked = [], isDone = 
 export const blockedKeys = (blocked, self = null) => [...new Set(blocked.flatMap((b) => b.text?.match(ISSUE_KEY) ?? []))].filter((k) => k !== self);
 
 // "5, and a separate webhook budget" is two options: split on commas and drop the joining "and" or "or".
-export const notTakenOptions = (text) => (text ?? '').split(/\s*,\s*/).map((o) => o.replace(/^(?:and|or)\s+/i, '').trim()).filter(Boolean);
+export const notTakenOptions = (text) => (text ?? '').split(/\s*,(?!\d)\s*/).map((o) => o.replace(/^(?:and|or)\s+/i, '').trim()).filter(Boolean); // "1,000" is one number
 
 // A page change in words: a version scheduled for a later date "publishes on" it; only from that date is it "now".
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -369,6 +369,12 @@ export const anchorEvidence = (hit) => `${hit.pr?.label ?? `${hit.by}'s comment`
 // The comment Flora posts when an anchor changes names the anchor too, so it is recognised and never counted as evidence.
 export const ALERT_MARK = ' · recheck “';
 export const isFloraAlert = (c) => c?.authorType === 'app' && (c.markdown ?? '').split('\n')[0].includes(ALERT_MARK);
+// How often Flora's alert mentioned a decision's owner on its issue, and when last: the alert quotes the decision's start.
+export function ownerMentions(decisionLine, comments) {
+  const quoted = `${ALERT_MARK}${decisionLine.slice(0, 12)}`;
+  const alerts = (comments ?? []).filter((c) => isFloraAlert(c) && c.markdown.includes(quoted));
+  return alerts.length ? { times: alerts.length, at: alerts[alerts.length - 1].created } : null;
+}
 // Who hears about one new comment: the owner of each watched decision whose anchor it names. Never the person who wrote
 // the comment, never for a comment by an app, never for a decision with no owner. `watched` items carry their issue key.
 /** @param {{ issueKey: string, decision: any, anchors: string[], stillHolds?: any, ownerId: string | null }[]} watched @param {any} comment */
@@ -384,7 +390,7 @@ export const alertKey = (a) => `alert:${a.issueKey}:${a.decidedId}:${a.holdsUpTo
 
 // Changed under you: at most five things that moved under the person's work, each with its evidence, oldest first in
 // a fixed order (a decision to review, an anchor touched, a page changed, a follow-up gone quiet). The rest are counted.
-const CHANGED_ORDER = { review: 0, anchor: 1, design: 2, page: 3, followup: 4 };
+const CHANGED_ORDER = { anchor: 0, review: 1, design: 2, page: 3, followup: 4 }; // the anchor row carries the pitch: first
 // A decision shows once however many hits it has: its latest, with "· N earlier". Ids are anchor:ISSUE:DECISION:….
 // Putting away that row puts away the decision; Still holds clears every hit up to it.
 function foldAnchors(items) {
@@ -405,7 +411,7 @@ function foldAnchors(items) {
 function groupSame(items) {
   const groups = new Map();
   for (const i of items) {
-    const id = i.decision ? `decision|${i.decision}` : i.text == null ? `id|${i.id}` : `${i.kind}|${i.text}|${i.evidence}`;
+    const id = i.decision ? `decision|${i.decision}|${i.kind === 'anchor' ? 'anchor' : 'other'}` : i.text == null ? `id|${i.id}` : `${i.kind}|${i.text}|${i.evidence}`; // an anchor hit keeps its own row
     const g = groups.get(id);
     if (!g) { groups.set(id, { ...i, keys: [i.key], kinds: [i.kind], members: [i] }); continue; }
     g.members.push(i);
@@ -454,10 +460,12 @@ export function decisionsCsv(rows) {
   return [CSV_COLUMNS.map(([name]) => name).join(','), ...rows.map((r) => CSV_COLUMNS.map(([, field]) => csvCell(cellOf(r, field))).join(','))].join('\r\n');
 }
 // The searchable summary written to the flora-states issue property: counts and the latest Decided and Next, short.
-export function stateIndex(states, overlay = null) {
+// `isDone` and `isKnown` answer per named key: floraBlocked counts only Blocked comments still waiting on something.
+export function stateIndex(states, overlay = null, { isDone = () => false, isKnown = () => true } = {}) {
   const latest = states.decided[states.decided.length - 1];
   const cut = (text) => oneLine(text).slice(0, 250);
-  return { decided: states.decided.length, open: states.open.length, blocked: states.blocked.length, blockedOn: blockedKeys(states.blocked).slice(0, 10), next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(latest.text) : '', touches: [...new Set(Object.values(overlay?.touches ?? {}).flatMap((t) => t.keys ?? []))].slice(0, 20),
+  const liveBlocked = states.blocked.filter((b) => !blockerCleared(b.text, isDone, null, isKnown));
+  return { decided: states.decided.length, open: states.open.length, blocked: liveBlocked.length, blockedOn: blockedKeys(liveBlocked).filter((k) => isKnown(k) && !isDone(k)).slice(0, 10), next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(latest.text) : '', ...(latest ? { latestDecidedAt: latest.created } : {}), touches: [...new Set(Object.values(overlay?.touches ?? {}).flatMap((t) => t.keys ?? []))].slice(0, 20),
     anchored: states.decided.filter((d) => overlay?.anchors?.[d.id]?.items?.length).length, // floraAnchored: the anchor check searches only these
     ...(openCount(states) < states.open.length ? { likely: states.open.length - openCount(states) } : {}) }; // the glance counts open less likely
 }
@@ -735,7 +743,7 @@ export function glanceStatus({ next = '', blockers = [] }) {
 // My focus order: Your list comes before Team unless the person saved team projects, the sign they run a team.
 // Waiting on your review sits above Your list; it shows only when something waits on you.
 export function focusOrder({ teamSaved }) {
-  return teamSaved ? ['changed', 'reviews', 'team', 'list'] : ['changed', 'reviews', 'list', 'team'];
+  return teamSaved ? ['changed', 'reviews', 'team', 'list'] : ['changed', 'list', 'reviews', 'team']; // one order at every width
 }
 
 // PRs linked to issues (Jira's Teamwork Graph), as review rows: open, and naming you as a reviewer who has not answered.

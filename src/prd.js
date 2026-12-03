@@ -45,6 +45,23 @@ const carriedOver = (item) => sprintIds(item.from).length < sprintIds(item.to).l
 const CATEGORY_ORDER = { new: 0, indeterminate: 1, done: 2 };
 const after = (since) => (at) => ms(at) > ms(since);
 
+// An edit names its words: what went out and what came in, between the words both versions share at each end.
+// A few words (a typo, a rename) are shown but not counted as a scope change.
+const MINOR_WORDS = 3, QUOTED_WORDS = 12;
+const quoted = (words) => `"${words.slice(0, QUOTED_WORDS).join(' ')}${words.length > QUOTED_WORDS ? ' …' : ''}"`;
+export function editedText(what, from, to) {
+  const before = String(from ?? '').split(/\s+/).filter(Boolean), after = String(to ?? '').split(/\s+/).filter(Boolean);
+  if (!before.length && !after.length) return { text: `${what} edited` }; // Jira sent no words: counted, as before
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
+  let end = 0;
+  while (end < before.length - start && end < after.length - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end += 1;
+  const out = before.slice(start, before.length - end), inn = after.slice(start, after.length - end);
+  const changed = Math.max(out.length, inn.length);
+  const words = !out.length ? `added ${quoted(inn)}` : !inn.length ? `removed ${quoted(out)}` : `${quoted(out)} → ${quoted(inn)}`;
+  return { text: `${what} edited: ${words}`, ...(changed <= MINOR_WORDS ? { minor: true } : {}) };
+}
+
 // The changes on one issue since the baseline: decisions recorded, scope added or edited, and slips (backward moves only).
 // `issue`: { key, summary, created, decisions: [{ text, at, by }], changelog: [{ created, author, items: [{ field, fromString, toString }] }] }
 // `categoryOf`: status id → 'new' | 'indeterminate' | 'done'.
@@ -61,10 +78,13 @@ export function issueChanges(issue, since, categoryOf, specSince = since) {
     if (!isNew(h.created)) continue;
     for (const item of h.items ?? []) {
       const by = h.author ?? '';
-      if (item.field === 'description' || item.field === 'summary') out.push({ kind: 'scope', key: issue.key, text: `${item.field === 'summary' ? 'Title' : 'Description'} edited`, at: h.created, by });
-      else if (item.field === 'duedate' && item.from && item.to && item.to > item.from) out.push({ kind: 'slip', key: issue.key, text: `Due date moved from ${dayMonthYear(item.from)} to ${dayMonthYear(item.to)}`, at: h.created, by }); // from/to are YYYY-MM-DD
-      else if (item.field === 'Sprint' && item.from && item.to && laterSprint(item.from, item.to) && !carriedOver(item)) out.push({ kind: 'slip', key: issue.key, text: `Moved from ${item.fromString} to ${item.toString}`, at: h.created, by });
-      else if (item.field === 'status' && (CATEGORY_ORDER[categoryOf(item.to)] ?? 1) < (CATEGORY_ORDER[categoryOf(item.from)] ?? 1)) out.push({ kind: 'slip', key: issue.key, text: `Moved back from ${item.fromString} to ${item.toString}`, at: h.created, by });
+      if (item.field === 'description' || item.field === 'summary') out.push({ kind: 'scope', key: issue.key, ...editedText(item.field === 'summary' ? 'Title' : 'Description', item.fromString, Object.hasOwn(item, 'toString') ? item.toString : null), history: true, at: h.created, by });
+      else if (item.field === 'duedate' && item.from && item.to && item.to > item.from) out.push({ kind: 'slip', key: issue.key, text: `Due date moved from ${dayMonthYear(item.from)} to ${dayMonthYear(item.to)}`, history: true, at: h.created, by }); // from/to are YYYY-MM-DD
+      else if (item.field === 'Sprint' && item.from && item.to && laterSprint(item.from, item.to) && !carriedOver(item)) out.push({ kind: 'slip', key: issue.key, text: `Moved from ${item.fromString} to ${item.toString}`, history: true, at: h.created, by });
+      else if (item.field === 'status' && (CATEGORY_ORDER[categoryOf(item.to)] ?? 1) < (CATEGORY_ORDER[categoryOf(item.from)] ?? 1)) {
+        const reopened = categoryOf(item.from) === 'done'; // rework after Done, not a schedule miss
+        out.push({ kind: 'slip', key: issue.key, text: `${reopened ? 'Reopened' : 'Moved back'} from ${item.fromString} to ${item.toString}`, ...(reopened ? { label: 'Reopened' } : {}), history: true, at: h.created, by });
+      }
     }
   }
   return out;
@@ -109,21 +129,25 @@ export function withSpecSaid(changes, { approvedText = null, approvedVersion = n
     const text = withoutClause(c.text, 'spec said').replace(/\.$/, '');
     const where = needle.length < SPEC_MIN ? null : approvedText?.includes(needle) ? `spec v${approvedVersion} said` : liveText.includes(needle) ? 'page says' : null;
     const missing = needle.length < SPEC_MIN ? 'too short to check against the page' : 'not found on this page';
-    return { ...c, specSaid: said, specFound: Boolean(where), text: where ? `${text} · ${where} "${said}"` : `${text} · ${c.by || 'the recorder'} says the spec said "${said}" · ${missing}` };
+    return { ...c, specSaid: said, specFound: Boolean(where), ...(where ? { decision: text, specWhere: where } : {}), text: where ? `${text} · ${where} "${said}"` : `${text} · ${c.by || 'the recorder'} says the spec said "${said}" · ${missing}` };
   });
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // The line under the PRD title, and the rows behind it: decisions first, then scope, then slips, newest first in each.
-export function prdLine(baseline, changes) {
+// `capped`: the page names more issues than are read, so the line says which part it counts.
+export function prdLine(baseline, changes, { capped = null } = {}) {
   const order = { decision: 0, scope: 1, slip: 2 };
   const recency = (c) => (c.at ? ms(c.at) : Number.MAX_SAFE_INTEGER); // a date slip is the state now: first among slips
   const againstSpec = (c) => (c.specFound ? 0 : 1);
-  const sorted = [...changes].sort((a, b) => order[a.kind] - order[b.kind] || againstSpec(a) - againstSpec(b) || recency(b) - recency(a));
-  const count = (k) => changes.filter((c) => c.kind === k || (k === 'slip' && c.late)).length;
-  const parts = [[count('decision'), 'decision'], [count('scope'), 'scope change'], [count('slip'), 'slip']].filter(([n]) => n).map(([n, w]) => plural(n, w));
+  const minorLast = (c) => (c.minor ? 1 : 0);
+  const sorted = [...changes].sort((a, b) => order[a.kind] - order[b.kind] || againstSpec(a) - againstSpec(b) || minorLast(a) - minorLast(b) || recency(b) - recency(a));
+  const count = (k) => changes.filter((c) => (c.kind === k && !c.minor) || (k === 'slip' && c.late)).length;
   const spec = changes.filter((c) => c.specFound).length; // a claim not found on the page is shown, never counted
+  const counts = [['decision', count('decision'), 'decision'], ['scope', count('scope'), 'scope change'], ['slip', count('slip'), 'slip']].filter(([, n]) => n).map(([kind, n, w]) => ({ kind, n, text: plural(n, w) }));
+  const parts = counts.map((c) => c.text);
   if (spec) parts[0] += ` (${spec} against the spec)`; // decisions come first whenever one is counted
-  const since = baseline.heldBy ? `Since ${baseline.heldBy} confirmed it` : baseline.approved ? `Since v${baseline.version} was approved` : `Since v${baseline.version}`;
-  return { title: parts.length ? `${since}: ${parts.join(', ')}` : `${since}: nothing changed`, shown: sorted.slice(0, PRD_SHOWN), more: Math.max(0, sorted.length - PRD_SHOWN) };
+  const where = capped ? ` in the first ${capped.read} of ${capped.named} issues` : '';
+  const since = (baseline.heldBy ? `Since ${baseline.heldBy} confirmed it` : baseline.approved ? `Since v${baseline.version} was approved` : `Since v${baseline.version}`) + where;
+  return { title: parts.length ? `${since}: ${parts.join(', ')}` : `${since}: nothing changed`, since, counts, against: spec, shown: sorted.slice(0, PRD_SHOWN), more: Math.max(0, sorted.length - PRD_SHOWN) };
 }
