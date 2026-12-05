@@ -2,14 +2,18 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, dayMonthYear, decidedUsage, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, decisionAnchorHits, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { STATE_WORDS, dayMonthYear, decidedUsage, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, decisionAnchorHits, decisionInstead, NO_DECISION_INSTEAD, ownState, replacesLead, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
 import { SAMPLE_ANSWERS, SAMPLE_ANCHORS, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_CONCLUDED_TEXT, SAMPLE_SUMMARY, sampleComments, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
 const ALL_STATES: State[] = ['open', 'blocked', 'decided', 'done', 'next', 'concluded'];
 interface Comment { id: string; author: string; authorId: string | null; created: string; markdown: string }
 interface Stated extends Comment { state: State | null; text: string; taggedBy: string | null; settles?: Stated | null }
-interface Overlay { tags: Record<string, { label: State; by: string; at: string; reason?: string; notTaken?: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string; reason?: string }>; owners: Record<string, { accountId: string | null; name: string; by: string; at: string }>; notAnswers?: Record<string, { id: string; by: string; at: string }>; touches: Record<string, { keys: string[]; pages?: TouchedPage[]; by: string; at: string }>; sources: Record<string, { url: string; by: string; at: string }>; anchors?: Record<string, { items: string[]; by: string; at: string }>; stillHolds?: Record<string, { upTo: string; by: string; at: string; reason?: string }>; supersededBy?: Record<string, { key: string; commentId: string | null; by: string; at: string }>; history?: Record<string, HistoryEntry[]> }
+// One Still holds answer: when, who, and the change it answered (the PR, with its link when there is one).
+interface HeldAnswer { upTo: string; by: string; at: string; reason?: string; evidence?: string; url?: string | null }
+// A decision replaced by another; `doesntHold` when it was replaced from an Anchor changed alert, with what changed.
+interface Replacement { key: string; commentId: string | null; by: string; at: string; doesntHold?: { evidence: string; url: string | null; upTo: string | null } }
+interface Overlay { tags: Record<string, { label: State; by: string; at: string; reason?: string; notTaken?: string }>; settles: Record<string, string>; reviews: Record<string, { by: string; at: string; sourceId: string; reason?: string }>; owners: Record<string, { accountId: string | null; name: string; by: string; at: string }>; notAnswers?: Record<string, { id: string; by: string; at: string }>; touches: Record<string, { keys: string[]; pages?: TouchedPage[]; by: string; at: string }>; sources: Record<string, { url: string; by: string; at: string }>; anchors?: Record<string, { items: string[]; by: string; at: string }>; stillHolds?: Record<string, HeldAnswer & { history?: HeldAnswer[] }>; supersededBy?: Record<string, Replacement>; history?: Record<string, HistoryEntry[]> }
 interface HistoryEntry { field: string; old: unknown; new: unknown; by: string; at: string }
 interface FocusItem { ref: string; issueKey: string; kind: string; text: string; who: string; lz: string }
 interface Lanes { today: FocusItem[]; tomorrow: FocusItem[]; later: FocusItem[] }
@@ -24,7 +28,7 @@ interface Chain { ok: boolean; records: number; brokenAt: number | { key: string
 interface Discussion { comments: Comment[]; overlay: Overlay; me: { accountId: string; displayName: string }; summary: string; project: string; status?: Status | null; focus?: Focus; policyFlags?: PolicyFlag[]; candidates?: FocusItem[]; ledger?: Ledger; blockers?: { key: string; summary: string; status: string | null; via: string }[]; blockedSince?: string | null; anchorsElsewhere?: Record<string, AnchorHit[]> }
 // A later comment naming a decision's anchor; `key` is set when the comment is on another issue.
 interface AnchorHit { key?: string; commentId: string; anchors: string[]; pr: { label: string; url: string | null } | null; by: string; at: string }
-interface States { superseded?: (Stated & { supersededBy: { key: string; commentId: string | null; by: string; at: string } })[]; nextAll?: Stated[]; open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; concluded: Stated[]; unmarked: number; total: number }
+interface States { superseded?: (Stated & { supersededBy: Replacement })[]; nextAll?: Stated[]; open: Stated[]; blocked: Stated[]; decided: (Stated & { settles: Stated | null })[]; done: Stated[]; next: (Stated & { settles: Stated | null }) | null; concluded: Stated[]; unmarked: number; total: number }
 // Waiting on you: one row per thing that waits for this person, each behind a comment someone wrote or a link someone set.
 interface WaitingRow { key: string; summary: string; kind: 'owner' | 'blocker' | 'link' | 'slack'; line: string; by: string | null; since: string | null }
 interface ConcludedRow { key: string; summary: string; status: string; line: string; by: string; at: string }
@@ -62,6 +66,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 };
 // "4 Nov 2026", as everywhere else: a bare date as written, a timestamp on the viewer's own day.
 const localYmd = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const atTime = (iso: string): string => `${when(iso)} ${new Date(iso).toTimeString().slice(0, 5)}`; // trail steps often share a day
 const when = (iso: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(Date.parse(iso)) ? dayMonthYear(iso) : dayMonthYear(localYmd(new Date(iso))));
 const onDate = (ymd: string): string => new Date(`${ymd}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });   // a page's effective date, as people say it
 const byline = (item: Comment): string => `${item.author} · ${when(item.created)}`;
@@ -475,14 +480,13 @@ function controlHead(item: Stated): HTMLElement {
 }
 
 // Folded rows at a card's foot: a tag, a one-line value, Edit on hover. Click opens that row's editor alone, with
-// Save and Cancel. Filled rows always show; empty ones show when the card is hovered or focused.
+// Save and Cancel. Filled rows always show; the Add line for empty ones shows when the card is hovered or focused.
 interface RowSpec { tag: string; value: Node | string | null; empty: string; editor?: (close: () => void) => HTMLElement }
+// Filled rows show as rows. Empty rows the viewer can edit fold into one "Add why · source · …" line; empty rows they can't edit show nothing.
 function foldedRows(specs: (RowSpec | null)[]): HTMLElement {
   const box = el('div', 'rows');
   let closeOpen: (() => void) | null = null;
-  for (const spec of specs) {
-    if (!spec) continue;
-    const row = el('div', `row${spec.value === null ? ' row-empty' : ''}`);
+  const mount = (spec: RowSpec, row: HTMLElement, onClose?: () => void): (() => void) => {
     const fold = (): void => {
       row.classList.remove('row-open');
       row.replaceChildren(el('span', 'row-tag', spec.tag), spec.value ?? el('span', 'row-none', spec.empty));
@@ -490,13 +494,36 @@ function foldedRows(specs: (RowSpec | null)[]): HTMLElement {
     };
     const open = (): void => {
       closeOpen?.();
-      closeOpen = fold;
+      closeOpen = onClose ?? fold;
       row.classList.add('row-open');
-      row.replaceChildren(el('span', 'row-tag', spec.tag), spec.editor!(() => { fold(); closeOpen = null; row.querySelector<HTMLElement>('.row-edit')?.focus(); }));
+      row.replaceChildren(el('span', 'row-tag', spec.tag), spec.editor!(() => { closeOpen = null; if (onClose) onClose(); else { fold(); row.querySelector<HTMLElement>('.row-edit')?.focus(); } }));
       row.querySelector<HTMLElement>('.row-editor :is(input, select, textarea, button)')?.focus();
     };
     fold();
+    return open;
+  };
+  const addable: RowSpec[] = [];
+  for (const spec of specs) {
+    if (!spec) continue;
+    if (spec.value === null) { if (spec.editor) addable.push(spec); continue; }
+    const row = el('div', 'row');
+    mount(spec, row);
     box.append(row);
+  }
+  if (addable.length) {
+    const add = el('div', 'row row-empty row-add');
+    add.append(el('span', 'row-tag', 'Add'));
+    addable.forEach((spec, i) => {
+      if (i) add.append(' · ');
+      const link = el('button', 'link', spec.tag === 'Superseded' ? 'superseded by' : spec.tag.toLowerCase()); link.type = 'button';
+      link.addEventListener('click', () => {
+        const row = el('div', 'row');
+        box.insertBefore(row, add);
+        mount(spec, row, () => { row.remove(); link.focus(); })(); // cancelled: the row goes back into the Add line
+      });
+      add.append(link);
+    });
+    box.append(add);
   }
   return box;
 }
@@ -588,7 +615,7 @@ function sourceRow(item: Stated): RowSpec {
   let value: HTMLElement | null = null;
   if (src) {
     let host = src.url; try { host = new URL(src.url).hostname.replace(/^www\./, ''); } catch { /* shown as typed */ }
-    const a = el('a', 'row-link', `${host} ↗`); a.setAttribute('aria-label', `Source: ${host}, opens in a new tab`); a.href = src.url; a.target = '_blank'; a.rel = 'noopener';
+    const a = externalAnchor('row-link', `${host} ↗`, src.url); a.setAttribute('aria-label', `Source: ${host}, opens in a new tab`);
     a.title = [`Added by ${src.by} · ${when(src.at)}`, historyOf(item.id, 'Source')].filter(Boolean).join('\n');
     const wrap = el('span'); wrap.append(a, el('span', 'small muted', ` · added ${when(src.at)} by ${src.by}`));
     value = wrap;
@@ -789,6 +816,12 @@ const waitingFor = (since: string | null): string => {
 };
 // Forge's iframe does not let a plain link open a tab; the bridge router does. The href stays for hover and copy.
 async function openIssue(key: string): Promise<void> { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(`/browse/${key}`); }
+// A link out of the panel (page, PR, pasted source) opens through the router too; the demo page is no frame, so it keeps the plain link.
+function externalAnchor(className: string, text: string, url: string): HTMLAnchorElement {
+  const a = el('a', className, text); a.href = url; a.target = '_blank'; a.rel = 'noopener';
+  a.addEventListener('click', (e) => { if (demo()) return; e.preventDefault(); void (async () => { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(url); })(); });
+  return a;
+}
 // The PRD line's popup: the line as a headline with its counts, the changes behind it, and the one action.
 interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string | null; by: string; commentId?: string | null; label?: string; minor?: boolean; history?: boolean; decision?: string; specSaid?: string; specWhere?: string }
 interface PrdCount { kind: PrdChange['kind']; n: number; text: string }
@@ -903,14 +936,24 @@ function demoOpen(key: string): void {
   flash(`Demo · ${key} opens in Jira`);
 }
 // One short line at the foot of the window: where a demo link would go, or why a save did not happen.
-function flash(text: string, error = false): void {
+function flash(text: string, error = false, link: HTMLElement | null = null): void {
   document.querySelector('.demo-note')?.remove();
   const note = el('p', `demo-note${error ? ' error-note' : ''}`, text); note.setAttribute('role', error ? 'alert' : 'status');
-  document.body.append(note); setTimeout(() => note.remove(), error ? 5000 : 2500);
+  if (link) note.append(' ', link);
+  document.body.append(note); setTimeout(() => note.remove(), error || link ? 6000 : 2500);
 }
 function issueLink(key: string): HTMLAnchorElement { return issueAnchor(key, 'key', key); }
+interface FinishedSample { key: string; unmarked?: string; page?: { url?: string | null; error?: string } | null }
+function sampleLine(made: FinishedSample, lead: string): HTMLElement {
+  const line = el('p', 'muted'); line.append(`${lead} `, issueLink(made.key), ', a thread with decisions');
+  if (made.unmarked) line.append(', and ', issueLink(made.unmarked), ', a plain thread');
+  if (made.page?.url) line.append(', with ', externalAnchor('row-link', 'its spec page ↗', made.page.url));
+  else if (made.page?.error) line.append(`. ${made.page.error}`);
+  line.append('.');
+  return line;
+}
 // Changed under you: up to five things that moved under your work, each with its evidence and one action that clears it.
-interface ChangedItem { id: string; kind: 'review' | 'anchor' | 'design' | 'page' | 'followup'; key: string; decision?: string; text: string; evidence: string; url: string | null; at: string | null; clear: Record<string, unknown> & { action: string }; mention?: { who: string; times: number; at: string } }
+interface ChangedItem { id: string; kind: 'review' | 'anchor' | 'design' | 'page' | 'followup'; key: string; decision?: string; text: string; evidence: string; url: string | null; at: string | null; clear: Record<string, unknown> & { action: string }; mention?: { who: string; times: number; at: string }; earlier?: number }
 interface ChangedRow extends ChangedItem { keys: string[]; kinds: ChangedItem['kind'][]; members: ChangedItem[] } // one row for every issue the same change reached
 interface AnchorScan { project: string; checked: number; total: number | null }
 let changed: { items: ChangedItem[]; cleared: Record<string, unknown>; scans?: AnchorScan[] } | null = null;
@@ -978,7 +1021,8 @@ function changedSection(): HTMLElement | null {
     const line = el('span', 'focus-text'); line.append(withKeys(item.text));
     top.append(keys, line);
     const evidence = el('p', 'small muted');
-    if (item.url) { const a = el('a', 'row-link', item.evidence); a.href = item.url; a.target = '_blank'; a.rel = 'noopener'; evidence.append(a); } else evidence.append(item.evidence);
+    evidence.append(item.url ? externalAnchor('row-link', item.evidence, item.url) : item.evidence);
+    if (item.earlier) evidence.append(` · ${item.earlier} earlier`);
     // The one mention Flora sent the owner, so the row shows it went out.
     const mention = item.members.find((m) => m.mention)?.mention;
     if (mention) evidence.append(` · ${mention.who} was mentioned ${mention.times === 1 ? 'once' : `${mention.times} times`}, ${when(mention.at).replace(/ \d{4}$/, '')}`);
@@ -993,9 +1037,18 @@ function changedSection(): HTMLElement | null {
     else clear.addEventListener('click', () => void clearRow(item));
     top.append(clear);
     row.append(top, evidence);
+    if (item.clear.action === 'stillHolds' && item.decision) top.append(doesntHoldButton(item, item.decision, row));
     box.append(row);
   }
   return box;
+}
+// My focus Doesn't hold: the issue page's replace form, inline under the row. `decision` is "PAY-412:c4".
+function doesntHoldButton(item: ChangedRow, decision: string, row: HTMLElement): HTMLElement {
+  const [rowIssueKey = '', decidedId = ''] = decision.split(':');
+  const breaks = el('button', 'link', 'Doesn’t hold'); breaks.type = 'button';
+  const change: DoesntHoldChange = { evidence: item.evidence, url: item.url, upTo: String(item.clear.upTo ?? item.at ?? '') };
+  breaks.addEventListener('click', () => { breaks.disabled = true; row.append(replaceForm({ issueKey: rowIssueKey, decidedId }, change, () => { breaks.disabled = false; breaks.focus(); })); });
+  return breaks;
 }
 // Waiting on your review: issues where you are a named reviewer or approver, or assigned while the status says review.
 interface ReviewRow { key: string; summary: string; status: string; asker: string; since: string | null; why: string; url?: string }
@@ -1014,7 +1067,7 @@ function reviewsSection(): HTMLElement | null {
   for (const r of reviews.rows) {
     const row = el('div', 'changed-row kbd-row');
     // A PR row links to the PR itself; its title stands where the asker would.
-    const what: HTMLElement = r.url ? (() => { const a = el('a', 'row-link focus-text', r.asker); a.href = r.url!; a.target = '_blank'; a.rel = 'noopener'; return a; })() : el('span', 'focus-text', r.summary);
+    const what: HTMLElement = r.url ? externalAnchor('row-link focus-text', r.asker, r.url) : el('span', 'focus-text', r.summary);
     row.append(lozenge(r.status, 'next'), issueAnchor(r.key, 'key', r.key), what, el('span', 'small muted', `${r.url ? r.summary : r.asker} · ${waitingFor(r.since)} · ${r.why}`));
     box.append(row);
   }
@@ -1237,7 +1290,7 @@ function registerSection(): HTMLElement {
     item.append(top, el('p', 'small muted', `${r.issueType ? `${r.issueType} · ` : ''}${r.summary} · ${r.who}${r.recordedBy && r.recordedBy !== r.who ? ` · recorded by ${r.recordedBy}` : ''} · ${when(r.at)}`));
     const detail = (name: string, value: string): void => { if (value) { const p = el('p', 'small'); p.append(el('b', undefined, `${name} `), value); item.append(p); } };
     detail('Because', r.because); detail('Not taken', r.notTaken); detail('Spec said', r.specSaid ?? ''); detail('Settles', r.settles);
-    if (r.source) { const p = el('p', 'small'); const a = el('a', 'row-link', 'Source ↗'); a.href = r.source; a.target = '_blank'; a.rel = 'noopener'; a.setAttribute('aria-label', 'Source, opens in a new tab'); p.append(a); item.append(p); }
+    if (r.source) { const p = el('p', 'small'); const a = externalAnchor('row-link', 'Source ↗', r.source); a.setAttribute('aria-label', 'Source, opens in a new tab'); p.append(a); item.append(p); }
     box.append(item);
   }
   return box;
@@ -1295,27 +1348,135 @@ function whyForm(item: Stated): HTMLElement {
 
 // Anchors: what a decision rests on (a path, config key, flag, endpoint). A later comment naming one is the evidence.
 const decisionHits = (item: Stated): AnchorHit[] => decisionAnchorHits(item, discussion?.overlay.anchors?.[item.id]?.items ?? [], discussion?.comments ?? [], discussion?.anchorsElsewhere?.[item.id] ?? [], discussion?.overlay.stillHolds?.[item.id]) as AnchorHit[];
-function anchorHitBox(item: Stated, hits: AnchorHit[]): HTMLElement {
+function anchorHitBox(item: Stated, hits: AnchorHit[], states: States): HTMLElement {
   const box = el('div', 'anchor-hit');
   const last = hits[hits.length - 1]!;
   const line = el('p', 'small');
   line.append(lozenge('Anchor changed', 'warn'), ' '); // the same word My focus uses for this rule
   if (last.key) line.append(`${last.key} · `); // a hit on another issue names it, as My focus does
-  if (last.pr?.url) { const a = el('a', 'row-link', last.pr.label); a.href = last.pr.url; a.target = '_blank'; a.rel = 'noopener'; line.append(a); } else line.append(last.pr?.label ?? `${last.by}'s comment`);
+  line.append(last.pr?.url ? externalAnchor('row-link', last.pr.label, last.pr.url) : last.pr?.label ?? `${last.by}'s comment`);
   line.append(` ${anchorVerb(last)} ${last.anchors.join(', ')} · ${when(last.at)}${hits.length > 1 ? ` · ${hits.length - 1} earlier` : ''}`); // as My focus says it
   const holds = el('button', 'link', 'Still holds'); holds.type = 'button';
-  holds.addEventListener('click', () => void stillHolds(item.id, last.at));
-  box.append(line, holds);
+  const evidence = `${last.key ? `${last.key} · ` : ''}${last.pr?.label ?? `${last.by}'s comment`} ${anchorVerb(last)} ${last.anchors.join(', ')}`;
+  holds.addEventListener('click', () => void stillHolds(item.id, last.at, evidence, last.pr?.url ?? null));
+  const breaks = el('button', 'link', 'Doesn’t hold'); breaks.type = 'button';
+  breaks.addEventListener('click', () => { breaks.disabled = true; box.append(replaceForm({ issueKey, decidedId: item.id }, { evidence, url: last.pr?.url ?? null, upTo: last.at }, () => { breaks.disabled = false; breaks.focus(); }, { item, states })); });
+  box.append(line, holds, breaks);
   return box;
 }
-async function stillHolds(decidedId: string, upTo: string): Promise<void> {
+// Doesn't hold: write what was decided instead (posted as a comment), or pick a decision already written down.
+// `pickFrom` is the issue page's own thread; My focus has none, so it offers only the typed decision.
+interface ReplaceTarget { issueKey: string; decidedId: string }
+interface DoesntHoldChange { evidence: string; url: string | null; upTo: string }
+function replaceForm(target: ReplaceTarget, change: DoesntHoldChange, close: () => void, pickFrom: { item: Stated; states: States } | null = null): HTMLElement {
+  const form = el('div', 'replace-form');
+  const id = `replace-${target.issueKey}-${target.decidedId}`;
+  const label = el('label', 'small', 'What was decided instead?'); label.htmlFor = id;
+  const text = el('textarea'); text.id = id; text.rows = 2; text.value = 'Decided: ';
+  const hint = el('p', 'small muted', 'Posts as a Jira comment. The old decision then shows as replaced.');
+  const error = el('p', 'error');
+  const post = el('button', 'button primary', 'Post and replace'); post.type = 'button';
+  const cancel = el('button', 'link', 'Cancel'); cancel.type = 'button';
+  const pick = el('button', 'link', 'Already written down? Pick it'); pick.type = 'button';
+  const done = (): void => { form.remove(); close(); };
+  post.addEventListener('click', async () => {
+    if (post.disabled) return;
+    error.textContent = ''; post.disabled = true; post.textContent = 'Posting…';
+    const message = await replaceDecision(target, text.value, change);
+    if (!message) return; // posted: the form leaves with its row, so the button stays off
+    post.disabled = false; post.textContent = 'Post and replace';
+    error.textContent = message; text.focus();
+  });
+  cancel.addEventListener('click', done);
+  if (pickFrom) pick.addEventListener('click', () => form.replaceChildren(supersedeRow(pickFrom.item, pickFrom.states).editor!(done))); // the Superseded row's own editor
+  const buttons = el('div', 'replace-actions'); buttons.append(post, cancel, ...(pickFrom ? [pick] : []));
+  form.append(label, text, hint, error, buttons);
+  queueMicrotask(() => { text.focus(); text.setSelectionRange(text.value.length, text.value.length); });
+  return form;
+}
+// Returns an error line, or null once the old decision is replaced.
+async function replaceDecision(target: ReplaceTarget, text: string, change: DoesntHoldChange): Promise<string | null> {
+  const decision = decisionInstead(text);
+  if (!decision) return NO_DECISION_INSTEAD;
+  const onThisIssue = Boolean(discussion) && target.issueKey === issueKey;
+  if (demo()) {
+    if (onThisIssue) replaceInDemo(target.decidedId, decision, change);
+    leaveChangedRows(target); render();
+    if (!onThisIssue) flash('Posted. The new decision is on', false, issueLink(target.issueKey));
+    return null;
+  }
+  const result = (await invoke('replaceDecision', { issueKey: target.issueKey, decidedId: target.decidedId, text, ...change })) as { overlay?: Overlay; error?: string };
+  if (result.error) return result.error;
+  leaveChangedRows(target);
+  if (onThisIssue) { await reload(); return null; } // the new decision is a new comment: read the thread again so its card shows
+  render();
+  flash('Posted. The new decision is on', false, issueLink(target.issueKey)); // My focus: the row left, so say where it went
+  return null;
+}
+// The demo has no Jira: the new decision joins the thread as the server would post it, watching what the old one watched.
+function replaceInDemo(decidedId: string, decision: string, change: DoesntHoldChange): void {
+  const d = discussion!;
+  const at = new Date().toISOString();
+  const replaced = d.comments.find((c) => c.id === decidedId);
+  const replacedLine = replaced ? firstLine(withoutReason(ownState(replaced.markdown).text)).replace(/\.$/, '') : '';
+  const newId = `c${d.comments.length + 1}`;
+  d.comments.push({ id: newId, author: d.me.displayName, authorId: d.me.accountId, created: at, markdown: `**Decided:** ${decision}\n\n${replacesLead(replacedLine, change.evidence, change.url)}${change.url ?? ''}` });
+  const o = d.overlay, by = d.me.displayName;
+  rememberEdit(decidedId, 'Superseded', o.supersededBy?.[decidedId]?.key, issueKey);
+  (o.supersededBy ??= {})[decidedId] = { key: issueKey, commentId: newId, by, at, doesntHold: change };
+  const anchors = o.anchors?.[decidedId];
+  if (anchors?.items.length) (o.anchors ??= {})[newId] = { items: [...anchors.items], by, at };
+  if (o.owners[decidedId]) o.owners[newId] = { ...o.owners[decidedId]!, by, at };
+  if (o.touches[decidedId]) o.touches[newId] = { ...o.touches[decidedId]!, by, at };
+}
+// A replaced decision's Anchor changed rows leave My focus: the old decision is out of every list now.
+function leaveChangedRows(target: ReplaceTarget): void {
+  if (!changed) return;
+  const decision = `${target.issueKey}:${target.decidedId}`;
+  for (const item of changed.items) if (item.decision === decision) changed.cleared[item.id] = { at: new Date().toISOString(), reason: 'Doesn’t hold' };
+}
+async function stillHolds(decidedId: string, upTo: string, evidence: string, url: string | null): Promise<void> {
   if (!discussion) return;
   if (demo()) {
-    (discussion.overlay.stillHolds ??= {})[decidedId] = { upTo, by: discussion.me.displayName, at: new Date().toISOString() };
+    const held = (discussion.overlay.stillHolds ??= {});
+    const { history = [], ...before } = held[decidedId] ?? ({} as Partial<HeldAnswer> & { history?: HeldAnswer[] });
+    held[decidedId] = { upTo, by: discussion.me.displayName, at: new Date().toISOString(), evidence, url, history: before.at ? [...history, before as HeldAnswer].slice(-9) : history };
     try { sessionStorage.setItem(DEMO_HELD_KEY, JSON.stringify({ decision: `${issueKey}:${decidedId}`, upTo })); } catch { /* storage blocked */ }
     render(); return;
   }
-  applyOverlay((await invoke('stillHolds', { issueKey, decidedId, upTo })) as { overlay?: Overlay; error?: string });
+  applyOverlay((await invoke('stillHolds', { issueKey, decidedId, upTo, evidence, url })) as { overlay?: Overlay; error?: string });
+}
+// A decision's trail: decided, then each change to what it rests on and the answer given. Shown once there is an answer, so a
+// fresh decision stays one line; a long trail keeps Decided and the last two changes with their answers.
+function decisionTrail(item: Stated): HTMLElement | null {
+  const held = discussion?.overlay.stillHolds?.[item.id];
+  const replaced = discussion?.overlay.supersededBy?.[item.id];
+  if (!held && !replaced) return null;
+  type Step = { name: string; state: 'done' | 'now'; detail: string; href?: string | null };
+  const steps: Step[] = [{ name: 'Decided', state: 'done', detail: `${item.author} · ${atTime(item.created)}` }];
+  for (const answer of held ? [...(held.history ?? []), held] : []) { // every answer answers a change; answers saved before trails kept only its time
+    steps.push({ name: 'Anchor changed', state: 'done', detail: `${answer.evidence || 'a change to what it rests on'} · ${atTime(answer.upTo)}`, href: answer.url });
+    steps.push({ name: 'Still holds', state: 'done', detail: `${answer.by} · ${atTime(answer.at)}${answer.reason ? ` · ${answer.reason}` : ''}` });
+  }
+  if (replaced) { // the end of the trail: replaced, after the change that broke it when there was one
+    const broke = replaced.doesntHold;
+    if (broke?.evidence) steps.push({ name: 'Anchor changed', state: 'done', detail: `${broke.evidence}${broke.upTo ? ` · ${atTime(broke.upTo)}` : ''}`, href: broke.url });
+    steps.push({ name: broke ? 'Doesn’t hold' : 'Superseded', state: 'done', detail: `replaced by ${replaced.key === issueKey ? 'a later decision here' : replaced.key} · ${replaced.by} · ${atTime(replaced.at)}` });
+  } else if (decisionHits(item).length) steps.push({ name: 'Anchor changed', state: 'now', detail: 'answer above' }); // the open hit's box holds the action
+  let tail = steps.slice(1); // after Decided, steps come in pairs (a change, then its answer): fold whole pairs so an answer never loses its change
+  while (tail.length > 4) tail = tail.slice(2);
+  const shown = [steps[0]!, ...tail];
+  const hiddenChanges = (steps.length - shown.length) / 2;
+  const list = el('ol', 'trail'); list.setAttribute('aria-label', 'What happened to this decision');
+  shown.forEach((step, i) => {
+    if (i === 1 && shown.length < steps.length) list.append(el('li', 'step gap', `${hiddenChanges} earlier ${hiddenChanges === 1 ? 'change' : 'changes'}`));
+    const li = el('li', `step ${step.state}`); if (step.state === 'now') li.setAttribute('aria-current', 'step');
+    const detail = el('span', 'detail');
+    if (step.href) detail.append(externalAnchor('row-link', step.detail, step.href)); else detail.textContent = step.detail;
+    li.append(el('span', 'dot'), el('span', 'name', step.name), detail);
+    list.append(li);
+  });
+  return list;
 }
 function anchorsRow(item: Stated): RowSpec {
   const items = discussion?.overlay.anchors?.[item.id]?.items ?? [];
@@ -1354,6 +1515,8 @@ function supersededCard(item: NonNullable<States['superseded']>[number]): HTMLEl
   summary.append(lozenge('Superseded', 'neutral'), ` by `, el('b', 'key', item.supersededBy.key), ` · ${when(item.supersededBy.at)} · ${firstLine(withoutReason(item.text)).slice(0, 80)}`);
   const restore = el('button', 'link', 'Undo'); restore.type = 'button'; restore.addEventListener('click', () => void supersede(item.id, '', null));
   card.append(summary, el('p', 'original-text', item.text));
+  const trail = decisionTrail(item);
+  if (trail) card.append(trail);
   const edits = editsOf(item.id);
   if (edits.length) { const list = el('ol', 'history-list'); for (const h of edits) list.append(el('li', 'small', historyLine(h))); card.append(el('p', 'label', `History · ${edits.length}`), list); }
   card.append(restore);
@@ -1366,7 +1529,9 @@ function decidedCard(item: Stated & { settles: Stated | null }, states: States):
   card.append(controlHead(item));
   card.append(el('h3', 'card-title', firstLine(withoutReason(item.text)).replace(/\.$/, '')));
   const hits = decisionHits(item);
-  if (hits.length) card.append(anchorHitBox(item, hits));
+  if (hits.length) card.append(anchorHitBox(item, hits, states));
+  const trail = decisionTrail(item);
+  if (trail) card.append(trail);
   card.append(foldedRows([...clauseRows(item), ownerRow(item), answersRow(item, states), affectsRow(item), anchorsRow(item), sourceRow(item), supersedeRow(item, states), historyRow(item.id)]));
   const original = el('details', 'original');
   original.append(el('summary', undefined, 'Original decision'), el('p', 'original-text', item.text));
@@ -1528,8 +1693,7 @@ function relatedRow(issue: Related, states: States): HTMLElement {
 function pageRow(page: LinkedPage): HTMLElement {
   const row = el('div', 'related-row');
   const head = el('p', 'related-head');
-  const a = el('a', 'key page-key', page.title); a.href = page.url; a.target = '_blank'; a.rel = 'noopener';
-  head.append(a);
+  head.append(externalAnchor('key page-key', page.title, page.url));
   row.append(head, el('span', 'small related-relation', 'Page'));
   return row;
 }
@@ -1631,7 +1795,7 @@ function header(states: States): HTMLElement[] {
   const crumbs = el('p', 'crumbs', `${discussion?.project || projectKey} / Issue discussion`);
   const title = el('h1', 'title');
   title.append(el('span', undefined, discussion?.summary ?? issueKey));
-  const context = el('button', `tab${inOrder ? '' : ' on'}`, 'Working context');
+  const context = el('button', `tab${inOrder ? '' : ' on'}`, 'Summary');
   const thread = el('button', `tab${inOrder ? ' on' : ''}`);
   thread.append(document.createTextNode('Original thread '), el('span', 'count', String(states.total)));
   context.type = thread.type = 'button';
@@ -1808,7 +1972,7 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
   for (const f of flags.slice(-3).reverse()) {
     const v = flagView(f);
     const item = el('div', 'policy-item');
-    const pageLink = (text: string): HTMLAnchorElement => { const a = el('a', 'key page-key', text); a.href = `${siteUrl}/wiki/pages/viewpage.action?pageId=${f.pageId}`; a.target = '_blank'; a.rel = 'noopener'; return a; };
+    const pageLink = (text: string): HTMLAnchorElement => externalAnchor('key page-key', text, `${siteUrl}/wiki/pages/viewpage.action?pageId=${f.pageId}`);
     if (v.state === 'cancelled') {
       item.append(el('p', 'small muted', `“${v.pageTitle}” v${f.version} · cancelled`));
       card.append(item); continue;
@@ -1899,6 +2063,8 @@ function paint(): void {
     more.addEventListener('toggle', () => { focusMoreOpen = more.open; });
     more.append(el('summary', undefined, 'More in My focus'), ...build(folded), registerSection(), channelsMine());
     panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), ...kbdSheet(), ...build(order.filter((k) => !folded.includes(k))), more);
+    // Last visit's rows may already be cleared, so their actions wait for the fresh read.
+    if (focusUpdating) for (const b of panel.querySelectorAll<HTMLButtonElement>('.changed-row button')) b.disabled = true;
     return;
   }
   if (inOrder) {
@@ -1926,26 +2092,24 @@ function paint(): void {
         if (result.progress) seed.textContent = `Creating… ${result.progress.done} of ${result.progress.total}`;
       }
       if (result.more || !result.key) { seed.textContent = 'Not finished · press to resume'; seed.disabled = false; return; }
-      const created = el('p', 'muted'); created.append('Created ', issueLink(result.key), ' (marked)');
-      if (result.unmarked) created.append(' and ', issueLink(result.unmarked), ' (unmarked)');
-      if (result.page?.url) { const a = el('a', 'row-link', 'its spec page ↗'); a.href = result.page.url; a.target = '_blank'; a.rel = 'noopener'; created.append(', with ', a); }
-      else if (result.page?.error) created.append(`. ${result.page.error}.`);
-      seed.replaceWith(created);
+      seed.replaceWith(sampleLine(result as FinishedSample, (result as { reused?: boolean }).reused ? 'This project already has a sample:' : 'Created'));
     });
     parts.push(seed);
+    // A sample made earlier stays findable: after a reload, or from another empty issue in the project.
+    if (!demo()) void (invoke('finishedSample', { projectKey }) as Promise<FinishedSample | null>).then((made) => { if (made?.key && seed.isConnected && !seed.disabled) seed.replaceWith(sampleLine(made, 'This project already has a sample:')); }).catch(() => {});
   } else {
-    // The issue's own Next leads; the focus row sits under it unless the person has the lanes open.
-    // The hero is first and never moves; the day is one quiet line under it.
+    // A Decided decision leads, with its reason and option not taken; the Next sits directly under it.
+    // With no decision the Next leads. A concluded or done issue keeps its closing card first.
     const concluded = states.concluded[states.concluded.length - 1];
     if (concluded) parts.push(concludedCard(concluded, states));
     else if (discussion.status?.category === 'done') parts.push(concludeForm());
+    if (states.decided.length) { const decisions = el('div', 'decisions'); decisions.append(section('Carry this forward'), ...states.decided.map((item) => decidedCard(item, states))); parts.push(decisions); }
     const isDone = discussion.status?.category === 'done';
     if (states.next && !concluded && !isDone) parts.push(hero(states.next, states));
     else if (!states.next && !concluded && !isDone) { const g = possibleNext(); if (g) parts.push(g); }
     const flags = discussion.policyFlags ?? [];
     const main = el('div', 'main');
     if (discussion.ledger?.differs) main.append(el('p', 'small warn-note', 'The edit history saved on this issue differs from Flora’s record. Showing Flora’s record.'));
-    if (states.decided.length) main.append(section('Carry this forward'), ...states.decided.map((item) => decidedCard(item, states)));
     if (states.superseded?.length) main.append(...states.superseded.map(supersededCard));
     const stillBlocked = states.blocked.filter((b) => !blockerDone(b));
     const cleared = states.blocked.filter(blockerDone);
@@ -1969,8 +2133,8 @@ function paint(): void {
   }
 
   const foot = el('div', 'foot');
-  foot.append(el('span', 'small', `${states.total} original comment${states.total === 1 ? '' : 's'} · ${states.unmarked} unmarked`));
-  const all = el('button', 'link', inOrder ? '← Back to working context' : 'Read the thread →');
+  foot.append(el('span', 'small', `${states.total} original comment${states.total === 1 ? '' : 's'}${states.unmarked ? ` · ${states.unmarked} without a label` : ''}`));
+  const all = el('button', 'link', inOrder ? '← Back to summary' : 'Read the thread →');
   all.type = 'button';
   all.addEventListener('click', () => { inOrder = !inOrder; render(); });
   foot.append(all);

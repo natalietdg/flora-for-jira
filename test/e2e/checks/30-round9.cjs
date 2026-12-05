@@ -68,7 +68,7 @@ module.exports = [
     await page.locator('.tab', { hasText: 'Original thread' }).click();
     const row = page.locator('.ordered-row', { hasText: '5 feels high given the partner rate limit' });
     await row.locator('select.pick').selectOption('decided');
-    await page.locator('.tab', { hasText: 'Working context' }).click();
+    await page.locator('.tab', { hasText: 'Summary' }).click();
     const card = page.locator('.card-decided', { hasText: '5 feels high' });
     await card.locator('.history-toggle').click();
     await t.expectText('.card-decided:has-text("5 feels high") .history-list', 'Tag · Mei');
@@ -116,9 +116,10 @@ module.exports = [
   { name: 'r9-priyanka-02 keys on the issue panel: j moves through cards, Enter reaches a control, Esc closes an editor', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
     await page.locator('h1').click();
     await page.keyboard.press('j');
-    t.expect(await page.locator('.kbd-row.cursor').evaluate((r) => r.classList.contains('hero')), 'first j on the Next card');
+    t.expect(await page.locator('.kbd-row.cursor').evaluate((r) => r.classList.contains('card-decided')), 'first j on the decision');
     await page.keyboard.press('j');
-    t.expect(await page.locator('.kbd-row.cursor').evaluate((r) => r.classList.contains('card-decided')), 'second j on the decision');
+    t.expect(await page.locator('.kbd-row.cursor').evaluate((r) => r.classList.contains('hero')), 'second j on the Next card');
+    await page.keyboard.press('k');
     await page.keyboard.press('Enter');
     t.expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.card-decided'))), 'Enter puts focus inside the card');
     await editRow(page, 'Source');

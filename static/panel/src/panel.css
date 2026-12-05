@@ -79,6 +79,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
 .section-head { display: flex; justify-content: space-between; align-items: center; margin: 2px 0 8px; }
 .card + .section-head { margin-top: 20px; }
+.decisions { margin: 0 0 16px; }
 .section-head h2 { margin: 0; font: 600 16px/20px var(--ui); }
 .section-head .count { font: 700 11px/12px var(--ui); padding: 3px 6px; border-radius: 8px; background: var(--chip); color: var(--muted); }
 
@@ -308,6 +309,7 @@ body.demo .panel { padding: 12px 0 24px; }
 .waiting-row .focus-top .link { padding: 0; }
 .waiting-row .folded { padding-left: 10px; border-left: 2px solid var(--line); }
 .demo-note { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 3px; background: var(--fg); color: var(--bg); font-size: 13px; max-width: calc(100vw - 32px); }
+.demo-note .key { color: var(--bg); text-decoration: underline; } /* .key is --fg, same as the toast background */
 .error-note { background: var(--ds-background-danger-bold, var(--blocked)); color: var(--on-bold); }
 .row-link { overflow-wrap: anywhere; min-width: 0; }
 a.key, .row-link { display: inline-flex; align-items: center; min-height: 24px; } /* every link: a 24px target */
@@ -336,6 +338,10 @@ a.key, .row-link { display: inline-flex; align-items: center; min-height: 24px; 
 .changed-row .focus-top .key { text-decoration: none; }
 .anchor-hit { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 4px 0 8px; padding: 6px 10px; border-radius: 3px; background: var(--inset); border-left: 2px solid var(--line); }
 .anchor-hit .small { color: var(--fg); }
+.replace-form { flex: 1 1 100%; display: grid; gap: 4px; }
+.replace-form .error:empty { display: none; }
+.replace-form textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.replace-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .card-superseded { padding: 8px 16px; }
 .card-superseded > summary { cursor: pointer; list-style: none; }
 .row-editor-fields { display: grid; gap: 6px; }
@@ -345,6 +351,7 @@ a.key, .row-link { display: inline-flex; align-items: center; min-height: 24px; 
 .changed-row .focus-top { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; margin: 0; }
 .changed-row .focus-text { flex: 1 1 200px; min-width: 0; }
 .changed-row .focus-top > .link { margin-left: auto; }
+.changed-row button:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
 .changed-row .small { margin: 0; }
 .changed-done { box-sizing: border-box; min-height: 72px; display: flex; align-items: center; margin: 0 0 4px; padding: 12px 16px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); } /* holds a two-line row's height */
 /* Phones: the action shares the lozenge line, the text gets its own line, so Your list stays above the fold. */
@@ -395,3 +402,15 @@ a.key, .row-link { display: inline-flex; align-items: center; min-height: 24px; 
   .write-label input { width: 20px; height: 32px; margin: 0; }
   .howto > summary { min-height: 32px; }
 }
+
+/* A decision's trail: one step per line, a dot and a line joining them (the same trail Dotto shows on a break). */
+.trail { list-style: none; margin: 8px 0 4px; padding: 0; font-size: 12px; line-height: 16px; }
+.trail .step { position: relative; display: flex; flex-wrap: wrap; column-gap: 8px; padding: 0 0 8px 18px; }
+.trail .step:last-child { padding-bottom: 0; }
+.trail .step:not(:last-child)::after { content: ''; position: absolute; left: 4px; top: 14px; bottom: 0; border-left: 2px solid var(--line); }
+.trail .dot { position: absolute; left: 0; top: 3px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line); box-sizing: border-box; }
+.trail .done .dot { background: var(--muted); border-color: var(--muted); }
+.trail .now .dot { border-color: var(--warn); background: transparent; }
+.trail .gap { color: var(--muted); font-style: italic; }
+.trail .name { font-weight: 600; min-width: 104px; }
+.trail .detail { color: var(--muted); min-width: 0; }

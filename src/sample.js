@@ -8,7 +8,7 @@ const THREAD = [
   'Partner docs say 10 requests a second per key, so 3 should be fine.',
   '**Open:** do webhook retries share this budget or get their own?',
   'Good question, the webhook path is a different queue today.',
-  '**Decided:** max 3 retries, exponential backoff starting at 2s, and webhook retries share the same budget. Not taken: 5 retries, and a separate webhook budget.',
+  '**Decided:** max 3 retries, exponential backoff starting at 2s, and webhook retries share the same budget. Because: the partner allows 10 requests a second per key, and finance reports on one retry budget. Not taken: 5 retries, and a separate webhook budget.',
   'Does this cover the sandbox partner too? Their timeouts are weird.',
   'Sandbox goes through the same client, so yes.',
   '**Blocked:** on PAY-398, we need the idempotency keys before any retry is safe.',
@@ -53,6 +53,11 @@ export const SAMPLE_ANSWERS = [['**Decided:** max 3 retries', '**Open:** do webh
 export const SAMPLE_ANCHORS = ['MAX_RETRIES'];
 // Posted after the anchor is saved: a later change to what the decision rests on, so a fresh seed shows the flow.
 export const SAMPLE_ANCHOR_FOLLOWUP = 'PR #236 raises MAX_RETRIES to 4 on the webhook path. Does the shared budget of 3 still hold?';
+// Who the seed tags: the Next's owner and the decision owner become the installer, so the sample lands on their My focus.
+export const SAMPLE_NEXT_OWNER = 'Mei';
+export const SAMPLE_FOLLOWUP_TAGGED = SAMPLE_ANCHOR_FOLLOWUP.replace('Does', '{owner}, does');
+// True for the follow-up in either form (tagged since round 33, untagged before), so old and new samples both read as finished.
+export const isSampleFollowup = (markdown) => markdown.startsWith(SAMPLE_ANCHOR_FOLLOWUP.split('.')[0]);
 
 // The second sample: a short thread nobody has marked, the way most real threads arrive. One comment reads like a decision
 // and one like an action, so the panel's unconfirmed suggestions have something to offer.
@@ -107,11 +112,17 @@ export function sampleConcluded() {
 }
 
 // A comment body in Atlassian Document Format, with a leading **Label:** kept bold so the panel reads it.
-export function commentBody(text) {
+// `tag` swaps the first `tag.name` in the text for a real @mention of `tag.accountId` (the installer, in the seed).
+export function commentBody(text, tag = null) {
   const m = /^\*\*([^*]+)\*\*\s*(.*)$/s.exec(text);
-  const content = m
-    ? [{ type: 'text', text: m[1], marks: [{ type: 'strong' }] }, { type: 'text', text: ` ${m[2]}` }]
-    : [{ type: 'text', text }];
+  const rest = m ? ` ${m[2]}` : text;
+  const at = tag ? rest.indexOf(tag.name) : -1;
+  const body = at < 0 ? [{ type: 'text', text: rest }] : [
+    ...(at > 0 ? [{ type: 'text', text: rest.slice(0, at) }] : []),
+    { type: 'mention', attrs: { id: tag.accountId, text: `@${tag.displayName}` } },
+    { type: 'text', text: rest.slice(at + tag.name.length) },
+  ];
+  const content = m ? [{ type: 'text', text: m[1], marks: [{ type: 'strong' }] }, ...body] : body;
   return { version: 1, type: 'doc', content: [{ type: 'paragraph', content }] };
 }
 

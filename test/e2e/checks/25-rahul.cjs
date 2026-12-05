@@ -25,7 +25,7 @@ module.exports = [
   } },
   { name: 'rahul-04 the issue panel leads with the essentials; the rest is folded', route: '?demo', viewport: D, run: async (page, t) => {
     const blocks = await page.evaluate(() => [...document.querySelectorAll('#panel > *')].map((x) => (x.className || x.tagName).replace(' kbd-row', '')));
-    t.expect(JSON.stringify(blocks) === JSON.stringify(['crumbs', 'title', 'tabbar', 'hero', 'main', 'more', 'foot']), 'top-level blocks', blocks);
+    t.expect(JSON.stringify(blocks) === JSON.stringify(['crumbs', 'title', 'tabbar', 'decisions', 'hero', 'main', 'more', 'foot']), 'top-level blocks', blocks);
     t.expect(!(await page.locator('details.more').evaluate((d) => d.open)), 'More on this issue folded');
   } },
 ];

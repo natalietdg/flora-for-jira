@@ -8,11 +8,22 @@ export const decidedUsage = (key) => `/decided ${key} what was decided. Because:
 export const LABEL = /^\s*\*\*\s*(open|open question|question|blocked|blocker|decided|decision|decide|done|next|concluded|conclusion)\s*:?\s*\*\*\s*:?\s*/i;
 const KEY = { open: 'open', 'open question': 'open', question: 'open', blocked: 'blocked', blocker: 'blocked', decided: 'decided', decision: 'decided', decide: 'decided', done: 'done', next: 'next', concluded: 'concluded', conclusion: 'concluded' };
 
-// The state a comment's own text declares, and the text after the label.
+// Doesn't hold: the new decision typed after "Decided:", or '' when nothing follows it. Server and panel refuse '' alike.
+export const NO_DECISION_INSTEAD = 'Say what was decided instead, after "Decided:"';
+export const decisionInstead = (typed) => /^\s*(?:\*\*)?decided:(?:\*\*)?\s*(.+)$/is.exec(String(typed ?? ''))?.[1]?.trim() ?? '';
+// The paragraph under the new decision, up to where the change's link goes: "Replaces: <old> · after <change> ".
+export function replacesLead(replacedLine, evidence, url) {
+  const after = evidence || url ? ` · after ${evidence}${evidence && url ? ' ' : ''}` : '';
+  return `Replaces: ${replacedLine || 'an earlier decision'}${after}`;
+}
+// Doesn't hold writes "Replaces: …" as its own paragraph under the new Decided; it's the link back, not the decision.
+const REPLACES_PARAGRAPH = /\n\s*\n\s*(?:\*\*)?Replaces:(?:\*\*)?[^\n]*/gi;
 export function ownState(markdown) {
   const m = LABEL.exec(markdown ?? '');
   if (!m) return { state: null, text: (markdown ?? '').trim() };
-  return { state: KEY[m[1].toLowerCase()], text: markdown.slice(m[0].length).trim() };
+  const state = KEY[m[1].toLowerCase()];
+  const text = markdown.slice(m[0].length);
+  return { state, text: (state === 'decided' ? text.replace(REPLACES_PARAGRAPH, '') : text).trim() };
 }
 
 // One comment with its state: the author's own label wins; a tag (a reader's, or the author's own Mark as) fills in
@@ -310,24 +321,50 @@ const PR_REF = /(https?:\/\/\S+\/(?:pull|pull-requests|merge_requests|commit|com
 const globRegex = (anchor) => new RegExp(anchor.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^\\s]*'));
 // Whole tokens only: MAX_RETRIES does not match MAX_RETRIES_WEBHOOK, and retry/* does not match a longer word.
 const TOKEN_EDGE = '[A-Za-z0-9_]';
-export const anchorMatches = (anchor, text) => {
-  const body = anchor.includes('*') ? globRegex(anchor).source : anchor.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<!${TOKEN_EDGE})${body}(?!${TOKEN_EDGE})`, 'i').test(text ?? ''); // config keys are often lower-case in YAML
-};
+const anchorBody = (anchor) => (anchor.includes('*') ? globRegex(anchor).source : anchor.replace(/[.+?^${}()|[\]\\]/g, '\\$&'));
+export const anchorMatches = (anchor, text) => new RegExp(`(?<!${TOKEN_EDGE})${anchorBody(anchor)}(?!${TOKEN_EDGE})`, 'i').test(text ?? ''); // config keys are often lower-case in YAML
 export function prOf(text) {
   const m = PR_REF.exec(text ?? '');
   if (!m) return null;
   if (m[1]) { const url = m[1].replace(/[.,)]+$/, ''); const n = /\/(?:pull|pull-requests|merge_requests)\/(\d+)/.exec(url)?.[1]; return { label: n ? `PR #${n}` : 'Commit', url }; }
   return { label: `PR #${m[2]}`, url: null };
 }
+// The number a text sets an anchor to: "MAX_RETRIES=6", "MAX_RETRIES = 6", "MAX_RETRIES: 6", "MAX_RETRIES to 6". Null when none.
+function anchorValueIn(anchor, text) {
+  const m = new RegExp(`(?<!${TOKEN_EDGE})${anchorBody(anchor)}(?!${TOKEN_EDGE})\\s*(?:=|:|\\bto\\b|->|→)\\s*(\\d+(?:\\.\\d+)?)`, 'i').exec(text ?? '');
+  return m ? Number(m[1]) : null;
+}
+// Words of an anchor four letters or longer: MAX_RETRIES → ["retries"]. "retries" and "retry" share their first four letters.
+const conceptWords = (anchor) => anchor.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 4);
+const sameConcept = (word, concepts) => word.length >= 4 && concepts.some((c) => c.slice(0, 4) === word.toLowerCase().slice(0, 4));
+// The numbers a decision states for an anchor: the anchor set to a value, or a number next to its concept ("Max 6 retries", "retries: 6").
+function decisionValues(anchor, fullText) {
+  const text = withoutClauses(fullText); // "Not taken: 5 retries" is the option refused, not a value the decision states
+  const values = new Set();
+  const set = anchorValueIn(anchor, text);
+  if (set !== null) values.add(set);
+  const concepts = conceptWords(anchor);
+  for (const m of (text ?? '').matchAll(/(\d+(?:\.\d+)?)\s+([A-Za-z]+)/g)) if (sameConcept(m[2], concepts)) values.add(Number(m[1]));
+  for (const m of (text ?? '').matchAll(/([A-Za-z]+)\s*(?:=|:|\bto\b|\bat\b|\bof\b)?\s*(\d+(?:\.\d+)?)/g)) if (sameConcept(m[1], concepts)) values.add(Number(m[2]));
+  return values;
+}
+// A comment that sets the anchor to the one value the decision already states agrees with it. No value on either side, or
+// a decision naming several values, still counts as a hit.
+const agreesWithDecision = (anchor, decisionText, commentText) => {
+  const said = anchorValueIn(anchor, commentText);
+  if (said === null) return false;
+  const values = decisionValues(anchor, decisionText);
+  return values.size === 1 && values.has(said);
+};
 /** @param {any} decision @param {string[]} anchors @param {any[]} comments @param {{ upTo?: string } | null} [stillHolds] */
 export function anchorHits(decision, anchors, comments, stillHolds = null) {
   if (!decision || !anchors?.length) return [];
   const after = Math.max(Date.parse(decision.created), stillHolds?.upTo ? Date.parse(stillHolds.upTo) : 0);
+  const decisionText = decision.text ?? decision.markdown ?? '';
   const hits = [];
   for (const c of comments ?? []) {
     if (c.id === decision.id || Date.parse(c.created) <= after || isFloraAlert(c)) continue;
-    const touched = anchors.filter((a) => anchorMatches(a, c.markdown));
+    const touched = anchors.filter((a) => anchorMatches(a, c.markdown) && !agreesWithDecision(a, decisionText, c.markdown));
     if (touched.length) hits.push({ commentId: c.id, anchors: touched, pr: prOf(c.markdown), by: c.author, at: c.created });
   }
   return hits;
@@ -376,7 +413,7 @@ export const alertKey = (a) => `alert:${a.issueKey}:${a.decidedId}:${a.holdsUpTo
 // Changed under you: at most five things that moved under the person's work, each with its evidence, oldest first in
 // a fixed order (a decision to review, an anchor touched, a page changed, a follow-up gone quiet). The rest are counted.
 const CHANGED_ORDER = { anchor: 0, review: 1, design: 2, page: 3, followup: 4 }; // the anchor row carries the pitch: first
-// A decision shows once however many hits it has: its latest, with "· N earlier". Ids are anchor:ISSUE:DECISION:….
+// A decision shows once however many hits it has: its latest, counting the rest in `earlier`. Ids are anchor:ISSUE:DECISION:….
 // Putting away that row puts away the decision; Still holds clears every hit up to it.
 function foldAnchors(items) {
   const latest = new Map();
@@ -387,7 +424,7 @@ function foldAnchors(items) {
     count.set(group, (count.get(group) ?? 0) + 1);
     if (!latest.has(group) || Date.parse(i.at ?? '') > Date.parse(latest.get(group).at ?? '')) latest.set(group, i);
   }
-  const folded = [...latest.entries()].map(([group, i]) => (count.get(group) > 1 ? { ...i, evidence: `${i.evidence} · ${count.get(group) - 1} earlier` } : i));
+  const folded = [...latest.entries()].map(([group, i]) => (count.get(group) > 1 ? { ...i, earlier: count.get(group) - 1 } : i));
   return [...items.filter((i) => i.kind !== 'anchor'), ...folded];
 }
 // Rows that say the same thing from the same source (kind, text and evidence) become one row naming every issue, and

@@ -35,10 +35,12 @@ module.exports = [
     name: 'jun-11 open question unfolds in place, no scroll',
     route: '?demo', viewport: DESK,
     run: async (page, t) => {
+      await page.locator('.hero-q').scrollIntoViewIfNeeded(); // the hero sits under the decision card
+      const before = await page.evaluate(() => scrollY);
       await page.click('.hero-q');
       await t.expectText('.hero', 'When do we roll to production? · Sam');
       const y = await page.evaluate(() => scrollY);
-      t.expect(y === 0, 'scrollY after unfolding (was 738)', y);
+      t.expect(y === before, 'scrollY unchanged by unfolding (was 738)', [before, y]);
     },
   },
   {

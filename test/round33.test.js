@@ -46,7 +46,7 @@ describe('FB1 · the sample creates a spec page naming its issues, in the first 
   it('the panel shows the page link or the reason', () => {
     const main = read('static/panel/src/main.ts');
     expect(main).toContain("'its spec page ↗'");
-    expect(main).toContain('result.page?.error');
+    expect(main).toContain('made.page?.error');
   });
 });
 

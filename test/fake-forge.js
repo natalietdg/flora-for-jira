@@ -43,6 +43,8 @@ export const requestJira = vi.fn(async (path, init = {}) => {
     const value = jira.properties[`${key}/${name}`];
     return value === undefined ? respond(404, {}) : respond(200, { value });
   }
+  const oneComment = /\/rest\/api\/3\/issue\/([^/?]+)\/comment\/([^/?]+)$/.exec(path);
+  if (oneComment && !init.method) { const c = (jira.comments[oneComment[1]] ?? []).find((x) => x.id === oneComment[2]); return c ? respond(200, c) : respond(404, {}); }
   const comments = /\/rest\/api\/3\/issue\/([^/?]+)\/comment(\?|$)/.exec(path);
   if (comments && init.method === 'POST') {
     const body = JSON.parse(init.body).body;

@@ -96,3 +96,27 @@ describe('register file and history', () => {
     expect(historyLine({ field: 'Affects', by: 'Mei', at: '2026-11-18T08:00:00Z', old: [], new: ['PAY-431'] })).toBe('Affects · Mei · 2026-11-18 08:00 · none → PAY-431');
   });
 });
+
+describe('anchor hits only when the value changes (2026-12-05)', () => {
+  const later = (markdown) => [c('k', markdown, '2026-12-01T00:00:00Z', 'Priya')];
+  const decided = (text) => ({ id: 'd', created: '2026-11-04T00:00:00Z', text });
+  it('a comment setting the value the decision already states is no hit', () => {
+    expect(anchorHits(decided('Max 6 retries, then dead-letter'), ['MAX_RETRIES'], later('PR #237 sets MAX_RETRIES=6'))).toEqual([]);
+    expect(anchorHits(decided('MAX_RETRIES=6 for payouts'), ['MAX_RETRIES'], later('PR #237 sets MAX_RETRIES to 6'))).toEqual([]);
+    expect(anchorHits(decided('Retry 6 times'), ['MAX_RETRIES'], later('MAX_RETRIES = 6 in prod'))).toEqual([]);
+  });
+  it('a comment setting a different value is a hit', () => {
+    expect(anchorHits(decided('Max 3 retries'), ['MAX_RETRIES'], later('PR #237 sets MAX_RETRIES=6')).map((h) => h.anchors)).toEqual([['MAX_RETRIES']]);
+  });
+  it('no value on either side keeps the hit', () => {
+    expect(anchorHits(decided('Max 6 retries'), ['MAX_RETRIES'], later('PR #237 raises MAX_RETRIES'))).toHaveLength(1);
+    expect(anchorHits(decided('Keep retries bounded'), ['MAX_RETRIES'], later('PR #237 sets MAX_RETRIES=6'))).toHaveLength(1);
+  });
+  it('the option not taken is not a value the decision states (live: KAN-33)', () => {
+    expect(anchorHits(decided('max 3 retries, exponential backoff starting at 2s. Not taken: 5 retries, and a separate webhook budget.'), ['MAX_RETRIES'], later('PR #238 sets MAX_RETRIES=3'))).toEqual([]);
+    expect(anchorHits(decided('max 3 retries. Not taken: 5 retries.'), ['MAX_RETRIES'], later('PR #239 sets MAX_RETRIES=5'))).toHaveLength(1);
+  });
+  it('a decision naming two values for the anchor keeps the hit', () => {
+    expect(anchorHits(decided('Raise retries from 3 to 6'), ['MAX_RETRIES'], later('MAX_RETRIES=3'))).toHaveLength(1);
+  });
+});

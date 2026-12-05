@@ -126,7 +126,7 @@ module.exports = [
     await t.expectText('#panel', 'Blocker cleared');
     await t.expectText('.card-blocked .lz-neutral', 'WAS BLOCKED');
     const [a, b] = await page.$$eval('.tabbar .tab', (n) => n.map((x) => x.getBoundingClientRect()));
-    t.expect(b.left - a.right <= 16, 'Original thread sits next to Working context', Math.round(b.left - a.right));
+    t.expect(b.left - a.right <= 16, 'Original thread sits next to Summary', Math.round(b.left - a.right));
   } },
   { name: 'r31-design17/19 How to start under the hero, one verb, write-label beside Mark as', route: '?demo=unlabelled', viewport: LAPTOP, run: async (page, t) => {
     await t.expectText('.howto > summary', 'Start a comment with Decided:, Next:, Open: or Blocked: · Show example');

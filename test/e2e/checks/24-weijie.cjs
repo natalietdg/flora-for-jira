@@ -16,7 +16,7 @@ module.exports = [
     await page.locator('.card-decided .row', { hasText: 'Superseded' }).locator('.row-edit').click();
     await page.locator('.row-editor input').fill('pay-520'); await page.locator('.row-editor button', { hasText: 'Save' }).click();
     await t.expectText('.card-superseded > summary', 'SUPERSEDED by PAY-520');
-    await t.expectNoText('#panel > .main', 'Carry this forward');
+    t.expect(await t.count('#panel > .decisions') === 0, 'no Carry this forward block', await t.count('#panel > .decisions'));
   } },
   { name: 'weijie-04 Changed under you: at most five rows, each with evidence and one clear', route: '?demo=focus', viewport: D, run: async (page, t) => {
     const rows = await t.count('section.changed .changed-row');

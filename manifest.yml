@@ -22,7 +22,7 @@ modules:
       resource: panel
       resolver:
         function: resolver
-      title: My focus
+      title: Flora
   # The PRD line: on a Confluence page, what changed in the Jira work it names since its approved version.
   confluence:contentBylineItem:
     - key: flora-prd-line

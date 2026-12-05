@@ -37,7 +37,7 @@ describe('the owner a Next names in its own words', () => {
     const result = await seed();
     const thread = jira.comments[result.key].map((c) => ({ id: c.id, text: adfToMarkdown(c.body) }));
     const nextId = thread.find((c) => c.text.startsWith('**Next:**')).id;
-    expect(jira.properties[`${result.key}/petal-overlay`].owners[nextId]).toMatchObject({ accountId: null, name: 'Mei' });
+    expect(jira.properties[`${result.key}/petal-overlay`].owners[nextId]).toMatchObject({ accountId: 'nat' }); // round 33: the Next @mentions the installer
   });
 });
 

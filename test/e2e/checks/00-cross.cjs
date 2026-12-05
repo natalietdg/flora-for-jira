@@ -25,16 +25,18 @@ for (const route of ROUTES) for (const viewport of VIEWPORTS) {
   });
 }
 for (const route of ['?demo', '?demo=unlabelled']) for (const viewport of [[1280, 800], [390, 844]]) checks.push({
-  name: `cross-03 hero is first under the tabs and does not move after load ${route}`, route, viewport,
+  name: `cross-03 a Decided decision then the hero lead under the tabs and do not move after load ${route}`, route, viewport,
   run: async (page, t) => {
     const top = () => page.evaluate(() => Math.round(document.querySelector('.hero').getBoundingClientRect().top + scrollY));
     const first = await top();
     await page.waitForTimeout(1200);
     const later = await top();
     t.expect(first === later, 'hero top unchanged 1.2s after load', [first, later]);
-    t.expect(first <= 160, 'hero within the first 160px', first);
+    const lead = await page.evaluate(() => Math.round((document.querySelector('#panel > .decisions') ?? document.querySelector('.hero')).getBoundingClientRect().top + scrollY));
+    t.expect(lead <= 160, 'the decision, or the hero when there is none, within the first 160px', lead);
     const before = await page.evaluate(() => { const h = document.querySelector('.hero'); let n = h.previousElementSibling; const names = []; while (n) { names.push(n.className); n = n.previousElementSibling; } return names; });
-    t.expect(before.every((c) => /crumbs|title|tabbar/.test(c)), 'only the crumbs, title and tabs above the hero', before);
+    t.expect(before.every((c) => /crumbs|title|tabbar|decisions/.test(c)), 'only the crumbs, title, tabs and the decision above the hero', before);
+    if (before.includes('decisions')) t.expect(before[0] === 'decisions', 'the hero sits directly under the decision', before);
   },
 });
 // Round 31: Changed under you, Your list, then your reviews at every width; the first two start above the fold.

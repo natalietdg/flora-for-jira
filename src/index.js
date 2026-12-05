@@ -6,8 +6,8 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { getAppContext, route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, LABEL, capital, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, ownerMentions, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses, withPeople } from './states.js';
-import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
+import { ALERT_MARK, LABEL, capital, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, decisionInstead, NO_DECISION_INSTEAD, replacesLead, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, ownerMentions, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses, withPeople } from './states.js';
+import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_FOLLOWUP_TAGGED, SAMPLE_NEXT_OWNER, isSampleFollowup, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
 import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
 import { issueChanges, issueKeysOnPage, jqlQueriesOnPage, pageText, prdBaseline, prdLine, withScheduledSlips, withSpecSaid } from './prd.js';
@@ -1077,9 +1077,14 @@ resolver.define('clearChanged', async ({ payload }) => {
 });
 // Still holds: the owner looked at what touched an anchor and the decision stands; evidence up to this date clears.
 resolver.define('stillHolds', async ({ payload }) => {
-  const { issueKey, decidedId, upTo, reason = '' } = payload;
+  const { issueKey, decidedId, upTo, reason = '', evidence = '', url = null } = payload;
   const me = await currentUser();
-  const overlay = await editOverlay(issueKey, (o) => { o.stillHolds[decidedId] = { upTo, by: me.displayName, at: new Date().toISOString(), reason: reason.trim() }; });
+  // Each answer keeps the ones before it and what it answered, so the decision card can show its trail.
+  const overlay = await editOverlay(issueKey, (o) => {
+    const { history = [], ...before } = o.stillHolds[decidedId] ?? {};
+    const earlier = before.at ? [...history, before].slice(-9) : history;
+    o.stillHolds[decidedId] = { upTo, by: me.displayName, at: new Date().toISOString(), reason: reason.trim(), evidence: String(evidence).slice(0, 120), url: /^https:\/\//.test(url ?? '') ? url : null, history: earlier };
+  });
   return { overlay };
 });
 // Anchors a person names on a Decided: paths, config keys, flags, endpoints. Plain text, matched exactly or by * glob.
@@ -1113,6 +1118,54 @@ resolver.define('supersede', async ({ payload }) => {
   });
   await refreshIndex(issueKey, await readComments(issueKey), overlay);
   return { overlay };
+});
+// The replacing decision keeps the old one's anchors, owner and affects, so what just broke it stays watched.
+function inheritWatch(o, pending, replacedId, newCommentId, by, at) {
+  const anchors = o.anchors[replacedId], owner = o.owners[replacedId], touches = o.touches[replacedId];
+  if (anchors?.items?.length) { remember(o, pending, newCommentId, 'Anchors', [], anchors.items, by, at); o.anchors[newCommentId] = { items: [...anchors.items], by, at }; }
+  if (owner) { remember(o, pending, newCommentId, 'Owner', null, owner.name, by, at); o.owners[newCommentId] = { ...owner, by, at }; }
+  if (touches) {
+    const label = (t) => [...(t.keys ?? []), ...(t.pages ?? []).map((p) => p.title)];
+    remember(o, pending, newCommentId, 'Affects', [], label(touches), by, at);
+    o.touches[newCommentId] = { keys: [...(touches.keys ?? [])], pages: [...(touches.pages ?? [])], by, at };
+  }
+}
+// "**Decided:** new", then "Replaces: old · after <change> <link>" as its own paragraph, so Jira readers see the link.
+function replacingDecisionBody(decision, replacedLine, evidence, url) {
+  const doc = commentBody(`**Decided:** ${decision}`);
+  const replaces = [{ type: 'text', text: replacesLead(replacedLine, evidence, url) }];
+  if (url) replaces.push({ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] });
+  doc.content.push({ type: 'paragraph', content: replaces });
+  return doc;
+}
+// Doesn't hold: posts what was decided instead, then marks the old decision replaced by it. One call, so the two can't drift.
+resolver.define('replaceDecision', async ({ payload }) => {
+  const { issueKey, decidedId, text = '', evidence = '', url = null, upTo = null } = payload;
+  const decision = decisionInstead(text);
+  if (!decision) return { error: NO_DECISION_INSTEAD };
+  const me = await currentUser();
+  const changeUrl = /^https:\/\//.test(url ?? '') ? url : null;
+  const changeEvidence = String(evidence).slice(0, 120);
+  const replaced = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment/${decidedId}`);
+  const replacedLine = replaced.ok ? decisionText(ownState(adfToMarkdown((await replaced.json()).body)).text) : '';
+  const body = replacingDecisionBody(decision, replacedLine, changeEvidence, changeUrl);
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });
+  if (!res.ok) return { error: `Jira ${res.status} posting the new decision · nothing changed` };
+  const newCommentId = String((await res.json()).id);
+  const at = new Date().toISOString();
+  try {
+    const overlay = await editOverlay(issueKey, (o) => {
+      const pending = [];
+      remember(o, pending, decidedId, 'Superseded', o.supersededBy[decidedId]?.key, issueKey, me.displayName, at);
+      o.supersededBy[decidedId] = { key: issueKey, commentId: newCommentId, by: me.displayName, at, doesntHold: { evidence: changeEvidence, url: changeUrl, upTo } };
+      inheritWatch(o, pending, decidedId, newCommentId, me.displayName, at);
+      return pending;
+    });
+    await refreshIndex(issueKey, await readComments(issueKey), overlay);
+    return { overlay };
+  } catch {
+    return { error: 'Posted the new decision, but couldn\'t mark the old one replaced · use Add → superseded by on it' };
+  }
 });
 resolver.define('focus', async ({ payload }) => {
   const me = await currentUser();
@@ -1396,6 +1449,16 @@ resolver.define('askOwner', async ({ payload }) => {
 const SEED_BUDGET_MS = 12000;
 const DEPENDENT_SUMMARY = 'Webhook retries';
 const seedKey = (projectKey) => `seed:${projectKey}`; // → { dependent, key, unmarked } while a seed is unfinished
+const finishedSampleKey = (projectKey) => `sample:${projectKey}`; // → { key, dependent, unmarked, page } once a seed is done
+// The project's finished sample, while its main issue still exists; a deleted sample can be made again.
+async function finishedSample(projectKey) {
+  const made = await kvs.get(finishedSampleKey(projectKey));
+  if (!made?.key) return null;
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${made.key}?fields=summary`);
+  if (res.ok) return made;
+  await kvs.delete(finishedSampleKey(projectKey));
+  return null;
+}
 const KEYS_SUMMARY = 'Idempotency keys';
 const SEED_TOTAL = 5 + sampleComments().length + 2 + 1 + sampleUnmarked().length; // issues, link and spec page, thread, picks and follow-up, unmarked issue and its thread
 // The sample's spec page: it names the sample's issues, so its line counts the decisions the thread posts after it.
@@ -1431,7 +1494,7 @@ async function partialSample(projectKey) {
   const partial = issues.find((i) => i.fields?.summary === SAMPLE_SUMMARY);
   if (!partial) return null;
   const posted = await readComments(partial.key);
-  if (partial.properties?.[PROPERTY] && posted.some((c) => c.markdown.includes(SAMPLE_ANCHOR_FOLLOWUP))) return null; // finished
+  if (partial.properties?.[PROPERTY] && posted.some((c) => isSampleFollowup(c.markdown))) return null; // finished
   const number = Number(partial.key.split('-')[1]);
   const named = async (n, summary) => {
     const key = `${projectKey}-${n}`;
@@ -1461,6 +1524,8 @@ async function seedStep(projectKey, spaceId = null) {
     return res; // a link comes back 201 with an empty body, so only a create reads it
   };
   const create = async (summary, description) => (await (await post(route`/rest/api/3/issue`, { fields: { project: { key: projectKey }, summary, description, issuetype: { name: 'Task' } } }, `creating “${summary}”`)).json()).key;
+  const made = await finishedSample(projectKey);
+  if (made) return { ...made, reused: true }; // a second press points to the sample, never a duplicate
   const job = (await kvs.get(seedKey(projectKey))) ?? (await partialSample(projectKey)) ?? {};
   const save = () => kvs.set(seedKey(projectKey), job);
   let done = 0;
@@ -1491,7 +1556,10 @@ async function seedStep(projectKey, spaceId = null) {
   done += Math.min(comments.length, thread.length);
   for (let i = comments.length; i < thread.length; i += 1) {
     if (!inTime()) return more();
-    await post(route`/rest/api/3/issue/${key}/comment`, { body: commentBody(thread[i].text) }, `adding a comment to ${key}`);
+    // "Mei owns it" becomes "@<installer> owns it": a real mention, so the action is theirs.
+    const owns = thread[i].text.includes(`${SAMPLE_NEXT_OWNER} owns it`);
+    const tag = owns ? { name: SAMPLE_NEXT_OWNER, accountId: me.accountId, displayName: me.displayName } : null;
+    await post(route`/rest/api/3/issue/${key}/comment`, { body: commentBody(thread[i].text, tag) }, `adding a comment to ${key}`);
     done += 1;
   }
   if (!inTime()) return more();
@@ -1502,19 +1570,19 @@ async function seedStep(projectKey, spaceId = null) {
     const at = new Date().toISOString();
     const overlay = { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} };
     for (const [decided, open] of SAMPLE_ANSWERS) { const d = idOf(decided), o = idOf(open); if (d && o) overlay.settles[d] = o; }
-    // The Next names its owner in words ("Mei owns it"); the sample's people have no Jira account, so the pick is a name.
+    // The Next @mentions the installer as its owner, so it lands on their My focus in Your list.
     const next = statesOf(comments, overlay).next;
-    const named = next ? ownerInText(next.text) : null;
-    if (named) overlay.owners[next.id] = { accountId: null, name: named, by: me.displayName, at };
+    if (next) overlay.owners[next.id] = { accountId: me.accountId, name: me.displayName, by: me.displayName, at };
     if (decidedId) { overlay.touches[decidedId] = { keys: [dependent], by: me.displayName, at }; overlay.owners[decidedId] = { accountId: me.accountId, name: me.displayName, by: me.displayName, at }; overlay.anchors = { [decidedId]: { items: SAMPLE_ANCHORS, by: me.displayName, at } }; }
     await writeOverlay(key, overlay);
     await refreshIndex(key, comments, overlay); // floraTouches finds the decision before anyone opens it
   }
   done += 1;
   // Posted after the anchor is saved, so the comment trigger reads the anchored overlay and the panel shows Anchor changed.
-  if (!comments.some((c) => c.markdown.includes(SAMPLE_ANCHOR_FOLLOWUP))) {
+  if (!comments.some((c) => isSampleFollowup(c.markdown))) {
     if (!inTime()) return more();
-    await post(route`/rest/api/3/issue/${key}/comment`, { body: commentBody(SAMPLE_ANCHOR_FOLLOWUP) }, `adding a comment to ${key}`);
+    // Asks the decision's owner (the installer) by @mention, the way a teammate would.
+    await post(route`/rest/api/3/issue/${key}/comment`, { body: commentBody(SAMPLE_FOLLOWUP_TAGGED, { name: '{owner}', accountId: me.accountId, displayName: me.displayName }) }, `adding a comment to ${key}`);
   }
   done += 1;
   // The unmarked thread: plain comments, no labels, no overlay.
@@ -1532,11 +1600,16 @@ async function seedStep(projectKey, spaceId = null) {
     await post(route`/rest/api/3/issue/${job.unmarked}/comment`, { body: commentBody(plainThread[i]) }, `adding a comment to ${job.unmarked}`);
     done += 1;
   }
+  const finished = { key, dependent, unmarked: job.unmarked, page: job.page ?? null };
+  await kvs.set(finishedSampleKey(projectKey), finished);
   await kvs.delete(seedKey(projectKey));
-  return { key, dependent, unmarked: job.unmarked, page: job.page ?? null, progress: { done, total: SEED_TOTAL } };
+  return { ...finished, progress: { done, total: SEED_TOTAL } };
 }
 resolver.define('seedSample', async ({ payload }) => {
   try { return await seedStep(payload.projectKey, payload.spaceId ?? null); } catch (e) { return { error: e.message }; }
+});
+resolver.define('finishedSample', async ({ payload }) => {
+  try { return await finishedSample(payload.projectKey); } catch { return null; }
 });
 
 export const handler = resolver.getDefinitions();

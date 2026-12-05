@@ -229,7 +229,7 @@ describe('the sample seed fits the time limit and finishes a partial sample', ()
     jira.search = (jql) => (jql.includes(SAMPLE_SUMMARY) ? [{ key: 'KAN-15', fields: jira.issues['KAN-15'].fields, properties: {} }] : []);
     const { result } = await seedUntilDone();
     expect([result.key, result.dependent]).toEqual(['KAN-15', 'KAN-14']);
-    expect(thread('KAN-15').slice(0, 40)).toEqual(sampleComments('KAN-14').map((c) => adfToMarkdown(commentBody(c.text))));
+    expect(thread('KAN-15').slice(0, 40)).toEqual(sampleComments('KAN-14').map((c) => adfToMarkdown(commentBody(c.text, c.text.includes('Mei owns it') ? { name: 'Mei', ...NAT } : null)))); // round 33: the Next tags the installer
     expect(thread('KAN-15')).toHaveLength(41);
     expect(jira.issues['KAN-15'].fields.issuelinks.map((l) => l.inwardIssue.key)).toEqual(['KAN-14']);
     expect(Object.values(jira.issues).filter((i) => i.fields.summary === SAMPLE_SUMMARY)).toHaveLength(1);
@@ -249,7 +249,10 @@ describe('a seed cut off after its picks were saved', () => {
     for (let n = 0; n < 5 && result.more; n += 1) result = await call('seedSample', { projectKey: 'KAN' });
     expect([result.key, jira.comments['KAN-15'].length, jira.created]).toEqual(['KAN-15', 41, 16]); // only the unmarked sample is new
     result = await call('seedSample', { projectKey: 'KAN' });
-    expect(result.key).not.toBe('KAN-15'); // the next press makes a new sample
+    expect([result.key, result.reused, jira.created]).toEqual(['KAN-15', true, 16]); // round 38: the next press points to the sample, no duplicate
+    expect((await call('finishedSample', { projectKey: 'KAN' })).key).toBe('KAN-15'); // and a reload finds it
+    delete jira.issues['KAN-15'];
+    expect(await call('finishedSample', { projectKey: 'KAN' })).toBeNull(); // a deleted sample can be made again
   });
 });
 
@@ -259,7 +262,7 @@ describe('one row per decision, one blocked label style', () => {
     const hit = (id, evidence, at) => ({ id, kind: 'anchor', key: 'KAN-15', text: 'max 3 retries', evidence, url: null, at, clear: { action: 'stillHolds' } });
     const page = { id: 'page:KAN-15:77:6', kind: 'page', key: 'KAN-15', text: 'v6', evidence: '', url: null, at: '2026-11-10T00:00:00Z', clear: {} };
     const { shown, more } = states.changedList([hit('anchor:KAN-15:c5:c38', 'PR #231 changed MAX_RETRIES', '2026-11-20T00:00:00Z'), hit('anchor:KAN-15:c5:KAN-3:c2', 'KAN-3 · PR #236 changed MAX_RETRIES', '2026-11-21T00:00:00Z'), page]);
-    expect(shown.map((i) => `${i.kind}:${i.evidence}`)).toEqual(['anchor:KAN-3 · PR #236 changed MAX_RETRIES · 1 earlier', 'page:']);
+    expect(shown.map((i) => `${i.kind}:${i.evidence}:${i.earlier ?? 0}`)).toEqual(['anchor:KAN-3 · PR #236 changed MAX_RETRIES:1', 'page::0']); // the count stays out of the evidence, so Replaces never quotes it
     expect(more).toBe(0);
     expect(states.changedList([hit('anchor:KAN-15:c5:c38', 'x', '2026-11-20T00:00:00Z'), hit('anchor:KAN-15:c5:c40', 'y', '2026-11-21T00:00:00Z')], { 'anchor:KAN-15:c5:c40': { reason: 'fine' } }).shown).toEqual([]); // put away is the whole decision
   });
