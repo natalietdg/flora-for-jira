@@ -241,6 +241,7 @@ let focusUpdating = false; // the list on screen is the last visit's while the f
 async function loadFocusPage(accountId?: string): Promise<void> {
   focusOnly = true;
   void loadTeam(null);
+  void loadPriceOffer();
   let raw: string | null = null; try { raw = localStorage.getItem(FOCUS_CACHE_KEY); } catch { /* private mode */ }
   const last = focusFromCache(raw, accountId) as FocusRead | null;
   if (last) { focusUpdating = true; showFocus(last); } else panel.replaceChildren(...focusSkeleton());
@@ -1040,7 +1041,33 @@ function changedSection(): HTMLElement | null {
     if (item.clear.action === 'stillHolds' && item.decision) top.append(doesntHoldButton(item, item.decision, row));
     box.append(row);
   }
+  const offer = priceOfferFooter();
+  if (offer) box.append(offer);
   return box;
+}
+// Price test: would alerts across all projects sell? One click is recorded; nothing is charged or sent anywhere.
+let priceOffer: { show: boolean; answer: 'yes' | 'no' | null } | null = null;
+async function loadPriceOffer(): Promise<void> {
+  priceOffer = demo() ? { show: true, answer: null } : ((await invoke('priceOffer').catch(() => null)) as typeof priceOffer);
+  render();
+}
+async function answerPriceOffer(answer: 'yes' | 'no'): Promise<void> {
+  if (!priceOffer) return;
+  priceOffer.answer = answer;
+  render();
+  if (!demo()) await invoke('priceInterest', { answer }).catch(() => undefined); // a lost click changes nothing for the person
+}
+function priceOfferFooter(): HTMLElement | null {
+  if (!priceOffer?.show) return null;
+  const foot = el('p', 'small muted price-offer');
+  if (priceOffer.answer === 'no') { foot.append('Noted. Nothing changes.'); return foot; }
+  if (priceOffer.answer === 'yes') {
+    foot.append('Alerts across all projects will be a paid add-on at about $0.60 per user a month. Noted that you\'re interested. Nothing changes today. ');
+    foot.append(linkButton('Not interested', () => void answerPriceOffer('no')));
+    return foot;
+  }
+  foot.append(linkButton('Turn on alerts for all projects', () => void answerPriceOffer('yes')));
+  return foot;
 }
 // My focus Doesn't hold: the issue page's replace form, inline under the row. `decision` is "PAY-412:c4".
 function doesntHoldButton(item: ChangedRow, decision: string, row: HTMLElement): HTMLElement {
@@ -1860,7 +1887,7 @@ function figmaStatusLine(s: ChannelSettings): string {
   return `Figma connected · last checked ${new Date(last.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}${capped}.`;
 }
 interface FigmaLastCheck { at: string; checked: number; files: number; error: string | null }
-interface ChannelSettings { figma?: boolean; figmaLast?: FigmaLastCheck | null; slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null; linked?: string | null; suggested?: { slackUserId: string; from: string } | null }
+interface ChannelSettings { figma?: boolean; figmaLast?: FigmaLastCheck | null; priceInterest?: { interested: number; notInterested: number }; slack: boolean; teams: boolean; signing: boolean; inbound: string | null; slackUserId: string | null; linked?: string | null; suggested?: { slackUserId: string; from: string } | null }
 const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i = el('input'); i.type = type; i.placeholder = placeholder; i.autocomplete = 'off'; return i; };
 // A label above the field, so its name stays once someone types.
 const labelled = (text: string, input: HTMLInputElement): HTMLLabelElement => { const l = el('label', 'field'); l.append(el('span', 'small', text), input); return l; };
@@ -1873,10 +1900,12 @@ function channelsAdmin(): HTMLElement {
   const teams = field('Teams workflow webhook · https://….webhook.office.com/…');
   const signing = field('Slack signing secret', 'password');
   const inbound = el('p', 'small muted', '');
+  const priceLine = el('p', 'small muted', '');
   const show = (s: ChannelSettings): void => {
     status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.signing ? 'signing secret set' : 'no signing secret'}.`;
     inbound.textContent = s.inbound ? `Request URL for /decided: ${s.inbound}` : '';
     figmaStatus.textContent = figmaStatusLine(s);
+    priceLine.textContent = s.priceInterest ? `Price test, alerts across all projects · ${s.priceInterest.interested} interested · ${s.priceInterest.notInterested} not interested · one count per person` : '';
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
   const save = el('button', 'button primary', 'Save'); save.type = 'button';
@@ -1916,7 +1945,7 @@ function channelsAdmin(): HTMLElement {
   const row = el('div', 'row settings-actions'); row.append(save, disconnect);
   const figmaRow = el('div', 'row'); figmaRow.append(figmaSave);
   block.append(el('h2', 'settings-head', 'Channels'), status, labelled('Slack incoming webhook', slack), labelled('Teams workflow webhook', teams), labelled('Slack signing secret', signing), row, inbound,
-    el('h2', 'settings-head', 'Figma'), figmaStatus, labelled('Figma personal access token', figma), figmaRow);
+    el('h2', 'settings-head', 'Figma'), figmaStatus, labelled('Figma personal access token', figma), figmaRow, priceLine);
   void refresh();
   return block;
 }

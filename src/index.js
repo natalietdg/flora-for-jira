@@ -30,7 +30,8 @@ const runningAppId = () => { try { return getAppContext().appAri.appId; } catch 
 resolver.define('channelSettings', async ({ context }) => {
   const appId = runningAppId();
   if (appId && context?.siteUrl && context?.environmentId) await rememberHome(`${context.siteUrl}/jira/apps/${appId}/${context.environmentId}`);
-  return { ...(await channelSettings((await currentUser()).accountId, 'Flora')), figma: Boolean(await kvs.getSecret(FIGMA_TOKEN)), figmaLast: await kvs.get(FIGMA_LAST_CHECK) };
+  const priceInterest = isAdminSurface(context) ? await priceInterestTotals() : undefined; // admins only
+  return { ...(await channelSettings((await currentUser()).accountId, 'Flora')), figma: Boolean(await kvs.getSecret(FIGMA_TOKEN)), figmaLast: await kvs.get(FIGMA_LAST_CHECK), priceInterest };
 });
 // The Figma token for Design changed: pasted once by a Jira admin, kept as a Forge secret, never sent back to the page.
 resolver.define('figmaTokenSet', async ({ payload, context }) => {
@@ -1075,6 +1076,42 @@ resolver.define('clearChanged', async ({ payload }) => {
   await kvs.set(clearedKey(me.accountId), cleared);
   return { cleared };
 });
+// Price test for alerts across all projects: one answer per person per side, keyed by account id only, never sent out.
+const PRICE_ANSWERS = ['yes', 'no'];
+const priceAnswerKey = (answer, accountId) => `priceInterest:${answer}:${accountId}`;
+async function countPriceAnswers(answer) {
+  let count = 0, cursor;
+  do {
+    let query = kvs.query().where('key', WhereConditions.beginsWith(`priceInterest:${answer}:`)).limit(100);
+    if (cursor) query = query.cursor(cursor);
+    const page = await query.getMany();
+    count += page.results?.length ?? 0;
+    cursor = page.nextCursor;
+  } while (cursor);
+  return count;
+}
+// Counted from the per-person keys, so two first clicks at once can't lose one.
+const priceInterestTotals = async () => {
+  const [interested, notInterested] = await Promise.all(PRICE_ANSWERS.map(countPriceAnswers));
+  return { interested, notInterested };
+};
+// Shown only on a site with more than one project this person can see; a failed check shows it anyway.
+resolver.define('priceOffer', async () => {
+  const me = await currentUser();
+  const res = await api.asUser().requestJira(route`/rest/api/3/project/search?maxResults=2`);
+  const page = res.ok ? await res.json() : null;
+  const show = !page || (page.total ?? page.values?.length ?? 0) > 1;
+  const [yes, no] = await Promise.all(PRICE_ANSWERS.map((answer) => kvs.get(priceAnswerKey(answer, me.accountId))));
+  return { show, answer: yes ? 'yes' : no ? 'no' : null };
+});
+resolver.define('priceInterest', async ({ payload }) => {
+  const answer = payload?.answer;
+  if (!PRICE_ANSWERS.includes(answer)) return { error: 'Answer is yes or no' };
+  const me = await currentUser();
+  try { await kvs.set(priceAnswerKey(answer, me.accountId), { at: new Date().toISOString() }, { keyPolicy: 'FAIL_IF_EXISTS' }); } catch { /* answered before: the first click stands */ }
+  return { answer };
+});
+
 // Still holds: the owner looked at what touched an anchor and the decision stands; evidence up to this date clears.
 resolver.define('stillHolds', async ({ payload }) => {
   const { issueKey, decidedId, upTo, reason = '', evidence = '', url = null } = payload;
