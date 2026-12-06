@@ -66,6 +66,22 @@ export async function readLedger(issueKey) {
   }
 }
 
+// Personal data erasure: rewrite each record with `rewrite` and re-seal the chain from the first changed record.
+// Run under the issue's overlay lock, so no append lands mid-rewrite. Returns how many records changed.
+export async function rewriteLedger(issueKey, rewrite) {
+  const records = await readLedger(issueKey);
+  let prev = '', changed = 0, resealing = false;
+  for (let seq = 0; seq < records.length; seq += 1) {
+    const { prev: _prev, hash: _hash, ...entry } = records[seq];
+    const next = rewrite(entry);
+    if (next !== entry) { changed += 1; resealing = true; }
+    const record = resealing ? chainEntry(prev, next, sha256) : records[seq];
+    if (resealing) await kvs.set(recordKey(issueKey, seq), record);
+    prev = record.hash;
+  }
+  return changed;
+}
+
 // A record removed from the middle ends the read early; the head's count then says records are missing.
 export async function ledgerState(issueKey) {
   const [records, head] = await Promise.all([readLedger(issueKey), kvs.get(headKey(issueKey))]);

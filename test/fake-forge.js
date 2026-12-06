@@ -7,7 +7,7 @@ export const secrets = {};
 export const T = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00.000+0000`;
 export const adf = (text) => ({ version: 1, type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 export const jira = { properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [] };
-const FRESH = () => ({ userProps: {}, spaces: { recent: [], writable: [] }, pages: {}, statuses: [], properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], hiddenProjects: [], userHiddenProjects: [], me: null, keepPosts: false, failComments: [], calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
+const FRESH = () => ({ userProps: {}, users: {}, spaces: { recent: [], writable: [] }, pages: {}, statuses: [], properties: {}, comments: {}, posts: [], search: () => [], issues: {}, fields: [], more: false, count: 0, projects: [], hiddenProjects: [], userHiddenProjects: [], me: null, keepPosts: false, failComments: [], calls: [], created: 0, clock: 0, latency: 0, delayMs: 0, t0: null });
 const respond = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 // `calls` logs each request as it starts and each comment read as it finishes, so a test can see what ran in parallel.
@@ -23,6 +23,8 @@ export const requestJira = vi.fn(async (path, init = {}) => {
     if (init.method === 'DELETE') { const had = at in jira.userProps; delete jira.userProps[at]; return respond(had ? 204 : 404, {}); }
     return at in jira.userProps ? respond(200, { key: userProp[1], value: jira.userProps[at] }) : respond(404, {});
   }
+  const user = /^\/rest\/api\/3\/user\?accountId=([\w:-]+)$/.exec(path); // users: accountId → displayName, for the privacy refresh
+  if (user) return jira.users?.[user[1]] ? respond(200, { accountId: user[1], displayName: jira.users[user[1]] }) : respond(404, {});
   if (path.startsWith('/rest/api/3/myself')) return jira.me ? respond(200, jira.me) : respond(404, {});
   if (init.method === 'POST' && /^\/rest\/api\/3\/issue(\?|$)/.test(path)) {
     const { project, summary } = JSON.parse(init.body).fields;
@@ -93,7 +95,9 @@ export const requestConfluence = vi.fn(async (path, init = {}) => {
   }
   if (path.startsWith('/wiki/api/v2/pages?')) return respond(200, { results: jira.spaces.recent.map((spaceId, i) => ({ id: String(100 + i), spaceId })) });
   const prop = /\/wiki\/api\/v2\/pages\/(\d+)\/properties\?key=([\w-]+)/.exec(path);
-  if (prop) { const v = jira.pages[prop[1]]?.properties?.[prop[2]]; return respond(200, { results: v === undefined ? [] : [{ key: prop[2], value: v }] }); }
+  if (prop) { const v = jira.pages[prop[1]]?.properties?.[prop[2]]; return respond(200, { results: v === undefined ? [] : [{ id: prop[2], key: prop[2], value: v, version: { number: 1 } }] }); }
+  const propPut = /\/wiki\/api\/v2\/pages\/(\d+)\/properties\/([\w-]+)$/.exec(path); // the fake's property id is its key
+  if (propPut && init.method === 'PUT') { (jira.pages[propPut[1]].properties ??= {})[propPut[2]] = JSON.parse(init.body).value; return respond(200, {}); }
   const ops = /\/wiki\/api\/v2\/pages\/(\d+)\/operations/.exec(path);
   if (ops) return respond(200, { operations: (jira.pages[ops[1]]?.ops ?? ['read', 'update']).map((operation) => ({ operation })) });
   const page = /\/wiki\/api\/v2\/pages\/(\d+)\?/.exec(path);

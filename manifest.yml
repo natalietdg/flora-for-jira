@@ -179,6 +179,10 @@ modules:
     - key: flora-morning-digest
       function: morningDigest
       interval: day
+    # Personal data reporting: weekly, the accounts Flora stores are checked; closed ones are erased (src/privacy.js).
+    - key: flora-personal-data
+      function: reportPersonalData
+      interval: week
   # Uninstall: removes the Slack pairing Flora wrote on each person's Jira profile (petal-slack-member).
   preUninstall:
     - key: flora-uninstall-cleanup
@@ -188,6 +192,9 @@ modules:
       handler: index.preUninstall
     - key: morningDigest
       handler: index.morningDigest
+    - key: reportPersonalData
+      handler: index.reportPersonalData
+      timeoutSeconds: 900
     - key: onIssueEvent
       handler: index.onIssueEvent
     - key: slackEvents
@@ -230,6 +237,4 @@ permissions:
     - read:page:confluence
     - write:page:confluence
     - write:comment:confluence
-    # Teamwork Graph: PRs linked to an issue and their reviewers (needs @forge/api with requestTeamworkGraph)
-    - read:graph:issue:jira
-    - read:graph:pull-request:external
+    - report:personal-data

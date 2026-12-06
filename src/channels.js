@@ -39,6 +39,19 @@ async function writeSharedPair(accountId, value) {
   } catch (e) { console.warn(`shared pairing not written: ${e.message}`); }
 }
 
+// One person's shared pairing, as the app: removed if this app wrote it, kept if the sister app did.
+export async function forgetSharedPair(accountId, appName) {
+  try {
+    const res = await api.asApp().requestJira(sharedPairRoute(accountId));
+    const value = res.ok ? (await res.json()).value : null;
+    if (value?.from !== appName) return 'kept';
+    const gone = await api.asApp().requestJira(sharedPairRoute(accountId), { method: 'DELETE' });
+    if (gone.ok) return 'removed';
+    console.warn(`shared pairing not removed: Jira ${gone.status}`);
+  } catch (e) { console.warn(`shared pairing not removed: ${e.message}`); }
+  return 'failed';
+}
+
 // On uninstall: every person paired here loses the shared property this app wrote. One the sister app wrote stays.
 // Runs as the app (no user on uninstall); Forge gives it 55 s, so it stops starting deletes after `budgetMs`.
 export async function forgetSharedPairs(appName, budgetMs = 45000) {
@@ -50,14 +63,8 @@ export async function forgetSharedPairs(appName, budgetMs = 45000) {
     const page = await query.getMany();
     for (const { key } of page.results ?? []) {
       if (Date.now() - started > budgetMs) return { removed, kept, failed, cut: true };
-      const accountId = key.slice('slack:pair:'.length);
-      try {
-        const res = await api.asApp().requestJira(sharedPairRoute(accountId));
-        const value = res.ok ? (await res.json()).value : null;
-        if (value?.from !== appName) { kept += 1; continue; }
-        const gone = await api.asApp().requestJira(sharedPairRoute(accountId), { method: 'DELETE' });
-        if (gone.ok) removed += 1; else { failed += 1; console.warn(`shared pairing not removed: Jira ${gone.status}`); }
-      } catch (e) { failed += 1; console.warn(`shared pairing not removed: ${e.message}`); }
+      const outcome = await forgetSharedPair(key.slice('slack:pair:'.length), appName);
+      if (outcome === 'removed') removed += 1; else if (outcome === 'kept') kept += 1; else failed += 1;
     }
     cursor = page.nextCursor;
   } while (cursor);

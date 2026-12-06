@@ -35,7 +35,7 @@ Tools like Stale Work flag an issue because time passed. Flora flags it because 
 My focus is a page in Jira's Apps menu. Sections run in this order: Changed under you, Your list, Waiting on your review. Team, the Decision register and Channels sit folded under More in My focus. Someone who saved team projects sees Team open instead: Changed under you, Waiting on your review, Team, then Your list.
 
 - **Your list.** Every Next, Open and Blocked on your open issues, stuck work first, one row per issue with "+N more".
-- **Waiting on your review.** Open issues that name you in a Reviewer or Approver field, oldest first. On a site with no such field, issues assigned to you while the status says review, never one you reported. PRs that name you as a reviewer who has not answered, from the pull requests Jira links to your issues (Teamwork Graph), sit at the top of this lane, each linked to the PR.
+- **Waiting on your review.** Open issues that name you in a Reviewer or Approver field, oldest first. On a site with no such field, issues assigned to you while the status says review, never one you reported.
 - **Team · stuck next steps.** The issue at the root of each blocked-by chain leads, with the person who must act and "stuck N days". The chain unfolds under its root only. One line per project reads like "PAY · 3 blocked · median stuck 9 days · top root PAY-431". A notice says when the search cap cut the list. Team sits under More in My focus unless you saved team projects.
 - **Decision register.** Every Decided in your projects with issue type, who, when, Because, Not taken, the question it settles, its source and its edit history. Filter by project and date, then Download CSV. The register shows "Edit history chain verified · N records", or where the chain broke.
 
@@ -87,9 +87,7 @@ From `manifest.yml`:
 | `storage:app` | edit history chain, channel webhooks, Slack pairings |
 | `read:page:confluence`, `write:page:confluence` | the `petal-decisions` property on a touched page; the sample's spec page, in a space you recently worked in |
 | `write:comment:confluence` | the footer comment on a touched page, and on Still complies |
-| `read:graph:issue:jira`, `read:graph:pull-request:external` | PRs waiting on your review: the pull requests Jira links to your issues, through the Teamwork Graph |
-
-The two graph scopes were added after the last deploy, so the next deploy is a major version and a site admin accepts them on update. Until then the dev site runs without PR rows; the rest of Waiting on your review works.
+| `report:personal-data` | the weekly personal data report: closed accounts are erased, changed names are updated |
 
 ## Load
 
@@ -103,6 +101,7 @@ My focus is one resolver call. Searches follow Jira's page cursor (up to 100 iss
 - **Spec said.** End a decision with "Spec said: the old words" and the spec page's line shows it as a change against the spec, matched to the approved version's exact text. Words that are not on the page are shown as the recorder's claim and not counted.
 - **On the page.** A touched Confluence page gets a footer comment and a `petal-decisions` property that the Policy review board reads. Policy review writes `policy-review-flags` on merge; Flora reads it for Page changed.
 - **On the person's Jira profile.** A Slack pairing is also saved as the `petal-slack-member` user property, so Policy review can offer it back. On uninstall Flora's `preUninstall` trigger removes the ones Flora wrote; one Policy review wrote stays.
+- **Personal data.** Flora keeps a list of the people it stores (account ID, display name, and the issues and pages that name them). Once a week it reports them to Atlassian. For a closed account it deletes that person's My focus, cleared rows, team projects and Slack pairing, and replaces their name with "Former user" in `petal-overlay`, the edit history, `policy-review-flags`, `petal-decisions` and the page's Still holds record. The edit history's hash chain is re-sealed from the first rewritten record. Names are matched exactly, so another person with the identical display name is replaced too. A changed name is updated in the same places.
 - **In Forge storage.** Also the channel webhooks and signing secret (as a Forge secret), the admin's Figma token (as a Forge secret, never sent back to the page or logged), Slack pairings and 15-minute pairing codes, one claim per decision and Still holds date for the anchor @mention, and the digest's last signature with one claim per day, so neither repeats itself.
 
 ## Outbound

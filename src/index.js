@@ -8,10 +8,11 @@ import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import 
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
 import { ALERT_MARK, LABEL, capital, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, decisionInstead, NO_DECISION_INSTEAD, replacesLead, digestSignature, focusItemOf, refreshLanes, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, ownerMentions, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withoutClause, withoutClauses, withPeople } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_FOLLOWUP_TAGGED, SAMPLE_NEXT_OWNER, isSampleFollowup, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
-import { appendLedger, ledgerState, readLedger, sha256 } from './ledger.js';
+import { appendLedger, ledgerState, readLedger, rewriteLedger, sha256 } from './ledger.js';
+import { FORMER_USER, forgetPerson, rememberPerson, replacePerson, reportPeople, savePerson } from './privacy.js';
 import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
 import { issueChanges, issueKeysOnPage, jqlQueriesOnPage, pageText, prdBaseline, prdLine, withScheduledSlips, withSpecSaid } from './prd.js';
-import { channelSettings, forgetSharedPairs, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
+import { channelSettings, forgetSharedPair, forgetSharedPairs, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
 const resolver = new Resolver();
 // A full overlay comes back to the panel as an error line instead of a failed call.
@@ -45,6 +46,7 @@ resolver.define('channelSet', async ({ payload, context }) => (isAdminSurface(co
 // Linking replays the /decided that Slack was holding, as the person who just linked, and tells the channel.
 resolver.define('pairSlack', async ({ payload }) => {
   const me = await currentUser();
+  await rememberPerson(me);
   const paired = await pairSlack({ accountId: me.accountId, name: me.displayName, slackUserId: payload.slackUserId, appName: 'Flora' });
   if (paired.error || !paired.pending) return paired;
   const done = await recordFromSlack({ accountId: me.accountId, name: me.displayName }, paired.pending);
@@ -165,7 +167,9 @@ async function withOverlayLock(issueKey, fn) {
   try { return await fn(); } finally { await kvs.delete(key); }
 }
 // Read, change and save the overlay under the lock. `edit` changes the overlay in place and returns the ledger entries.
-async function editOverlay(issueKey, edit, client = api.asUser()) {
+// `people`: everyone the edit names, kept on the personal data list with this issue so a closed account can be erased.
+async function editOverlay(issueKey, edit, { client = api.asUser(), people = [] } = {}) {
+  for (const person of people) await rememberPerson(person, { issueKey });
   return withOverlayLock(issueKey, async () => {
     const overlay = await readOverlay(issueKey, client);
     const pending = (await edit(overlay)) ?? [];
@@ -243,6 +247,7 @@ resolver.define('policyComplies', async ({ payload }) => {
   const flag = currentPolicyFlags(flags).find((f) => f.pageId === pageId && f.version === version);
   if (!flag) return { error: 'That page change is no longer flagged on this issue.' };
   flag.confirmedBy = me.displayName; flag.confirmedAt = at;
+  await rememberPerson(me, { issueKey });
   await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${POLICY_FLAGS}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flags }) });
   const line = `Still complies with “${pageTitleOf(flag)}” version ${version}${flag.effectiveDate ? `, effective ${flag.effectiveDate}` : ''}.`;
   await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: commentBody(line) }) });
@@ -269,6 +274,7 @@ resolver.define('policyChanges', async ({ payload }) => {
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body: commentBody(line) }) });
   if (!res.ok) return { error: `Jira ${res.status} posting the decision on ${issueKey}` };
   flag.changedBy = me.displayName; flag.changedAt = at;
+  await rememberPerson(me, { issueKey });
   await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${POLICY_FLAGS}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ flags }) });
   try {
     const base = await siteUrl();
@@ -602,7 +608,7 @@ resolver.define('teamBlocked', async ({ payload }) => {
     const { hidden, unknown } = await unbrowsable(picked);
     if (unknown.length) return refuse(`Not saved · Jira didn't answer for ${unknown.join(', ')}. Try again in a minute.`);
     if (hidden.length) return refuse(`Not saved · you can't browse ${hidden.join(', ')} in Jira`);
-    if (picked.length) await kvs.set(teamKey(me.accountId), picked); else await kvs.delete(teamKey(me.accountId));
+    if (picked.length) { await rememberPerson(me); await kvs.set(teamKey(me.accountId), picked); } else await kvs.delete(teamKey(me.accountId));
   }
   const saved = valid(await kvs.get(teamKey(me.accountId))).length > 0; // saved team projects put Team above Your list
   let projects;
@@ -875,6 +881,7 @@ resolver.define('prdStillHolds', async ({ payload, context }) => {
     return prdState(pageId);
   }
   const now = { at: new Date().toISOString(), by: me.displayName, byId: me.accountId };
+  await rememberPerson(me, { pageId });
   // The newest confirmation sets the baseline; earlier ones stay as the page's record of who confirmed it when.
   await kvs.set(prdHeldKey(pageId), { ...now, history: [now, ...(held.history ?? (held.at ? [{ at: held.at, by: held.by }] : []))].slice(0, 50) });
   return prdState(pageId);
@@ -886,6 +893,79 @@ export async function preUninstall() {
   console.log(`uninstall cleanup: ${result.removed} shared pairings removed, ${result.kept} kept, ${result.failed} failed${result.cut ? ', cut short by time' : ''}`);
   return result;
 }
+// Personal data reporting, once a week: Atlassian says which stored accounts closed or changed (src/privacy.js).
+export async function reportPersonalData() {
+  const result = await reportPeople({ onClosed: erasePerson, onUpdated: refreshPerson });
+  console.log(`personal data report: ${result.reported} reported, ${result.closed} closed, ${result.updated} updated${result.cut ? ', cut short by time' : ''}`);
+  return result;
+}
+
+// A closed account: its own keys go, and its name becomes "Former user" wherever Flora wrote it.
+// Kept on the list if any place failed, so next week's report (still "closed") tries again.
+async function erasePerson(person) {
+  const { accountId } = person;
+  let failed = await rewritePersonWhereStored(person, { newName: FORMER_USER, dropAccountId: true });
+  try {
+    for (const key of [focusKey(accountId), clearedKey(accountId), teamKey(accountId), ...PRICE_ANSWERS.map((a) => priceAnswerKey(a, accountId))]) await kvs.delete(key);
+    await pairSlack({ accountId, slackUserId: '' }); // empty unlinks: both pairing keys and the workspace
+    if ((await forgetSharedPair(accountId, 'Flora')) === 'failed') failed += 1;
+  } catch (e) { failed += 1; console.warn(`personal data: app storage not erased: ${e.message}`); }
+  if (!failed) await forgetPerson(accountId);
+}
+
+// A changed profile: the stored name follows the person's new display name.
+async function refreshPerson(person) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/user?accountId=${person.accountId}`);
+  if (!res.ok) return; // name kept; reported again next week
+  const name = (await res.json()).displayName;
+  const failed = name && name !== person.name ? await rewritePersonWhereStored(person, { newName: name, dropAccountId: false }) : 0;
+  if (!failed) await savePerson({ ...person, name: name ?? person.name, updatedAt: new Date().toISOString() });
+}
+
+// Every place Flora writes a person: the issue overlay and its ledger, Policy's flags on the issue, the page's
+// decisions property, and the page's "still holds" record. Returns how many places failed.
+async function rewritePersonWhereStored(person, change) {
+  const swap = (value) => replacePerson(value, person, change);
+  let failed = 0;
+  const attempt = async (where, fn) => { try { await fn(); } catch (e) { failed += 1; console.warn(`personal data: ${where} not rewritten: ${e.message}`); } };
+  for (const issueKey of person.issues ?? []) {
+    await attempt(issueKey, () => withOverlayLock(issueKey, async () => {
+      const overlay = await readOverlay(issueKey, api.asApp());
+      const next = swap(overlay);
+      if (next !== overlay) await writeOverlay(issueKey, next, api.asApp());
+      await rewriteLedger(issueKey, swap);
+    }));
+    await attempt(`${issueKey} policy flags`, () => rewriteIssueProperty(issueKey, POLICY_FLAGS, swap));
+  }
+  for (const pageId of person.pages ?? []) {
+    await attempt(`page ${pageId}`, () => rewritePageProperty(pageId, DECISIONS_PROPERTY, swap));
+    await attempt(`page ${pageId} still holds`, async () => {
+      const held = await kvs.get(prdHeldKey(pageId));
+      const next = held ? swap(held) : held;
+      if (next !== held) await kvs.set(prdHeldKey(pageId), next);
+    });
+  }
+  return failed;
+}
+async function rewriteIssueProperty(issueKey, key, swap) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${key}`);
+  if (!res.ok) return; // never written on this issue
+  const value = (await res.json()).value;
+  const next = swap(value);
+  if (next === value) return;
+  const saved = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/${key}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next) });
+  if (!saved.ok) throw new Error(`Jira ${saved.status}`);
+}
+async function rewritePageProperty(pageId, key, swap) {
+  const list = await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}/properties?key=${key}`);
+  const existing = list.ok ? ((await list.json()).results ?? [])[0] : null;
+  if (!existing) return;
+  const next = swap(existing.value);
+  if (next === existing.value) return;
+  const saved = await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${pageId}/properties/${existing.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, value: next, version: { number: (existing.version?.number ?? 0) + 1 } }) });
+  if (!saved.ok) throw new Error(`Confluence ${saved.status}`);
+}
+
 export async function morningDigest() {
   try { await backfillAnchored(); } catch (e) { console.warn(`floraAnchored backfill: ${e.message}`); } // never blocks the digest
   try { await checkDesigns(); } catch (e) { console.warn(`design check: ${e.message}`); }
@@ -1073,6 +1153,7 @@ resolver.define('clearChanged', async ({ payload }) => {
   if (!reason) return { error: 'Say why, in one line' };
   const cleared = (await kvs.get(clearedKey(me.accountId))) ?? {};
   cleared[payload.id] = { at: new Date().toISOString(), reason: reason.slice(0, 200) };
+  await rememberPerson(me);
   await kvs.set(clearedKey(me.accountId), cleared);
   return { cleared };
 });
@@ -1108,6 +1189,7 @@ resolver.define('priceInterest', async ({ payload }) => {
   const answer = payload?.answer;
   if (!PRICE_ANSWERS.includes(answer)) return { error: 'Answer is yes or no' };
   const me = await currentUser();
+  await rememberPerson(me);
   try { await kvs.set(priceAnswerKey(answer, me.accountId), { at: new Date().toISOString() }, { keyPolicy: 'FAIL_IF_EXISTS' }); } catch { /* answered before: the first click stands */ }
   return { answer };
 });
@@ -1121,7 +1203,7 @@ resolver.define('stillHolds', async ({ payload }) => {
     const { history = [], ...before } = o.stillHolds[decidedId] ?? {};
     const earlier = before.at ? [...history, before].slice(-9) : history;
     o.stillHolds[decidedId] = { upTo, by: me.displayName, at: new Date().toISOString(), reason: reason.trim(), evidence: String(evidence).slice(0, 120), url: /^https:\/\//.test(url ?? '') ? url : null, history: earlier };
-  });
+  }, { people: [me] });
   return { overlay };
 });
 // Anchors a person names on a Decided: paths, config keys, flags, endpoints. Plain text, matched exactly or by * glob.
@@ -1136,7 +1218,7 @@ resolver.define('anchors', async ({ payload }) => {
     if (clean.length) o.anchors[decidedId] = { items: clean, by: me.displayName, at };
     else delete o.anchors[decidedId];
     return pending;
-  });
+  }, { people: [me] });
   await refreshIndex(issueKey, await readComments(issueKey), overlay); // floraAnchored: the anchor check finds it
   return { overlay };
 });
@@ -1152,7 +1234,7 @@ resolver.define('supersede', async ({ payload }) => {
     if (byKey) o.supersededBy[decidedId] = { key: byKey, commentId: byCommentId, by: me.displayName, at };
     else delete o.supersededBy[decidedId];
     return pending;
-  });
+  }, { people: [me] });
   await refreshIndex(issueKey, await readComments(issueKey), overlay);
   return { overlay };
 });
@@ -1197,7 +1279,7 @@ resolver.define('replaceDecision', async ({ payload }) => {
       o.supersededBy[decidedId] = { key: issueKey, commentId: newCommentId, by: me.displayName, at, doesntHold: { evidence: changeEvidence, url: changeUrl, upTo } };
       inheritWatch(o, pending, decidedId, newCommentId, me.displayName, at);
       return pending;
-    });
+    }, { people: [me] });
     await refreshIndex(issueKey, await readComments(issueKey), overlay);
     return { overlay };
   } catch {
@@ -1207,6 +1289,7 @@ resolver.define('replaceDecision', async ({ payload }) => {
 resolver.define('focus', async ({ payload }) => {
   const me = await currentUser();
   const focus = { ...emptyFocus(), ...payload.focus };
+  await rememberPerson(me);
   await kvs.set(focusKey(me.accountId), focus);
   return { focus };
 });
@@ -1250,7 +1333,7 @@ resolver.define('tag', async ({ payload }) => {
     if (label) o.tags[commentId] = { label, by: me.displayName, at, ...(reason?.trim() ? { reason: reason.trim() } : {}), ...(notTaken?.trim() ? { notTaken: notTaken.trim() } : {}) };
     else delete o.tags[commentId];
     return pending;
-  });
+  }, { people: [me] });
   await refreshIndex(issueKey, await readComments(issueKey), overlay);
   return { overlay };
 });
@@ -1300,7 +1383,7 @@ resolver.define('settle', async ({ payload }) => {
     if (openId) o.settles[decidedId] = openId;
     else delete o.settles[decidedId];
     return pending;
-  });
+  }, { people: [me] });
   await refreshIndex(issueKey, await readComments(issueKey), overlay); // the glance's open count follows the link
   return { overlay };
 });
@@ -1316,7 +1399,7 @@ resolver.define('notAnswer', async ({ payload }) => {
     if (candidateId) o.notAnswers[openId] = { id: candidateId, by: me.displayName, at };
     else delete o.notAnswers[openId];
     return pending;
-  });
+  }, { people: [me] });
   await refreshIndex(issueKey, await readComments(issueKey), overlay);
   return { overlay };
 });
@@ -1379,7 +1462,7 @@ resolver.define('own', async ({ payload }) => {
     if (ownerId) o.owners[commentId] = { accountId: ownerId, name: ownerName, by: me.displayName, at };
     else delete o.owners[commentId];
     return pending;
-  });
+  }, { people: [me, { accountId: ownerId, name: ownerName }] });
   return { overlay };
 });
 
@@ -1400,7 +1483,7 @@ resolver.define('touch', async ({ payload }) => {
     if (keys.length || pages.length) o.touches[decidedId] = { keys: [...new Set(keys)], pages, by: me.displayName, at };
     else delete o.touches[decidedId];
     return pending;
-  });
+  }, { people: [me] });
   // A newly picked Confluence page is told once: a footer comment naming the decision, and a page property the
   // Policy review board reads. Nothing on the page is changed.
   for (const page of pages) if (page.id && !before.has(page.id)) await tellPage(page, issueKey, decidedId, me, at);
@@ -1416,6 +1499,7 @@ async function tellPage(page, issueKey, decidedId, me, at) {
     const base = await siteUrl();
     const value = `<p><a href="${base}/browse/${issueKey}">${issueKey}</a> decided: “${escapeXml(text)}” · ${escapeXml(me.displayName)}. Does this page change?</p>`;
     await api.asUser().requestConfluence(route`/wiki/api/v2/footer-comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pageId: page.id, body: { representation: 'storage', value } }) });
+    await rememberPerson(me, { pageId: page.id });
     await writePageProperty(page.id, DECISIONS_PROPERTY, (current) => ({ decisions: [...(current?.decisions ?? []), { issueKey, commentId: decidedId, text, by: me.displayName, at }] }));
   } catch { /* the pick is saved; telling the page is best effort */ }
 }
@@ -1441,7 +1525,7 @@ resolver.define('source', async ({ payload }) => {
     if (url) o.sources[commentId] = { url, by: me.displayName, at };
     else delete o.sources[commentId];
     return pending;
-  });
+  }, { people: [me] });
   return { overlay };
 });
 
@@ -1449,7 +1533,7 @@ resolver.define('source', async ({ payload }) => {
 resolver.define('review', async ({ payload }) => {
   const { issueKey, dependentKey, sourceId, reason = '' } = payload;
   const me = await currentUser();
-  const overlay = await editOverlay(issueKey, (o) => { o.reviews[dependentKey] = { by: me.displayName, at: new Date().toISOString(), sourceId, reason: reason.trim() }; });
+  const overlay = await editOverlay(issueKey, (o) => { o.reviews[dependentKey] = { by: me.displayName, at: new Date().toISOString(), sourceId, reason: reason.trim() }; }, { people: [me] });
   await notify(`${await slackIssue(dependentKey)} · unaffected by ${issueKey} decision · ${me.displayName}${reason.trim() ? ` · ${reason.trim()}` : ''}`);
   return { overlay };
 });
@@ -1611,6 +1695,7 @@ async function seedStep(projectKey, spaceId = null) {
     const next = statesOf(comments, overlay).next;
     if (next) overlay.owners[next.id] = { accountId: me.accountId, name: me.displayName, by: me.displayName, at };
     if (decidedId) { overlay.touches[decidedId] = { keys: [dependent], by: me.displayName, at }; overlay.owners[decidedId] = { accountId: me.accountId, name: me.displayName, by: me.displayName, at }; overlay.anchors = { [decidedId]: { items: SAMPLE_ANCHORS, by: me.displayName, at } }; }
+    await rememberPerson(me, { issueKey: key });
     await writeOverlay(key, overlay);
     await refreshIndex(key, comments, overlay); // floraTouches finds the decision before anyone opens it
   }
@@ -1706,7 +1791,7 @@ async function recordFromSlack(person, { issueKey, text: typed, teamDomain, chan
   const overlay = await editOverlay(issueKey, (o) => {
     o.owners[comment.id] = { accountId: person.accountId, name: person.name, by: `${person.name} (Slack)`, at };
     if (source) o.sources[comment.id] = { url: source, by: person.name, at };
-  }, api.asApp());
+  }, { client: api.asApp(), people: [person] });
   await refreshIndex(issueKey, await readComments(issueKey, api.asApp()), overlay, api.asApp()); // JQL and the register see it now
   const line = `${await slackIssue(issueKey)} · Decided: ${decision.slice(0, 200)} · recorded by ${person.name} from Slack`;
   await notify(line, { skipSlack: true }); // Slack hears it as the command's own reply; Teams needs the post
@@ -1729,7 +1814,7 @@ export async function recordDecision(payload) {
   if (!res.ok) return { error: `Jira ${res.status} posting the decision on ${issueKey}` };
   const comment = await res.json();
   if (sourceUrl && /^https?:\/\//i.test(sourceUrl)) {
-    await editOverlay(issueKey, (o) => { o.sources[comment.id] = { url: sourceUrl, by: comment.author?.displayName ?? 'Rovo', at: new Date().toISOString() }; });
+    await editOverlay(issueKey, (o) => { o.sources[comment.id] = { url: sourceUrl, by: comment.author?.displayName ?? 'Rovo', at: new Date().toISOString() }; }, { people: [comment.author] });
   }
   // The source stays on the issue, not in the channel line: only this site's links are live there.
   await notify(`${await slackIssue(issueKey)} · Decided: ${decision.trim().slice(0, 200)} · recorded by ${comment.author?.displayName ?? 'Rovo'}`);
