@@ -1010,7 +1010,7 @@ resolver.define('myFocus', async ({ payload, context }) => {
   const searched = searchMine();
   const sourcesP = searched.then(({ issues }) => touchSources(issues.slice(0, Math.min(cap, 40)).map((i) => i.key), read, first ? 5 : 20));
   const reviewsP = Promise.all([who, reviewerFields()]).then(([me, fields]) => reviewsFor(me, fields));
-  const changedP = Promise.all([who, loadedReady]).then(([me]) => Promise.all([changedUnderYou(me, loaded, read, sourcesP), prReviews(me, context?.cloudId, loaded)]));
+  const changedP = Promise.all([who, loadedReady]).then(([me]) => Promise.all([changedUnderYou(me, loaded, read, sourcesP), []])); // listing copy: no graph scopes, so no linked-PR rows
   for (const early of [reviewsP, changedP, sourcesP]) early.catch(() => {}); // still awaited below; this only stops an early failure counting as unhandled
   const [me, stored, { rows: across, error: acrossError, unreadKeys = [] }, waiting] = await Promise.all([who, who.then((m) => readFocus(m.accountId)), acrossMyIssues(read, loaded, commentsRead, { searched, cap, briefs }), waitingRows(who, read, cap)]);
   const focus = refreshLanes(stored, across); // placed chips read as Your list does now, not as when they were placed
@@ -1042,25 +1042,6 @@ async function reviewsFor(me, fields) {
   if (error) return { rows: [], error: `${error} searching your reviews` };
   const rows = issues.map((issue) => reviewRow(issue, fields, me.accountId)).filter(Boolean).sort((a, b) => Date.parse(a.since ?? '') - Date.parse(b.since ?? ''));
   return { rows: rows.slice(0, 5), more: Math.max(0, rows.length - 5) };
-}
-// PRs waiting on your review, from the pull requests Jira links to your open issues (Teamwork Graph curated query).
-// Needs @forge/api with requestTeamworkGraph and the read:graph scopes; without them it returns nothing, never an error.
-const LINKED_PRS = `query flora_linkedPrs($id: ID!) { jiraWorkItemLinkedExternalPullRequests(id: $id, first: 25) { edges { node { ... on ExternalPullRequest { title url status displayId lastUpdatedAt reviewers { approvalStatus user { id name } } } } } } }`;
-async function prReviews(me, cloudId, loaded) {
-  const user = api.asUser();
-  if (!cloudId || typeof user.requestTeamworkGraph !== 'function') return [];
-  const run = limiter();
-  const issues = await Promise.all(loaded.slice(0, 20).map(({ issue }) => run(async () => {
-    try {
-      const res = await user.requestTeamworkGraph(LINKED_PRS, { id: `ari:cloud:jira:${cloudId}:issue/${issue.id}` });
-      const body = await res.json().catch(() => ({}));
-      // Not enrolled, no consent or no admin step yet: logged for forge logs, never shown; the lane just has no PR rows.
-      if (!res.ok || body.errors?.length) console.warn(`Teamwork Graph ${res.status} on ${issue.key}: ${JSON.stringify(body.errors ?? body).slice(0, 300)}`);
-      const edges = body.data?.jiraWorkItemLinkedExternalPullRequests?.edges ?? [];
-      return { key: issue.key, summary: issue.fields?.summary ?? '', prs: edges.map((e) => e.node).filter(Boolean) };
-    } catch { return { key: issue.key, summary: '', prs: [] }; }
-  })));
-  return prReviewRows(issues, me);
 }
 const clearedKey = (accountId) => `changedCleared:${accountId}`;
 async function changedUnderYou(me, loaded, read, sourcesP = Promise.resolve([])) {

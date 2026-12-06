@@ -73,7 +73,7 @@ Attention is the scarce resource. A lane that shows five rows, each with one act
 
 ## What's next
 
-PRs waiting on your review are built: Flora reads the pull requests Jira links to your issues through the Teamwork Graph and lists the ones where you are a reviewer who has not answered. The two graph scopes make the next deploy a major version, so the dev site shows PR rows once a site admin accepts it. Then Changed under you inside the Rovo Slack app.
+PR rows in Waiting on your review, from the pull requests Jira links to your issues (built in the Codegeist build; left out of the Marketplace copy until its graph scopes are approved). Then Changed under you inside the Rovo Slack app.
 
 ## What is real today
 
@@ -83,7 +83,7 @@ Built and deployed to the dev site:
 - Anchor changed as a Jira @mention to the decision owner, one per decision until Still holds. The issue glance with the next step. A Slack and Teams digest of the stuck lines when they change, plus a Monday recap. (On the branch; they reach the dev site with the next deploy.)
 - Index on write through Jira event triggers and Slack `/decided`; JQL on unopened issues.
 - Issue panel: Next with the holder and time in status, Decided with owner, because, settles, ruled out, anchors and touches, Still unresolved, Affected work.
-- Waiting on your review from Reviewer and Approver fields, and from PRs linked through the Teamwork Graph (live on the dev site with the pending major version). Team view by blocked-by root with per-project lines.
+- Waiting on your review from Reviewer and Approver fields. Team view by blocked-by root with per-project lines.
 - Edit history in Forge storage, hash-chained, with a verified line on the register and the CSV.
 - Slack `/decided` with signature check, self-paired identity and the message link as source; one line per event out to Slack and Teams webhooks.
 - Fresh-site sample that shows Anchor changed and Needs review at once.
@@ -100,8 +100,8 @@ Policy review, the sister entry in the Business Teams track, is pull requests fo
 ## Links
 
 - Price: TBD (Natalie) · placeholder, no price is decided yet; the Marketplace listing needs one
-- Video: <video URL>
+- Video: https://youtu.be/OnUk_r8Gre4
 - Demo site, no Jira needed: <demo site URL>
 - Atlassian Community thread: <Community thread URL>
-- Source: https://github.com/natalietdg/petal-for-jira
+- Source: https://github.com/natalietdg/flora-for-jira
 - Sister entry: https://github.com/natalietdg/policy-review
