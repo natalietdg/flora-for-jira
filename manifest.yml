@@ -218,6 +218,9 @@ resources:
 
 app:
   id: ari:cloud:ecosystem::app/22d5b377-8f23-4420-83dc-213acd5d1bd2
+  # Paid Marketplace listing: Forge sends `license` in resolver and trigger contexts on paid production installs.
+  licensing:
+    enabled: true
   runtime:
     name: nodejs22.x
 

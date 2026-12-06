@@ -414,3 +414,7 @@ a.key, .row-link { display: inline-flex; align-items: center; min-height: 24px; 
 .trail .gap { color: var(--muted); font-style: italic; }
 .trail .name { font-weight: 600; min-width: 104px; }
 .trail .detail { color: var(--muted); min-width: 0; }
+
+/* Lapsed licence: one line at the top replaces the controls that change anything; reading stays. */
+.licence-line { margin: 0 0 12px; padding: 8px 12px; border-radius: 3px; background: var(--warn-bg); color: var(--warn); font: 500 14px/20px var(--ui); }
+.licence-ended .button.primary, .licence-ended .button.write, .licence-ended .subtle-danger, .licence-ended .row-edit, .licence-ended .menu-button, .licence-ended .decision-chip { display: none; }

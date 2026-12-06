@@ -41,6 +41,12 @@ const invoke = async (key: string, payload?: Record<string, unknown>): Promise<u
 const view = { getContext: async (): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.getContext() };
 
 const panel = document.getElementById('panel') as HTMLElement;
+// Same words as the server's refusal (src/index.js LICENCE_ENDED). Shown once, above the panel, so re-renders keep it.
+const LICENCE_ENDED = 'Flora\'s trial has ended on this site. Ask your Jira admin to subscribe on the Atlassian Marketplace.';
+function showLicenceEnded(): void {
+  document.body.classList.add('licence-ended');
+  panel.before(el('p', 'licence-line', LICENCE_ENDED));
+}
 let issueKey = '';
 let projectKey = '';
 let discussion: Discussion | null = null;
@@ -197,8 +203,9 @@ async function load(): Promise<void> {
   }
   // Follow the person's Jira theme: Jira sets the ADS token variables the stylesheet reads, light or dark.
   try { await (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.theme.enable(); } catch { /* older hosts: light fallbacks */ }
-  const context = (await view.getContext()) as { siteUrl?: string; accountId?: string; extension?: { type?: string; issue?: { key?: string }; project?: { key?: string } } };
+  const context = (await view.getContext()) as { siteUrl?: string; accountId?: string; license?: { active?: boolean }; extension?: { type?: string; issue?: { key?: string }; project?: { key?: string } } };
   siteUrl = context.siteUrl ?? '';
+  if (context.license?.active === false) showLicenceEnded(); // undefined (dev, staging, sharing links) keeps every control
   if (context.extension?.type === 'confluence:contentBylineItem') { panel.replaceChildren(el('p', 'muted', 'Reading the Jira work this page names…')); showPrd(((await invoke('prdState').catch((e: Error) => ({ error: `Couldn’t read the Jira work. ${e.message}` })))) as PrdState); return; }
   if (context.extension?.type === 'jira:adminPage') { adminOnly = true; panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Flora settings'), channelsAdmin()); return; }
   issueKey = context.extension?.issue?.key ?? '';
@@ -882,7 +889,7 @@ function prdView(state: PrdState, undoable = false): HTMLElement {
 // Mark spec reviewed moves the line for every reader, so it asks first; Undo stays for ten seconds after.
 let prdBefore: PrdState | null = null;
 function reviewButton(): HTMLElement {
-  const hold = el('button', 'button', 'Mark spec reviewed'); hold.type = 'button';
+  const hold = el('button', 'button write', 'Mark spec reviewed'); hold.type = 'button';
   hold.title = 'The page still says what the work does; count changes from now';
   hold.addEventListener('click', () => {
     const ask = el('div', 'prd-confirm');
@@ -1030,7 +1037,7 @@ function changedSection(): HTMLElement | null {
     const clear = el('button', 'link', CLEAR_WORD[item.clear.action] ?? 'Clear'); clear.type = 'button';
     if (item.clear.action === 'dismiss') clear.addEventListener('click', () => {
       const form = el('span', 'drop-reason'); const why = el('input'); why.placeholder = 'Why, in one line'; why.setAttribute('aria-label', 'Why drop it');
-      const drop = el('button', 'button', 'Drop'); drop.type = 'button';
+      const drop = el('button', 'button write', 'Drop'); drop.type = 'button';
       const go = (): void => { if (!why.value.trim()) { why.focus(); flash('Say why, in one line', true); return; } void clearRow(item, why.value.trim()); };
       drop.addEventListener('click', go); why.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
       form.append(why, drop); clear.replaceWith(form); why.focus();
@@ -1672,20 +1679,20 @@ function reviewActions(issue: Related, decision: Stated): HTMLElement {
   const note = el('p', 'small');
   const cancel = (): void => { form.hidden = true; form.replaceChildren(); };
   const buttons = (primary: HTMLButtonElement): HTMLElement => { const r = el('div', 'compose-actions'); const c = el('button', 'link', 'Cancel'); c.type = 'button'; c.addEventListener('click', cancel); r.append(primary, c); return r; };
-  const confirm = el('button', 'button', 'Mark unaffected');
+  const confirm = el('button', 'button write', 'Mark unaffected');
   confirm.type = 'button';
   confirm.addEventListener('click', () => {
     const reason = textarea('', `Why ${issue.key} is unaffected, in one line`, 2);
-    const save = el('button', 'button', 'Save'); save.type = 'button';
+    const save = el('button', 'button write', 'Save'); save.type = 'button';
     save.addEventListener('click', () => void confirmUnaffected(issue.key, decision.id, reason.value.trim()));
     form.replaceChildren(reason, buttons(save));
     form.hidden = false;
   });
-  const ask = el('button', 'button', `Ask ${owner}`);
+  const ask = el('button', 'button write', `Ask ${owner}`);
   ask.type = 'button';
   ask.addEventListener('click', () => {
     const message = textarea(`Does ${issue.key} change after this decision on ${issueKey}?`, 'Your question, in your words');   // the server adds the real mentions
-    const post = el('button', 'button', `Post on ${issue.key}`); post.type = 'button';
+    const post = el('button', 'button write', `Post on ${issue.key}`); post.type = 'button';
     post.addEventListener('click', () => { void askOwner(issue.key, decision.id, issue.ownerId, note, owner, message.value); cancel(); });
     form.replaceChildren(message, buttons(post));
     form.hidden = false;
@@ -1756,7 +1763,7 @@ function possibleNext(): HTMLElement | null {
   left.append(el('p', 'label', 'Possible next step · unconfirmed'), el('h2', 'hero-title', firstLine(c.markdown.replace(/\*\*/g, ''))));
   const meta = el('p', 'hero-meta'); meta.append(avatar(c.author), document.createTextNode(`${c.author} · ${when(c.created)}`)); left.append(meta);
   const row = el('div', 'compose-actions');
-  const yes = el('button', 'button', 'Confirm next step'); yes.type = 'button'; yes.addEventListener('click', () => void markByDrop(c.id, 'next'));
+  const yes = el('button', 'button write', 'Confirm next step'); yes.type = 'button'; yes.addEventListener('click', () => void markByDrop(c.id, 'next'));
   row.append(yes);
   if (comments.length > 1) { const other = el('button', 'link', 'Pick another'); other.type = 'button'; other.addEventListener('click', () => { guessSkip += 1; render(); }); row.append(other); }
   left.append(row);
@@ -2100,7 +2107,7 @@ function paint(): void {
     parts.push(orderedList(states));
   } else if (states.total === 0) {
     parts.push(el('p', 'muted', 'No comments yet'));
-    const seed = el('button', 'button', 'Create sample issue');
+    const seed = el('button', 'button write', 'Create sample issue');
     seed.type = 'button';
     // The seed runs in steps that each fit Forge's time limit; the panel asks for the next until it is done. A step that
     // fails or times out is asked again, since each step resumes from what is already in Jira.

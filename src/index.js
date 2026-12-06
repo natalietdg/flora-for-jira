@@ -14,10 +14,18 @@ import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from 
 import { issueChanges, issueKeysOnPage, jqlQueriesOnPage, pageText, prdBaseline, prdLine, withScheduledSlips, withSpecSaid } from './prd.js';
 import { channelSettings, forgetSharedPair, forgetSharedPairs, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, rememberWorkspace, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
+// Paid listing. Forge sends `license` only for paid production installs, so undefined (dev, staging, sharing-link
+// installs) never refuses; only `active === false` does. Reads stay open so people still see their decisions.
+export const LICENCE_ENDED = 'Flora\'s trial has ended on this site. Ask your Jira admin to subscribe on the Atlassian Marketplace.';
+const licenceEnded = (...contexts) => contexts.some((c) => c?.license?.active === false);
+const WRITE_RESOLVERS = new Set(['figmaTokenSet', 'channelSet', 'pairSlack', 'policyComplies', 'policyChanges', 'conclude', 'prdStillHolds', 'clearChanged', 'priceInterest',
+  'stillHolds', 'anchors', 'supersede', 'replaceDecision', 'focus', 'markOwn', 'tag', 'settle', 'notAnswer', 'own', 'touch', 'source', 'review', 'askOwner', 'seedSample']);
+
 const resolver = new Resolver();
 // A full overlay comes back to the panel as an error line instead of a failed call.
 const defineResolver = resolver.define.bind(resolver);
 resolver.define = (name, fn) => defineResolver(name, async (req) => {
+  if (WRITE_RESOLVERS.has(name) && licenceEnded(req.context)) return { error: LICENCE_ENDED, licenceEnded: true };
   try { return await fn(req); } catch (e) { if (e instanceof OverlayFull) return { error: e.message }; throw e; }
 });
 
@@ -326,9 +334,9 @@ resolver.define('discussion', async ({ payload }) => {
 
 // Index on write: a comment or an issue edit refreshes flora-states as the app, so JQL, the register and every
 // lane see it without anyone opening the issue. Writing the property only when it differs ends any echo at once.
-export async function onIssueEvent(event) {
+export async function onIssueEvent(event, context) {
   const issueKey = event?.issue?.key;
-  if (!issueKey) return;
+  if (!issueKey || licenceEnded(context)) return; // product trigger contexts carry `license`
   const client = api.asApp();
   const [comments, overlay] = await Promise.all([readComments(issueKey, client), readOverlay(issueKey, client)]);
   await refreshIndex(issueKey, comments, overlay, client, { fromTrigger: true });
@@ -595,9 +603,10 @@ async function unbrowsable(projects) {
   return { hidden: answers.filter((a) => [403, 404].includes(a.status)).map((a) => a.key), unknown: answers.filter((a) => a.status >= 300 && ![403, 404].includes(a.status)).map((a) => a.key) };
 }
 const STUCK_JQL = 'statusCategory != Done AND (issueLinkType = "is blocked by" OR comment ~ "\\"Blocked:\\"") ORDER BY updated ASC';
-resolver.define('teamBlocked', async ({ payload }) => {
+resolver.define('teamBlocked', async ({ payload, context }) => {
   const me = await currentUser();
   const picked = valid(payload?.projects);
+  if (payload?.save && licenceEnded(context)) return { projects: picked, rows: [], saved: valid(await kvs.get(teamKey(me.accountId))).length > 0, notSaved: true, error: LICENCE_ENDED };
   if (payload?.save) {
     // The digest reads saved projects as the app, so only projects the saver can browse are kept.
     // A typo ("PAY-12") is refused by name, so it never clears the saved set.
@@ -966,7 +975,8 @@ async function rewritePageProperty(pageId, key, swap) {
   if (!saved.ok) throw new Error(`Confluence ${saved.status}`);
 }
 
-export async function morningDigest() {
+export async function morningDigest(event, context) {
+  if (licenceEnded(context, event?.context)) return { posted: false, reason: 'licence inactive' }; // undocumented for scheduled triggers: checked if present
   try { await backfillAnchored(); } catch (e) { console.warn(`floraAnchored backfill: ${e.message}`); } // never blocks the digest
   try { await checkDesigns(); } catch (e) { console.warn(`design check: ${e.message}`); }
   const projects = await savedTeamProjects();
@@ -1720,9 +1730,10 @@ export const handler = resolver.getDefinitions();
 // Slack → Jira. `/decided KAN-9 what was decided` records a Decided comment on the issue. The comment is the app's,
 // and names the paired person in its text, owner and source; an unpaired Slack user gets told how to pair, not guessed.
 const plain = (statusCode, body) => ({ statusCode, headers: { 'Content-Type': ['text/plain'] }, body });
-export async function slackEvents(request) {
+export async function slackEvents(request, context) {
   const check = await verifySlack(request);
   if (!check.ok) return plain(check.status, check.reason);
+  if (licenceEnded(context)) return slackResponse(LICENCE_ENDED); // undocumented for web triggers: checked if present
   const form = parseForm(request.body);
   if (form.payload) return plain(200, ''); // buttons belong to Policy review's trigger
   const m = /^\s*([A-Za-z][A-Za-z0-9_]+-\d+)\s+(.+)$/s.exec(form.text ?? '');
@@ -1781,7 +1792,8 @@ async function recordFromSlack(person, { issueKey, text: typed, teamDomain, chan
 
 // The Rovo action that brings a Slack or meeting decision into the ticket: a Decided comment in the user's own words,
 // posted as the user after Rovo's confirmation step, with the source link kept beside it. Nothing is rephrased.
-export async function recordDecision(payload) {
+export async function recordDecision(payload, context) {
+  if (licenceEnded(context, payload?.context)) return { error: LICENCE_ENDED };
   const input = payload?.inputs ?? payload ?? {};
   const { issueKey, decision, reason, notTaken, sourceUrl } = input;
   if (!issueKey || !decision?.trim()) return { error: 'issueKey and decision are required' };
