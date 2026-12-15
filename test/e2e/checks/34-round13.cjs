@@ -29,7 +29,7 @@ module.exports = [
   } },
   { name: 'r13-04 Not taken in the sample says "5 retries"', route: '?demo=kan15', viewport: LAPTOP, run: async (page, t) => {
     await openDetails(page); // round 38 folds this
-    await t.expectText('.card-decided .row:has(.row-tag:text-is("Not taken"))', '5 retries · a separate webhook budget');
+    await t.expectText('.card-decided:has-text("max 3 retries") .row:has(.row-tag:text-is("Not taken"))', '5 retries · a separate webhook budget'); // round 39: newest decision first, so pick the card by its text
   } },
 ];
 module.exports.push(

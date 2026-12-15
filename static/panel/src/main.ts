@@ -1622,7 +1622,9 @@ async function supersede(decidedId: string, byKey: string, byCommentId: string |
 function supersededCard(item: NonNullable<States['superseded']>[number]): HTMLElement {
   const card = el('details', 'card card-superseded');
   const summary = el('summary', 'small');
-  summary.append(lozenge('Superseded', 'neutral'), ` by `, el('b', 'key', item.supersededBy.key), ` · ${when(item.supersededBy.at)} · ${firstLine(decisionLine(item.text)).slice(0, 80)}`);
+  // A replacement on this same issue never names the issue as its own superseder.
+  const byThisIssue = item.supersededBy.key === issueKey;
+  summary.append(lozenge('Superseded', 'neutral'), ...(byThisIssue ? [' by a later decision here'] : [' by ', el('b', 'key', item.supersededBy.key)]), ` · ${when(item.supersededBy.at)} · ${firstLine(decisionLine(item.text)).slice(0, 80)}`);
   const restore = el('button', 'link', 'Undo'); restore.type = 'button'; restore.addEventListener('click', () => void supersede(item.id, '', null));
   card.append(summary, el('p', 'original-text', item.text));
   const trail = decisionTrail(item);
@@ -2243,10 +2245,13 @@ function paint(): void {
     const concluded = states.concluded[states.concluded.length - 1];
     if (concluded) parts.push(concludedCard(concluded));
     else if (discussion.status?.category === 'done') parts.push(concludeForm());
-    if (states.decided.length) { const decisions = el('div', 'decisions'); decisions.append(section('Carry this forward'), ...states.decided.map((item) => decidedCard(item, states))); parts.push(decisions); }
+    // states.decided is thread order (oldest first); only the newest leads, older ones go under the Next.
+    const [newestDecided, ...earlierDecided] = [...states.decided].reverse();
+    if (newestDecided) { const decisions = el('div', 'decisions'); decisions.append(section('Carry this forward'), decidedCard(newestDecided, states)); parts.push(decisions); }
     const isDone = discussion.status?.category === 'done';
     if (states.next && !concluded && !isDone) parts.push(hero(states.next, states));
     else if (!states.next && !concluded && !isDone) { const g = possibleNext(); if (g) parts.push(g); }
+    if (earlierDecided.length) { const earlier = el('div', 'decisions-earlier'); earlier.append(section('Earlier decisions', earlierDecided.length), ...earlierDecided.map((item) => decidedCard(item, states))); parts.push(earlier); }
     const flags = discussion.policyFlags ?? [];
     const main = el('div', 'main');
     if (discussion.ledger?.differs) main.append(el('p', 'small warn-note', 'The edit history saved on this issue differs from Flora’s record. Showing Flora’s record.'));

@@ -18,11 +18,13 @@ const addRow = ([w, h]) => ({ name: `r38c-01 the Add line on a decision card wra
   await openDetails(page);
   const adds = page.locator('.card-decided .row-add');
   t.expect(await adds.count() >= 2, 'two decision cards have an Add line', await adds.count());
-  await adds.nth(1).hover(); // the Add line shows on hover or focus
+  const tenPercentCard = page.locator('.card-decided:has-text("Start production at 10%")'); // round 39: newest first, so by text not position
+  await tenPercentCard.hover(); // the Add line shows on hover or focus
+  const longestAdd = tenPercentCard.locator('.row-add').first(); // owner · answers · affects · anchors · source · superseded by
   const seen = await overflow(page);
   t.expect(seen.scroll <= seen.W && !seen.over.length, 'nothing runs past the window', seen);
-  const lines = await adds.nth(1).locator('.row-add-links').evaluate((e) => Math.round(e.getBoundingClientRect().height / 22));
-  t.expect(lines >= 2, 'the second card\'s Add line takes more than one line', lines);
+  const lines = await longestAdd.locator('.row-add-links').evaluate((e) => Math.round(e.getBoundingClientRect().height / 22));
+  t.expect(lines >= 2, 'the 10% card\'s six-link Add line takes more than one line', lines);
 } });
 
 const noDangling = ([w, h]) => ({ name: `r38c-15 after Still holds no "·" ends a line at ${w} px`, route: '?demo=prd', viewport: [w, h], run: async (page, t) => {
