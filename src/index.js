@@ -621,27 +621,32 @@ resolver.define('concludedWeek', async () => {
 const MINE_OPEN_JQL = '(assignee = currentUser() OR reporter = currentUser()) AND statusCategory != Done ORDER BY updated DESC';
 const blockersOf = (issue) => linksOf(issue).filter((l) => /blocked by/i.test(l.relation ?? '') && l.category !== 'done');
 const searchMine = () => searchAll(MINE_OPEN_JQL, 'summary,issuelinks,issuetype,updated', { properties: `${PROPERTY},flora-states,${POLICY_FLAGS}`, expand: 'changelog' }).then(withNewestSampleOnly);
-// Each "Try a sample" press makes a new copy of the same thread; Your list and Team keep only the newest copy per project.
+// Each "Try a sample" press makes a new copy of the same thread; Your list, Team and the register keep only the newest copy per project.
 const issueNumber = (key) => Number(key.split('-')[1]);
+// `olderSampleKeys` names the hidden copies, found among the issues and the issues they link to, so no row points at one.
 function withNewestSampleOnly(searched) {
   if (!searched?.issues) return searched;
-  const newestSampleKeyByProject = new Map();
+  const sampleKeys = new Set();
   for (const issue of searched.issues) {
-    if (issue.fields?.summary !== SAMPLE_SUMMARY) continue;
-    const project = issue.key.split('-')[0];
-    const kept = newestSampleKeyByProject.get(project);
-    if (!kept || issueNumber(issue.key) > issueNumber(kept)) newestSampleKeyByProject.set(project, issue.key);
+    if (issue.fields?.summary === SAMPLE_SUMMARY) sampleKeys.add(issue.key);
+    for (const link of linksOf(issue)) if (link.summary === SAMPLE_SUMMARY) sampleKeys.add(link.key);
   }
-  const isOlderSampleCopy = (issue) => issue.fields?.summary === SAMPLE_SUMMARY && newestSampleKeyByProject.get(issue.key.split('-')[0]) !== issue.key;
-  return { ...searched, issues: searched.issues.filter((issue) => !isOlderSampleCopy(issue)) };
+  const newestSampleKeyByProject = new Map();
+  for (const key of sampleKeys) {
+    const project = key.split('-')[0];
+    const kept = newestSampleKeyByProject.get(project);
+    if (!kept || issueNumber(key) > issueNumber(kept)) newestSampleKeyByProject.set(project, key);
+  }
+  const olderSampleKeys = new Set([...sampleKeys].filter((key) => newestSampleKeyByProject.get(key.split('-')[0]) !== key));
+  return { ...searched, issues: searched.issues.filter((issue) => !olderSampleKeys.has(issue.key)), olderSampleKeys };
 }
 // `cap` reads the first issues only (the rows the page shows first); `unreadKeys` names the issues that wait for the second call.
 // Each Blocked comment's keys are read as soon as its issue's comments are in, not after every issue's.
 async function acrossMyIssues(read = commentReader(), loaded = null, commentsRead = () => {}, { searched = searchMine(), cap = Infinity, briefs = briefCache() } = {}) {
-  const { issues: all, error } = await searched;
+  const { issues: all, error, olderSampleKeys = new Set() } = await searched;
   if (error) { commentsRead(); return { rows: [], error: `${error} searching your issues` }; }
   const issues = all.slice(0, cap);
-  const chains = new Map(all.map((issue) => [issue.key, blockersOf(issue).map((b) => b.key)]));
+  const chains = new Map(all.map((issue) => [issue.key, blockersOf(issue).map((b) => b.key).filter((k) => !olderSampleKeys.has(k))]));
   const unread = [];
   const read1 = await Promise.all(issues.map(async (issue) => {
     try {
@@ -660,7 +665,7 @@ async function acrossMyIssues(read = commentReader(), loaded = null, commentsRea
   const perIssue = read1.filter(Boolean).map(({ issue, s }) => {
     try {
       // One blocker list (issueBlockers): with a Jira link, every blocker goes on the link's row, comment-named ones too.
-      const blockers = issueBlockers({ self: issue.key, links: linksOf(issue), blocked: s.blocked, isDone, isKnown });
+      const blockers = issueBlockers({ self: issue.key, links: linksOf(issue), blocked: s.blocked, isDone, isKnown }).filter((b) => !olderSampleKeys.has(b.key)); // never a hidden sample copy
       const likely = likelyAnswers(s);
       const item = (id, kind, c, rank, waitingOn = null) => ({ ref: `${issue.key}|${id}`, issueKey: issue.key, summary: issue.fields?.summary ?? '', kind, text: firstLine(c.text), who: c.author, since: c.created, rank, waitingOn });
       // A Jira link heads the issue with the same words as Team ("blocked by KAN-8 · root PAY-398"), over its Next step
@@ -763,13 +768,14 @@ resolver.define('teamBlocked', async ({ payload, context }) => {
 // `publicOnly`: the digest goes to a channel, so restricted comments and issues under a security level are left out.
 async function stuckReport(projects, { client = api.asUser(), meId = null, publicOnly = false } = {}) {
   const jql = `project in (${projects.join(',')}) AND ${STUCK_JQL}`;
-  const { issues, error, more } = withNewestSampleOnly(await searchAll(jql, 'summary,assignee,issuelinks,project,security', { expand: 'changelog', client }));
+  const { issues, error, more, olderSampleKeys } = withNewestSampleOnly(await searchAll(jql, 'summary,assignee,issuelinks,project,security', { expand: 'changelog', client }));
   if (error) return { rows: [], roots: [], error: `${error} searching ${projects.join(', ')}` };
+  const isShownKey = (key) => !olderSampleKeys.has(key); // a blocker that is a hidden sample copy is dropped, never named
   const read = commentReader(5, client);
   const shown = publicOnly ? issues.filter((issue) => !issue.fields?.security) : issues;
   const found = (await Promise.all(shown.map(async (issue) => {
     try {
-      const blockers = blockersOf(issue);
+      const blockers = blockersOf(issue).filter((b) => isShownKey(b.key));
       const comments = await read(issue.key);
       const s = publicOnly ? publicStatesOf(comments, overlayOf(issue), issue.key) : statesOf(comments, overlayOf(issue), issue.key);
       if (!blockers.length && !s.blocked.length) return null;
@@ -782,10 +788,10 @@ async function stuckReport(projects, { client = api.asUser(), meId = null, publi
   const isDone = (k) => done.has(k);
   // Every Blocked comment counts, as on the panel: the newest one still waiting speaks for the row.
   const kept = found.map(({ issue, blocked, linkedAt, nextAt, ...r }) => {
-    const blockedBy = issueBlockers({ self: r.key, links: linksOf(issue), blocked, isDone }).map((b) => b.key);
+    const blockedBy = issueBlockers({ self: r.key, links: linksOf(issue), blocked, isDone }).map((b) => b.key).filter(isShownKey);
     if (r.linked) return { ...r, blockedBy, since: linkedAt ?? blocked.at(-1)?.created ?? nextAt };
     const stuck = [...blocked].reverse().find((b) => !blockerCleared(b.text, isDone, r.key));
-    return stuck ? { ...r, blockedBy: blockedBy.length ? blockedBy : namedKeys(stuck.text, r.key), why: firstLine(stuck.text), since: stuck.created ?? null } : null;
+    return stuck ? { ...r, blockedBy: blockedBy.length ? blockedBy : namedKeys(stuck.text, r.key).filter(isShownKey), why: firstLine(stuck.text), since: stuck.created ?? null } : null;
   }).filter(Boolean);
   const chains = new Map(kept.map((r) => [r.key, r.blockedBy]));
   // A linked row says the same line as Your list: the direct blocker, and the root when the chain runs further.
@@ -1533,7 +1539,7 @@ resolver.define('decisionRegister', async ({ payload }) => {
   try { projects = await projectsFor(me, payload?.projects); } catch (e) { return { projects: [], rows: [], error: e.message }; }
   if (!projects.length) return { projects, rows: [] };
   const jql = `project in (${projects.join(',')}) AND (floraDecided > 0 OR comment ~ "\\"Decided:\\"") ORDER BY updated DESC`;
-  const { issues, error, more } = await searchAll(jql, 'summary,project,issuetype', { cap: 200 });
+  const { issues, error, more } = withNewestSampleOnly(await searchAll(jql, 'summary,project,issuetype', { cap: 200 }));
   if (error) return { projects, rows: [], error: `${error} searching ${projects.join(', ')}` };
   const read = commentReader();
   const run = limiter();

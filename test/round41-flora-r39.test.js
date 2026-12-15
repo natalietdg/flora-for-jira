@@ -83,4 +83,37 @@ describe('3 · Team, stuck next steps (verify round)', () => {
     const { rows } = await call('teamBlocked', { projects: ['KAN'], save: true });
     expect(rows.map((r) => r.key).sort()).toEqual(['KAN-38', 'KAN-4']);
   });
+
+  it('a row blocked by a hidden older sample copy never names it (KAN-6 "blocked by KAN-7" live)', async () => {
+    const linkedTo = (key, summary, blocker, blockerSummary) => ({ ...issue(key, summary), changelog: { histories: [] },
+      fields: { ...issue(key, summary).fields, assignee: null, issuelinks: [{ type: { inward: 'is blocked by', outward: 'blocks' }, inwardIssue: { key: blocker, fields: { summary: blockerSummary, status: { statusCategory: { key: 'new' } } } } }] } });
+    jira.search = (jql) => (/project in \(KAN\)/.test(jql)
+      ? [linkedTo('KAN-6', 'Webhook retries', 'KAN-7', SAMPLE_SUMMARY), linkedTo('KAN-38', SAMPLE_SUMMARY, 'KAN-36', 'Webhook retries')] : []);
+    const team = await call('teamBlocked', { projects: ['KAN'], save: true });
+    expect(team.rows.map((r) => r.key)).toEqual(['KAN-38']);
+    expect(JSON.stringify(team)).not.toContain('KAN-7');
+  });
 });
+
+describe('5 · Your list (verify round 3)', () => {
+  it('a Your list row blocked by a hidden older sample copy never names it', async () => {
+    const linkedTo = (key, summary, blocker, blockerSummary) => ({ ...issue(key, summary), fields: { ...issue(key, summary).fields,
+      issuelinks: [{ type: { inward: 'is blocked by', outward: 'blocks' }, inwardIssue: { key: blocker, fields: { summary: blockerSummary, status: { statusCategory: { key: 'new' } } } } }] } });
+    jira.issues['KAN-36'] = issue('KAN-36', 'Webhook retries');
+    searchMineReturns([linkedTo('KAN-6', 'Webhook retries', 'KAN-7', SAMPLE_SUMMARY), linkedTo('KAN-38', SAMPLE_SUMMARY, 'KAN-36', 'Webhook retries')]);
+    const yourList = await yourListRows();
+    expect(JSON.stringify(yourList)).not.toContain('KAN-7');
+  });
+});
+
+describe('4 · Decision register (verify round 3)', () => {
+  it('lists decisions from the newest sample copy only (KAN-29, KAN-33 live)', async () => {
+    const copies = ['KAN-29', 'KAN-33', 'KAN-38'];
+    for (const key of copies) jira.comments[key] = [comment('c1', 'nat', 'Natalie', 4, '**Decided:** start production at 10%. Not taken: 1%.')];
+    jira.comments['KAN-2'] = [comment('c1', 'nat', 'Natalie', 4, '**Decided:** webhook retries get their own budget')];
+    jira.search = (jql) => (/project in \(KAN\)/.test(jql) ? [...copies.map((k) => issue(k, SAMPLE_SUMMARY)), issue('KAN-2', 'Webhook retries')] : []);
+    const { rows } = await call('decisionRegister', { projects: ['KAN'] });
+    expect([...new Set(rows.map((r) => r.key))].sort()).toEqual(['KAN-2', 'KAN-38']);
+  });
+});
+
