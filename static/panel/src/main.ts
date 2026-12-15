@@ -2,7 +2,7 @@
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, dayMonthYear, decidedUsage, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, decisionAnchorHits, decisionInstead, NO_DECISION_INSTEAD, ownState, replacesLead, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, decisionLine, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { STATE_WORDS, dayMonthYear, decidedUsage, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, decisionAnchorHits, decisionInstead, NO_DECISION_INSTEAD, ownState, replacesLead, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, cutAtWord, decisionLine, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
 import { SAMPLE_ANSWERS, SAMPLE_ANCHORS, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_SUMMARY, sampleComments, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
@@ -1619,12 +1619,13 @@ async function supersede(decidedId: string, byKey: string, byCommentId: string |
   if (demo()) { const map = (discussion.overlay.supersededBy ??= {}); rememberEdit(decidedId, 'Superseded', map[decidedId]?.key, byKey || null); if (byKey) map[decidedId] = { key: byKey, commentId: byCommentId, by: discussion.me.displayName, at: new Date().toISOString() }; else delete map[decidedId]; render(); return; }
   applyOverlay((await invoke('supersede', { issueKey, decidedId, byKey, byCommentId })) as { overlay?: Overlay; error?: string });
 }
+const SUPERSEDED_LINE_MAX = 140; // fits the sample's longest decision whole; longer ones end at a word
 function supersededCard(item: NonNullable<States['superseded']>[number]): HTMLElement {
   const card = el('details', 'card card-superseded');
   const summary = el('summary', 'small');
   // A replacement on this same issue never names the issue as its own superseder.
   const byThisIssue = item.supersededBy.key === issueKey;
-  summary.append(lozenge('Superseded', 'neutral'), ...(byThisIssue ? [' by a later decision here'] : [' by ', el('b', 'key', item.supersededBy.key)]), ` · ${when(item.supersededBy.at)} · ${firstLine(decisionLine(item.text)).slice(0, 80)}`);
+  summary.append(lozenge('Superseded', 'neutral'), ...(byThisIssue ? [' by a later decision here'] : [' by ', el('b', 'key', item.supersededBy.key)]), ` · ${when(item.supersededBy.at)} · ${cutAtWord(firstLine(decisionLine(item.text)), SUPERSEDED_LINE_MAX)}`);
   const restore = el('button', 'link', 'Undo'); restore.type = 'button'; restore.addEventListener('click', () => void supersede(item.id, '', null));
   card.append(summary, el('p', 'original-text', item.text));
   const trail = decisionTrail(item);

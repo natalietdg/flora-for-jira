@@ -14,6 +14,7 @@ const issue = (key, summary = `${key} work`, properties = {}) => ({ key, fields:
 const MINE = '(assignee = currentUser() OR reporter = currentUser()) AND statusCategory != Done';
 // Your list as the page builds it (main.ts listSection) from the myFocus resolver.
 const yourListRows = async () => { const { across, waiting } = await call('myFocus'); return myList(across, waiting); };
+const issueNumber = (key) => Number(key.split('-')[1]);
 const searchMineReturns = (issues) => { jira.search = (jql) => (jql.includes(MINE) ? issues : []); };
 beforeEach(() => { resetFake(); jira.me = { accountId: 'nat', displayName: 'Natalie' }; });
 
@@ -70,5 +71,16 @@ describe('2 · My focus', () => {
   it('the sample decision\'s Anchor changed row is the decision line, without its clauses (KAN-33 live: "…Not tak")', () => {
     const sampleDecision = sampleComments().find((c) => c.text.startsWith('**Decided:** max 3 retries')).text;
     expect(decisionLine(sampleDecision)).toBe('max 3 retries, exponential backoff starting at 2s, and webhook retries share the same budget');
+  });
+});
+
+describe('3 · Team, stuck next steps (verify round)', () => {
+  it('Team keeps one sample copy per project, the newest (KAN-19/23/29/33/38 live)', async () => {
+    const copies = ['KAN-19', 'KAN-23', 'KAN-29', 'KAN-33', 'KAN-38'];
+    const blockedBy = (key, summary) => ({ ...issue(key, summary), changelog: { histories: [] },
+      fields: { ...issue(key, summary).fields, assignee: null, issuelinks: [{ type: { inward: 'is blocked by', outward: 'blocks' }, inwardIssue: { key: `KAN-${issueNumber(key) - 2}`, fields: { status: { statusCategory: { key: 'new' } } } } }] } });
+    jira.search = (jql) => (/project in \(KAN\)/.test(jql) ? [...copies.map((k) => blockedBy(k, SAMPLE_SUMMARY)), blockedBy('KAN-4', 'Webhook retries')] : []);
+    const { rows } = await call('teamBlocked', { projects: ['KAN'], save: true });
+    expect(rows.map((r) => r.key).sort()).toEqual(['KAN-38', 'KAN-4']);
   });
 });

@@ -7,7 +7,7 @@ import api, { getAppContext, route } from '@forge/api';
 import { randomUUID } from 'node:crypto';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
-import { ALERT_MARK, MENTION_QUOTE_CHARS, anchorVerb, capital, decisionLine, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, decisionInstead, NO_DECISION_INSTEAD, replacesLead, digestSignature, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, ownerMentions, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withPeople } from './states.js';
+import { ALERT_MARK, MENTION_QUOTE_CHARS, anchorVerb, capital, cutAtWord, decisionLine, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, decisionInstead, NO_DECISION_INSTEAD, replacesLead, digestSignature, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, ownerMentions, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withPeople } from './states.js';
 import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_FOLLOWUP_TAGGED, SAMPLE_NEXT_OWNER, isSampleFollowup, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
 import { appendLedger, ledgerState, readLedger, rewriteLedger, sha256 } from './ledger.js';
 import { FORMER_USER, forgetPerson, placesOf, rememberPerson, replacePerson, reportPeople, savePerson } from './privacy.js';
@@ -39,13 +39,7 @@ resolver.define = (name, fn) => defineResolver(name, async (req) => {
 
 // One line per event for the Slack channel: the issue, the state word, the first line of the comment, who. Posted after the write.
 const FIRST_LINE_MAX = 200;
-// A long line is cut at the last space before the limit and ends in "…", never mid-word ("Not tak").
-const firstLine = (markdown) => {
-  const line = markdown.replace(/\*\*/g, '').split('\n')[0].trim();
-  if (line.length <= FIRST_LINE_MAX) return line;
-  const lastSpace = line.lastIndexOf(' ', FIRST_LINE_MAX - 1);
-  return `${line.slice(0, lastSpace > 0 ? lastSpace : FIRST_LINE_MAX - 1).trimEnd()}…`;
-};
+const firstLine = (markdown) => cutAtWord(markdown.replace(/\*\*/g, '').split('\n')[0].trim(), FIRST_LINE_MAX);
 const slackIssue = (issueKey) => siteLink(`/browse/${issueKey}`, issueKey);
 const FIGMA_TOKEN = 'figma'; // secret: a Figma personal access token with file_content:read and file_versions:read
 const FIGMA_LAST_CHECK = 'figma-last-check'; // { at, checked, files, error } from the last morning run
@@ -627,7 +621,7 @@ resolver.define('concludedWeek', async () => {
 const MINE_OPEN_JQL = '(assignee = currentUser() OR reporter = currentUser()) AND statusCategory != Done ORDER BY updated DESC';
 const blockersOf = (issue) => linksOf(issue).filter((l) => /blocked by/i.test(l.relation ?? '') && l.category !== 'done');
 const searchMine = () => searchAll(MINE_OPEN_JQL, 'summary,issuelinks,issuetype,updated', { properties: `${PROPERTY},flora-states,${POLICY_FLAGS}`, expand: 'changelog' }).then(withNewestSampleOnly);
-// Each "Try a sample" press makes a new copy of the same thread; My focus keeps only the newest copy per project.
+// Each "Try a sample" press makes a new copy of the same thread; Your list and Team keep only the newest copy per project.
 const issueNumber = (key) => Number(key.split('-')[1]);
 function withNewestSampleOnly(searched) {
   if (!searched?.issues) return searched;
@@ -769,7 +763,7 @@ resolver.define('teamBlocked', async ({ payload, context }) => {
 // `publicOnly`: the digest goes to a channel, so restricted comments and issues under a security level are left out.
 async function stuckReport(projects, { client = api.asUser(), meId = null, publicOnly = false } = {}) {
   const jql = `project in (${projects.join(',')}) AND ${STUCK_JQL}`;
-  const { issues, error, more } = await searchAll(jql, 'summary,assignee,issuelinks,project,security', { expand: 'changelog', client });
+  const { issues, error, more } = withNewestSampleOnly(await searchAll(jql, 'summary,assignee,issuelinks,project,security', { expand: 'changelog', client }));
   if (error) return { rows: [], roots: [], error: `${error} searching ${projects.join(', ')}` };
   const read = commentReader(5, client);
   const shown = publicOnly ? issues.filter((issue) => !issue.fields?.security) : issues;

@@ -21,7 +21,7 @@ const ISSUE = { siteUrl: 'https://x.atlassian.net', accountId: 'nat', extension:
 const C = (id, minute, markdown) => ({ id, author: 'Natalie', authorId: 'nat', authorType: 'atlassian', created: `2026-12-05T10:${String(minute).padStart(2, '0')}:00.000Z`, markdown, mentions: [] });
 // KAN-38 as walked: max 3 retries, then 10%, then a Next, then Doesn't hold replaced max 3 with max 5 on this issue.
 const COMMENTS = [
-  C('d1', 1, '**Decided:** max 3 retries'),
+  C('d1', 1, '**Decided:** max 3 retries, exponential backoff starting at 2s, and webhook retries share the same budget. Because: the partner allows 10 requests a second per key.'),
   C('t1', 3, '**Decided:** start production at 10%. Not taken: 1%.'),
   C('n1', 4, '**Next:** roll the flag to 10% once KAN-36 is merged'),
   C('d2', 6, '**Decided:** max 5 retries'),
@@ -52,5 +52,11 @@ module.exports = [
     await page.waitForSelector('.card-superseded');
     await t.expectText('.card-superseded > summary', 'by a later decision here');
     await t.expectNoText('.card-superseded > summary', 'by KAN-38');
+  } },
+  { name: 'r39-03 the superseded line ends at the decision\'s last word, never mid-sentence ("…share the", KAN-38)', route: '', viewport: LAPTOP, run: async (page, t, ctx) => {
+    await open(page, ctx);
+    await page.waitForSelector('.card-superseded');
+    await t.expectText('.card-superseded > summary', 'webhook retries share the same budget');
+    await t.expectNoText('.card-superseded > summary', 'Because');
   } },
 ];

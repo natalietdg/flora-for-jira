@@ -523,6 +523,13 @@ export const withoutClauses = (text) => ['because', 'not taken', 'spec said'].re
 // bold, a repeated "Decided:" and one closing period are taken off. A decision written only as clauses keeps its first line.
 const REPEATED_DECIDED = /^(?:decided|decision|decide)\s*:+\s*/i;
 const plainDecisionLine = (text) => String(text ?? '').replace(/\*\*/g, '').split('\n')[0].trim().replace(REPEATED_DECIDED, '').replace(/(?<!\.)\.$/, '').trim();
+// A line longer than `max` is cut at the last space before it and ends in "…", never mid-word ("…share the").
+/** @param {string} line @param {number} max */
+export function cutAtWord(line, max) {
+  if (line.length <= max) return line;
+  const lastSpace = line.lastIndexOf(' ', max - 1);
+  return `${line.slice(0, lastSpace > 0 ? lastSpace : max - 1).trimEnd()}…`;
+}
 /** @param {string} text a decision's text or whole comment */
 export function decisionLine(text) {
   const own = String(text ?? '').replace(LABEL, '');
