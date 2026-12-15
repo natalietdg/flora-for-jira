@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { kvs, WhereConditions } from '@forge/kvs'; // named: the default import is undefined once bundled
 import { adfToMarkdown, labelParagraph, unlabelParagraph } from './adf.js';
 import { ALERT_MARK, MENTION_QUOTE_CHARS, anchorVerb, capital, cutAtWord, decisionLine, decidedUsage, blockedSince, dayMonthYear, ownerInText, ownState, alertKey, anchorAlerts, anchorEvidence, anchorHits, answersOf, blockedKeys, blockerCleared, blockerText, clauseOf, decisionInstead, NO_DECISION_INSTEAD, replacesLead, digestSignature, digestText, glanceStatus, historyLine, holderOf, issueBlockers, likelyAnswers, pageChangeText, latestPageFlags, mirrorDiffers, myList, needsReview, ownerMentions, prReviewRows, projectAnchorHits, quietFollowup, recorderOf, reviewRow, rootBlockers, rootOf, slackPermalink, sortTeam, stateIndex, statesOf, statusSince, stepSentence, waitingOn, withPeople } from './states.js';
-import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_FOLLOWUP_TAGGED, SAMPLE_NEXT_OWNER, isSampleFollowup, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY } from './sample.js';
+import { commentBody, sampleComments, sampleUnmarked, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_FOLLOWUP_TAGGED, SAMPLE_NEXT_OWNER, isSampleFollowup, SAMPLE_ANCHORS, SAMPLE_ANSWERS, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY, UNMARKED_SUMMARY, PARTNER_SUMMARY, samplePartnerThread } from './sample.js';
 import { appendLedger, ledgerState, readLedger, rewriteLedger, sha256 } from './ledger.js';
 import { FORMER_USER, forgetPerson, placesOf, rememberPerson, replacePerson, reportPeople, savePerson } from './privacy.js';
 import { designChange, FINGERPRINT_VERSION, figmaLinks, frameFingerprint } from './figma.js';
@@ -623,21 +623,23 @@ const blockersOf = (issue) => linksOf(issue).filter((l) => /blocked by/i.test(l.
 const searchMine = () => searchAll(MINE_OPEN_JQL, 'summary,issuelinks,issuetype,updated', { properties: `${PROPERTY},flora-states,${POLICY_FLAGS}`, expand: 'changelog' }).then(withNewestSampleOnly);
 // Each "Try a sample" press makes a new copy of the same thread; Your list, Team and the register keep only the newest copy per project.
 const issueNumber = (key) => Number(key.split('-')[1]);
+// Every issue one press makes counts as part of the sample: per project and per summary only the newest copy shows.
 // `olderSampleKeys` names the hidden copies, found among the issues and the issues they link to, so no row points at one.
 function withNewestSampleOnly(searched) {
   if (!searched?.issues) return searched;
-  const sampleKeys = new Set();
+  const familySummaryByKey = new Map();
+  const note = (key, summary) => { if (SAMPLE_FAMILY_SUMMARIES.includes(summary)) familySummaryByKey.set(key, summary); };
   for (const issue of searched.issues) {
-    if (issue.fields?.summary === SAMPLE_SUMMARY) sampleKeys.add(issue.key);
-    for (const link of linksOf(issue)) if (link.summary === SAMPLE_SUMMARY) sampleKeys.add(link.key);
+    note(issue.key, issue.fields?.summary);
+    for (const link of linksOf(issue)) note(link.key, link.summary);
   }
-  const newestSampleKeyByProject = new Map();
-  for (const key of sampleKeys) {
-    const project = key.split('-')[0];
-    const kept = newestSampleKeyByProject.get(project);
-    if (!kept || issueNumber(key) > issueNumber(kept)) newestSampleKeyByProject.set(project, key);
+  const copyOf = (key) => `${key.split('-')[0]}|${familySummaryByKey.get(key)}`; // project and summary
+  const newestKeyByCopy = new Map();
+  for (const key of familySummaryByKey.keys()) {
+    const kept = newestKeyByCopy.get(copyOf(key));
+    if (!kept || issueNumber(key) > issueNumber(kept)) newestKeyByCopy.set(copyOf(key), key);
   }
-  const olderSampleKeys = new Set([...sampleKeys].filter((key) => newestSampleKeyByProject.get(key.split('-')[0]) !== key));
+  const olderSampleKeys = new Set([...familySummaryByKey.keys()].filter((key) => newestKeyByCopy.get(copyOf(key)) !== key));
   return { ...searched, issues: searched.issues.filter((issue) => !olderSampleKeys.has(issue.key)), olderSampleKeys };
 }
 // `cap` reads the first issues only (the rows the page shows first); `unreadKeys` names the issues that wait for the second call.
@@ -1784,7 +1786,8 @@ async function finishedSample(projectKey) {
   return null;
 }
 const KEYS_SUMMARY = 'Idempotency keys';
-const SEED_TOTAL = 5 + sampleComments().length + 2 + 1 + sampleUnmarked().length; // issues, link and spec page, thread, picks and follow-up, unmarked issue and its thread
+const SAMPLE_FAMILY_SUMMARIES = [SAMPLE_SUMMARY, DEPENDENT_SUMMARY, KEYS_SUMMARY, UNMARKED_SUMMARY, PARTNER_SUMMARY];
+const SEED_TOTAL = 5 + 2 + samplePartnerThread().length + sampleComments().length + 2 + 1 + sampleUnmarked().length; // issues, link and spec page, partner issue, its link and thread, thread, picks and follow-up, unmarked issue and its thread
 // The sample's spec page: it names the sample's issues, so its line counts the decisions the thread posts after it.
 // The rollout section says what the thread later decides against (5 retries, own webhook budget, 1%).
 const SPEC_TITLE = 'Payout retries spec';
@@ -1873,6 +1876,20 @@ async function seedStep(projectKey, spaceId = null) {
   // The thread's earlier blocker, already shipped: a real issue moved to Done, so nothing names a key the site lacks.
   if (!job.keys) { job.keys = await create(KEYS_SUMMARY, plainDoc('Idempotency keys for payout retries. Created by Flora as a sample blocker, already done.')); await moveToDone(job.keys); await save(); }
   done += 1;
+  // "Webhook retries" waits on the partner issue, which holds its own decision and Next: a second stuck row whose blocker
+  // shows, and a second issue in the register. Linked before the thread, so the dependent is still older than the decision.
+  if (!job.partner) { job.partner = await create(PARTNER_SUMMARY, plainDoc('Confirm the partner rate limit before retries ship. Created by Flora as a sample blocker.')); await save(); }
+  done += 1;
+  if (!job.partnerLinked) { await post(route`/rest/api/3/issueLink`, { type: { name: 'Blocks' }, inwardIssue: { key: job.partner }, outwardIssue: { key: job.dependent } }, `linking ${job.dependent} to ${job.partner}`); job.partnerLinked = true; await save(); }
+  done += 1;
+  const partnerThread = samplePartnerThread();
+  const partnerPosted = (await readComments(job.partner)).length;
+  done += Math.min(partnerPosted, partnerThread.length);
+  for (let i = partnerPosted; i < partnerThread.length; i += 1) {
+    if (!inTime()) return more();
+    await post(route`/rest/api/3/issue/${job.partner}/comment`, { body: commentBody(partnerThread[i]) }, `adding a comment to ${job.partner}`);
+    done += 1;
+  }
   if (!job.key) { job.key = await create(SAMPLE_SUMMARY, SAMPLE_DESCRIPTION); await save(); }
   done += 1;
   const { key, dependent, keys } = job;
@@ -1938,7 +1955,7 @@ async function seedStep(projectKey, spaceId = null) {
     await post(route`/rest/api/3/issue/${job.unmarked}/comment`, { body: commentBody(plainThread[i]) }, `adding a comment to ${job.unmarked}`);
     done += 1;
   }
-  const finished = { key, dependent, unmarked: job.unmarked, page: job.page ?? null };
+  const finished = { key, dependent, partner: job.partner, unmarked: job.unmarked, page: job.page ?? null };
   await kvs.set(finishedSampleKey(projectKey), finished);
   await kvs.delete(seedKey(projectKey));
   return { ...finished, progress: { done, total: SEED_TOTAL } };

@@ -217,7 +217,7 @@ describe('the sample seed fits the time limit and finishes a partial sample', ()
     expect(thread(result.key)).toHaveLength(41);
     expect(Object.values(jira.properties[`${result.key}/petal-overlay`].anchors)[0].items).toEqual(['MAX_RETRIES']);
     expect(thread(result.unmarked)).toHaveLength(sampleUnmarked().length);
-    expect(jira.created).toBe(4); // dependent, Idempotency keys (Done), sample, unmarked
+    expect(jira.created).toBe(5); // dependent, Idempotency keys (Done), partner, sample, unmarked
   });
 
   it('finishes a sample a timed-out seed left behind, with no duplicate issues or comments', async () => {
@@ -247,9 +247,9 @@ describe('a seed cut off after its picks were saved', () => {
     jira.search = (jql) => (jql.includes(SAMPLE_SUMMARY) ? [{ key: 'KAN-15', fields: jira.issues['KAN-15'].fields, properties: { 'petal-overlay': jira.properties['KAN-15/petal-overlay'] } }] : []);
     let result = { more: true };
     for (let n = 0; n < 5 && result.more; n += 1) result = await call('seedSample', { projectKey: 'KAN' });
-    expect([result.key, jira.comments['KAN-15'].length, jira.created]).toEqual(['KAN-15', 41, 16]); // only the unmarked sample is new
+    expect([result.key, jira.comments['KAN-15'].length, jira.created]).toEqual(['KAN-15', 41, 17]); // only the partner issue and the unmarked sample are new
     result = await call('seedSample', { projectKey: 'KAN' });
-    expect([result.key, result.reused, jira.created]).toEqual(['KAN-15', true, 16]); // round 38: the next press points to the sample, no duplicate
+    expect([result.key, result.reused, jira.created]).toEqual(['KAN-15', true, 17]); // round 38: the next press points to the sample, no duplicate
     expect((await call('finishedSample', { projectKey: 'KAN' })).key).toBe('KAN-15'); // and a reload finds it
     delete jira.issues['KAN-15'];
     expect(await call('finishedSample', { projectKey: 'KAN' })).toBeNull(); // a deleted sample can be made again

@@ -232,7 +232,7 @@ describe('sample seeding', () => {
   it('two presses at once make one sample, and both end on it', async () => {
     fresh();
     const [a, b] = await Promise.all([seedUntilDone(), seedUntilDone()]);
-    expect(Object.keys(jira.issues)).toHaveLength(4); // dependent, blocker, sample, unmarked
+    expect(Object.keys(jira.issues)).toHaveLength(5); // dependent, blocker, partner, sample, unmarked
     expect(Object.keys(jira.pages)).toHaveLength(1);
     expect(a.key).toBe(b.key);
     expect(plain['seedClaim:KAN']).toBeUndefined();

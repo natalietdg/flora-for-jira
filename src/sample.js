@@ -71,6 +71,16 @@ export function sampleUnmarked() {
   ];
 }
 
+// The third sample issue: "Webhook retries" waits on it, and it holds its own decision, so Team, Your list and the
+// register each show more than the main thread.
+export const PARTNER_SUMMARY = 'Confirm the partner rate limit';
+export function samplePartnerThread() {
+  return [
+    '**Decided:** retries stay under the partner limit of 10 requests a second per key. Because: the partner confirmed the limit by email. Not taken: asking the partner for a higher limit.',
+    '**Next:** send the partner the retry schedule so they can confirm it fits.',
+  ];
+}
+
 // Forty comments, authors rotating, six hours apart for the first ten and two hours apart after that.
 // `blockerKey` is the sample's real "Webhook retries" issue, so the thread names the key Jira links to.
 // `keysKey` is the real, Done "Idempotency keys" issue, so the thread's earlier blocker clears instead of naming a ghost.

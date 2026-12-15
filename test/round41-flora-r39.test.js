@@ -117,3 +117,45 @@ describe('4 · Decision register (verify round 3)', () => {
   });
 });
 
+
+describe('6 · Try a sample makes a few linked issues (verify round 4)', () => {
+  const PARTNER = 'Confirm the partner rate limit';
+  const linkedTo = (key, summary, blocker, blockerSummary) => ({ ...issue(key, summary), changelog: { histories: [] },
+    fields: { ...issue(key, summary).fields, assignee: null, issuelinks: [{ type: { inward: 'is blocked by', outward: 'blocks' }, inwardIssue: { key: blocker, fields: { summary: blockerSummary, status: { statusCategory: { key: 'new' } } } } }] } });
+
+  it('one press creates the partner issue, links "Webhook retries" to it, and posts its decision and Next', async () => {
+    jira.keepPosts = true;
+    let result = await call('seedSample', { projectKey: 'KAN' });
+    for (let n = 0; n < 10 && result.more; n += 1) result = await call('seedSample', { projectKey: 'KAN' });
+    expect(result.error).toBeUndefined();
+    const keyOf = (summary) => Object.values(jira.issues).find((i) => i.fields.summary === summary)?.key;
+    const partner = keyOf(PARTNER);
+    expect(partner).toBeTruthy();
+    expect(jira.issues[keyOf('Webhook retries')].fields.issuelinks.map((l) => l.inwardIssue.key)).toContain(partner);
+    const posted = (jira.comments[partner] ?? []).map((c) => JSON.stringify(c.body));
+    expect(posted.some((b) => b.includes('Decided:'))).toBe(true);
+    expect(posted.some((b) => b.includes('Next:'))).toBe(true);
+  });
+
+  it('Team hides an older copy of any sample issue, not only the main thread (old "Webhook retries" KAN-2)', async () => {
+    jira.search = (jql) => (/project in \(KAN\)/.test(jql) ? [
+      linkedTo('KAN-2', 'Webhook retries', 'KAN-1', 'Ledger fix'),
+      linkedTo('KAN-36', 'Webhook retries', 'KAN-37', PARTNER),
+      linkedTo('KAN-38', SAMPLE_SUMMARY, 'KAN-36', 'Webhook retries'),
+    ] : []);
+    const { rows } = await call('teamBlocked', { projects: ['KAN'], save: true });
+    expect(rows.map((r) => r.key).sort()).toEqual(['KAN-36', 'KAN-38']);
+    expect(rows.find((r) => r.key === 'KAN-36').blockedBy).toEqual(['KAN-37']); // the blocker is a shown issue
+  });
+
+  it('the register shows the newest sample and the newest partner issue, three decisions across two issues', async () => {
+    const decided = (key, text) => { jira.comments[key] = [comment(`${key}-d`, 'nat', 'Natalie', 4, `**Decided:** ${text}`)]; };
+    jira.comments['KAN-38'] = [comment('d1', 'nat', 'Natalie', 4, '**Decided:** max 3 retries'), comment('d2', 'nat', 'Natalie', 5, '**Decided:** start production at 10%')];
+    decided('KAN-37', 'retries stay under the partner limit');
+    decided('KAN-12', 'retries stay under the partner limit');
+    jira.search = (jql) => (/project in \(KAN\)/.test(jql) ? [issue('KAN-38', SAMPLE_SUMMARY), issue('KAN-37', PARTNER), issue('KAN-12', PARTNER)] : []);
+    const { rows } = await call('decisionRegister', { projects: ['KAN'] });
+    expect(rows).toHaveLength(3);
+    expect([...new Set(rows.map((r) => r.key))].sort()).toEqual(['KAN-37', 'KAN-38']);
+  });
+});

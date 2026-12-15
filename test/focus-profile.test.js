@@ -27,10 +27,11 @@ beforeEach(() => {
   resetFake();
   jira.me = { accountId: 'nat', displayName: 'Natalie' };
   const thread = sampleComments('KAN-14');
+  // Even rows are not sample issues, so each counts; odd rows are copies of the sample thread.
   const issues = Array.from({ length: ISSUES }, (_, i) => {
     const key = `KAN-${i + 1}`;
     jira.comments[key] = i % 2 ? thread.map((c, n) => comment(`c${n}`, 'nat', 'Natalie', 4, c.text)) : [comment('c1', 'nat', 'Natalie', 4, 'plain note')];
-    return { id: String(10000 + i), key, fields: { summary: i % 2 ? 'Retry failed payouts automatically' : 'Webhook retries', issuelinks: [], issuetype: { name: 'Task' }, status: { name: 'To Do', statusCategory: { key: 'new' } } }, properties: {} };
+    return { id: String(10000 + i), key, fields: { summary: i % 2 ? 'Retry failed payouts automatically' : `Ledger export ${i}`, issuelinks: [], issuetype: { name: 'Task' }, status: { name: 'To Do', statusCategory: { key: 'new' } } }, properties: {} };
   });
   jira.search = () => issues;
   jira.delayMs = DELAY;
