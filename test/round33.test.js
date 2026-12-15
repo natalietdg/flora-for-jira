@@ -29,7 +29,7 @@ describe('FB1 · the sample creates a spec page naming its issues, in the first 
     expect(page.storage).toContain(`/browse/${result.dependent}`);
     const line = await index.prdState(result.page.id);
     expect(line.keys).toEqual([result.key, result.dependent]);
-    expect(line.title).toBe('Since v1: 2 decisions');
+    expect(line.title).toBe('Since v1: 2 decisions (1 against the spec)');
   });
   it('uses the space the user names before any recent one', async () => {
     jira.spaces = { recent: ['22'], writable: ['22', '77'] };
@@ -45,7 +45,7 @@ describe('FB1 · the sample creates a spec page naming its issues, in the first 
   });
   it('the panel shows the page link or the reason', () => {
     const main = read('static/panel/src/main.ts');
-    expect(main).toContain("'its spec page ↗'");
+    expect(main).toContain("'the sample spec page ↗'"); // round 38: the line leads with the page
     expect(main).toContain('made.page?.error');
   });
 });

@@ -26,9 +26,7 @@ const CLAIMS = [
   { claim: 'Recorded by', needs: [['states', "['Recorded by', 'recordedBy']"], ['states', 'r.recordedBy || r.who']] },
   { claim: 'chain verified', needs: [['states', 'chain verified']] },
   { claim: 'floraTouches', needs: [['manifest', 'searchAlias: floraTouches']] },
-  { claim: 'Mark unaffected', needs: [['main', "review: 'Mark unaffected'"]] },
-  { claim: 'Still holds', needs: [['main', "stillHolds: 'Still holds'"]] },
-  { claim: 'Still complies', needs: [['main', "policyComplies: 'Still complies'"]] },
+  { claim: 'Still holds', needs: [['main', "stillHolds: 'Still holds'"], ['main', "review: 'Still holds'"], ['main', "policyComplies: 'Still holds'"]] }, // round 38: one verb
   { claim: 'Drop it', needs: [['main', "dismiss: 'Drop it'"]] },
   { claim: 'Download CSV', needs: [['main', "'Download CSV'"]] },
   { claim: 'Create sample issue', needs: [['main', 'Create sample issue'], ['index', "resolver.define('seedSample'"]] },
@@ -38,6 +36,7 @@ const CLAIMS = [
   { claim: 'stuck N days', needs: [['states', "`stuck ${d} day"]] },
   { claim: 'avi:jira:commented:issue', needs: [['manifest', 'avi:jira:commented:issue']] },
   { claim: 'Changed under you', needs: [['main', "'Changed under you'"], ['main', "'.changed', '.across'"]] }, // and the first j lands there
+  { claim: 'Your list, reviews and team', needs: [['main', "el('summary', undefined, 'Your list, reviews and team')"], ['main', "order.filter((k) => k !== 'changed')"]] }, // the one fold, everything but Changed under you
 ];
 // Phrases that described behaviour the code never had. They stay out of the docs.
 const RETIRED = [
@@ -50,6 +49,8 @@ const RETIRED = [
   'Anchor changed · PR #231 changed MAX_RETRIES. @Mei', // the alert now leads with the person and the action
   'stuck line and root row once a day', // the digest posts on change, plus a Monday recap
   'Each change is claimed once', // one mention per decision until Still holds, not per change
+  'More in My focus', // round 38: the fold is "Your list, reviews and team"
+  'Disconnect all', // round 38b: it disconnects Slack and Teams only
 ];
 
 describe('docs claim only what the code does', () => {

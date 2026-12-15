@@ -141,8 +141,8 @@ describe('personas H2 · a description edit on the spec line', () => {
 
 describe('personas M2 · a spec page over more issues than are read', () => {
   it('says which part the line counts', () => {
-    const line = prdLine({ version: 7, approved: true }, [{ kind: 'decision', key: 'PAY-1', text: 'x', at: '2026-11-23T00:00:00.000Z', by: 'Mei' }], { capped: { read: 20, named: 34 } });
-    expect(line.title).toBe('Since v7 was approved in the first 20 of 34 issues: 1 decision');
+    const line = prdLine({ version: 7, approved: true }, [{ kind: 'decision', key: 'PAY-1', text: 'x', at: '2026-11-23T00:00:00.000Z', by: 'Mei' }], { read: 20, named: 34 });
+    expect(line.title).toBe('Since v7 was approved in the 20 of 34 issues read: 1 decision');
   });
 });
 

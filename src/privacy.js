@@ -8,28 +8,48 @@ const PERSON_PREFIX = 'person:';
 const personKey = (accountId) => `${PERSON_PREFIX}${accountId}`; // → { accountId, name, updatedAt, issues, pages }
 const REPORT_PROGRESS = 'privacy:report'; // → { cursor }: where a run cut short by time starts next week
 const REPORT_BATCH = 90; // accounts per report call, the API's own limit
-const PLACES_CAP = 500; // issue keys and page ids kept per person
+const PLACES_CAP = 500; // places per list on the person's own record; a full record moves its lists to olderPlacesKey
+const olderPlacesKey = (accountId, n) => `olderPlaces:${accountId}:${n}`; // → { issues, pages, slackComments }
 export const FORMER_USER = 'Former user';
 
 const nameOf = (person) => person?.displayName ?? person?.name ?? null;
+const withPlace = (list = [], place) => (place && !list.includes(place) ? [...list, place] : list);
 
-// Record that Flora stored this person, and where: an issue whose properties name them, or a page.
-// Writes only when something is new, so a repeat edit costs one read.
-export async function rememberPerson(person, { issueKey, pageId } = {}) {
+// Record that Flora stored this person, and where: an issue whose properties name them, a page, or a comment the app
+// posted in their name (`slackComment`, "KEY/commentId"). Writes only when something is new, so a repeat edit costs one read.
+export async function rememberPerson(person, { issueKey, pageId, slackComment } = {}) {
   const accountId = person?.accountId;
   const name = nameOf(person);
   if (!accountId || !name) return;
   const now = new Date().toISOString();
   const stored = await kvs.get(personKey(accountId));
-  const known = stored ?? { accountId, name, updatedAt: now, issues: [], pages: [] };
-  const issues = issueKey && !known.issues.includes(issueKey) ? [...known.issues, issueKey].slice(-PLACES_CAP) : known.issues;
-  const pages = pageId && !known.pages.includes(String(pageId)) ? [...known.pages, String(pageId)].slice(-PLACES_CAP) : known.pages;
+  const known = { accountId, name, updatedAt: now, issues: [], pages: [], slackComments: [], olderPlaces: 0, ...stored };
+  let issues = withPlace(known.issues, issueKey), pages = withPlace(known.pages, pageId && String(pageId)), slackComments = withPlace(known.slackComments, slackComment);
   const renamed = known.name !== name;
-  if (stored && !renamed && issues === known.issues && pages === known.pages) return;
-  await kvs.set(personKey(accountId), { ...known, name, issues, pages, ...(renamed ? { updatedAt: now } : {}) });
+  if (stored && !renamed && issues === known.issues && pages === known.pages && slackComments === known.slackComments) return;
+  let { olderPlaces } = known;
+  // Never dropped: a full record keeps its lists under their own key, so erasure still finds every place.
+  if ([issues, pages, slackComments].some((list) => list.length > PLACES_CAP)) {
+    await kvs.set(olderPlacesKey(accountId, olderPlaces), { issues: known.issues, pages: known.pages, slackComments: known.slackComments });
+    olderPlaces += 1;
+    issues = withPlace([], issueKey); pages = withPlace([], pageId && String(pageId)); slackComments = withPlace([], slackComment);
+  }
+  await kvs.set(personKey(accountId), { ...known, name, issues, pages, slackComments, olderPlaces, ...(renamed ? { updatedAt: now } : {}) });
 }
 
-export const forgetPerson = (accountId) => kvs.delete(personKey(accountId));
+// Every place this person was written, the moved lists included.
+export async function placesOf(person) {
+  const lists = [person];
+  for (let n = 0; n < (person.olderPlaces ?? 0); n += 1) lists.push((await kvs.get(olderPlacesKey(person.accountId, n))) ?? {});
+  const all = (field) => [...new Set(lists.flatMap((l) => l[field] ?? []))];
+  return { issues: all('issues'), pages: all('pages'), slackComments: all('slackComments') };
+}
+
+export async function forgetPerson(accountId) {
+  const stored = await kvs.get(personKey(accountId));
+  for (let n = 0; n < (stored?.olderPlaces ?? 0); n += 1) await kvs.delete(olderPlacesKey(accountId, n));
+  await kvs.delete(personKey(accountId));
+}
 export const savePerson = (person) => kvs.set(personKey(person.accountId), person);
 
 // Rewrite one person in any stored value. Their name (or "name (Slack)") becomes `newName`; with `dropAccountId`,

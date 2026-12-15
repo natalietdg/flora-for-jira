@@ -1,3 +1,4 @@
+const openDetails = require('../open-details.cjs');
 // qa8/flora.md: the QA pass on 5.3.0, fixed in 5.4.0. Numbers follow the report's bug table.
 const openMore = require('../open-more.cjs');
 const D = [1280, 800], P = [390, 844];
@@ -27,6 +28,7 @@ module.exports = [
     await t.expectNoText('#panel', 'Nothing marked yet');
   } },
   { name: 'qa8-09 a Source that is not a link says so', route: '?demo', viewport: D, run: async (page, t, ctx) => {
+    await openDetails(page); // round 38 folds this
     const src = page.locator('.card-decided .row', { hasText: 'Source' }).first();
     await page.locator('.card-decided').first().hover(); await src.locator('.row-edit').click();
     await page.locator('.row-editor input[type=url]').fill('not a url at all'); await page.locator('.row-editor button', { hasText: 'Save' }).click();

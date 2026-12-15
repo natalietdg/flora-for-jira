@@ -1,3 +1,4 @@
+const openMore = require('../open-more.cjs'); // round 38: Your list and reviews fold
 // Jun's overload findings (codegeist-personas/flora-overload/jun.md, jun-answers.md), each asserted as fixed.
 const DESK = [1280, 800];
 const PHONE = [390, 844];
@@ -47,6 +48,7 @@ module.exports = [
     name: 'jun-14 Your list lozenges say the task, not the source',
     route: '?demo=focus', viewport: DESK,
     run: async (page, t) => {
+      await openMore(page); // round 38 folds this
       await t.expectText('.across', ['YOUR ISSUE BLOCKS THIS', 'LINK TO QUESTION']);
       await t.expectNoText('.across', ['JIRA LINK', 'SLACK DECISION', 'BLOCKER IS YOURS']);
     },
@@ -55,6 +57,7 @@ module.exports = [
     name: 'jun-16 "yours" names the issue, not a person',
     route: '?demo=focus', viewport: DESK,
     run: async (page, t) => {
+      await openMore(page); // round 38 folds this
       await t.expectText('.across .waiting-row:has-text("PAY-418")', 'Blocked by PAY-412, which is yours');
     },
   },
@@ -62,6 +65,7 @@ module.exports = [
     name: 'jun-17 My focus agrees with the ticket (PAY-412 waits on PAY-431, rate-limit numbers on PAY-405)',
     route: '?demo=focus', viewport: DESK,
     run: async (page, t) => {
+      await openMore(page); // round 38 folds this
       await t.expectText('.across .waiting-row:has-text("Roll the flag")', ['BLOCKED BY PAY-431', 'PAY-412']); // round 11: the blocker line Team uses
       await t.expectText('.across .waiting-row:has-text("rate-limit numbers")', 'PAY-405');
       await t.expectNoText('.across .waiting-row:has-text("PAY-420")', 'rate-limit');

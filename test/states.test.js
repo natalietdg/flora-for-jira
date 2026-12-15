@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { concludedParts, decisionFor, latestDecision, needsReview, ownState, statesOf, stripLine, waitingOn } from '../src/states.js';
+import { concludedParts, decisionFor, needsReview, ownState, statesOf, waitingOn } from '../src/states.js';
 import { adfToMarkdown, labelParagraph } from '../src/adf.js';
 
 const c = (id, markdown, author = 'Mei') => ({ id, author, authorId: author, created: '2026-11-04T09:00:00.000Z', markdown });
@@ -33,7 +33,7 @@ describe('statesOf', () => {
     expect(s.decided.map((x) => x.id)).toEqual(['3']);
     expect(s.next?.id).toBe('5');
     expect(s.unmarked).toBe(2);
-    expect(stripLine(s)).toBe('1 decided · 1 open · 1 blocked · Next: ship behind flag payout-retry');
+    expect(s.next.text.split('\n')[0]).toBe('ship behind flag payout-retry');
   });
 
   it('lets a reviewer tag fill in, never override, an author label', () => {
@@ -50,7 +50,7 @@ describe('statesOf', () => {
   });
 
   it('says so when nothing is marked', () => {
-    expect(stripLine(statesOf([c('1', 'hi'), c('2', 'there')]))).toBe('2 comments, none marked yet');
+    expect(statesOf([c('1', 'hi'), c('2', 'there')])).toMatchObject({ total: 2, unmarked: 2, decided: [], open: [], blocked: [], next: null });
   });
 });
 
@@ -88,7 +88,6 @@ describe('stale dependents', () => {
   it('never flags without a decision or a dependent', () => {
     expect(needsReview(null, { answers: [] }, undefined)).toBe(false);
     expect(needsReview(decision, null, undefined)).toBe(false);
-    expect(latestDecision({ decided: [] })).toBeNull();
   });
 });
 

@@ -1,3 +1,4 @@
+const openDetails = require('../open-details.cjs');
 // Round 13 (live dev site, 2026-11-22) fixes, light and dark. ?demo=kan15 is the seeded sample as KAN-15 had it.
 const LAPTOP = [1280, 800];
 module.exports = [
@@ -6,6 +7,7 @@ module.exports = [
     await t.expectNoText('.hero .row:has(.row-tag:text-is("Owner"))', 'not set');
   } },
   { name: 'r13-02 "10% or 1%?" reads as likely answered by the 10% decision and is not counted open', route: '?demo=kan15', viewport: LAPTOP, run: async (page, t) => {
+    await openDetails(page); // round 38 folds this
     await t.expectText('.card-likely', ['Should prod start at 10% or 1%?', 'LIKELY ANSWERED BY', 'Start production at 10%', 'Link', 'Not this']);
     await t.expectText('.hero-q', '1 open question');
     await t.expectNoText('.card-open:not(.card-likely)', 'Should prod start');
@@ -26,6 +28,7 @@ module.exports = [
     t.expect(await t.count('.hero-waiting') === 1, 'one age line', await t.count('.hero-waiting'));
   } },
   { name: 'r13-04 Not taken in the sample says "5 retries"', route: '?demo=kan15', viewport: LAPTOP, run: async (page, t) => {
+    await openDetails(page); // round 38 folds this
     await t.expectText('.card-decided .row:has(.row-tag:text-is("Not taken"))', '5 retries · a separate webhook budget');
   } },
 ];
@@ -35,6 +38,6 @@ module.exports.push(
     t.expect(await t.count(rows) === 2, 'two rows for the decision', await t.count(rows));
     await t.expectText(`${rows} >> nth=0`, ['ANCHOR CHANGED', 'PAY-412', 'Still holds']);
     await t.expectNoText(`${rows} >> nth=0`, 'NEEDS REVIEW');
-    await t.expectText(`${rows} >> nth=1`, ['NEEDS REVIEW', 'PAY-431', 'Mark unaffected']);
+    await t.expectText(`${rows} >> nth=1`, ['NEEDS REVIEW', 'PAY-431', 'Still holds']);
   } },
 );

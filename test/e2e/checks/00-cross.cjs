@@ -39,17 +39,19 @@ for (const route of ['?demo', '?demo=unlabelled']) for (const viewport of [[1280
     if (before.includes('decisions')) t.expect(before[0] === 'decisions', 'the hero sits directly under the decision', before);
   },
 });
-// Round 31: Changed under you, Your list, then your reviews at every width; the first two start above the fold.
-const wanted = ['Changed under you', 'Your list', 'Waiting on your review'];
-const aboveFold = ['Changed under you', 'Your list'];
+// Round 38: only Changed under you is open; Your list, reviews and team fold under it. Both start above the fold,
+// on a phone too (round 38b tightened the phone rows), and the fold's summary shows whole.
+const wanted = ['Changed under you', 'Your list, reviews and team'];
 for (const viewport of [[1280, 800], [390, 844]]) checks.push({
   name: 'cross-04 My focus sections keep their order and stay above the fold', route: '?demo=focus', viewport,
   run: async (page, t, ctx) => {
     const tops = await page.evaluate(() => [...document.querySelectorAll('#panel > section, #panel > details')].map((s) => [s.querySelector('h2, summary')?.textContent?.split(' · ')[0] ?? s.className, Math.round(s.getBoundingClientRect().top)]).sort((a, b) => a[1] - b[1]));
     const seen = tops.map(([name]) => wanted.find((w) => name.startsWith(w))).filter(Boolean).filter((w, i, all) => all.indexOf(w) === i);
     t.expect(JSON.stringify(seen.slice(0, wanted.length)) === JSON.stringify(wanted), 'section order by position', tops);
-    const below = tops.filter(([name, top]) => aboveFold.some((w) => name.startsWith(w)) && top >= ctx.height);
-    t.expect(below.length === 0, 'these headings above the fold', tops.filter(([name]) => aboveFold.some((w) => name.startsWith(w))));
+    const below = tops.filter(([name, top]) => wanted.some((w) => name.startsWith(w)) && top >= ctx.height);
+    t.expect(below.length === 0, 'these headings above the fold', tops.filter(([name]) => wanted.some((w) => name.startsWith(w))));
+    const summary = await page.locator('details.focus-more > summary').evaluate((x) => Math.round(x.getBoundingClientRect().bottom));
+    t.expect(summary <= ctx.height, 'the fold summary shows whole on first load', [summary, ctx.height]);
   },
 });
 module.exports = checks;

@@ -3,8 +3,8 @@ const openMore = require('../open-more.cjs');
 const D = [1280, 800];
 module.exports = [
   { name: 'rahul-01 Mark as on your own comment leaves its text alone by default', route: '?demo', viewport: D, run: async (page, t) => {
-    t.expect(!(await page.locator('.write-label input').isChecked()), 'Also write the label: unticked');
-    await page.locator('.tab', { hasText: 'Original thread' }).click();
+    await page.locator('.tab', { hasText: 'Original thread' }).click(); // round 38: Mark as lives in this tab
+    t.expect(!(await page.locator('.write-label input').first().isChecked()), 'Also write the label: unticked');
     await page.locator('.ordered-row', { hasText: 'Proposing we cap' }).locator('select.pick').selectOption('next');
     await t.expectText('.ordered-row:has-text("Proposing we cap")', ['NEXT', 'tagged by Mei', 'Proposing we cap at 5 retries with backoff, thoughts?']);
   } },
@@ -25,7 +25,7 @@ module.exports = [
   } },
   { name: 'rahul-04 the issue panel leads with the essentials; the rest is folded', route: '?demo', viewport: D, run: async (page, t) => {
     const blocks = await page.evaluate(() => [...document.querySelectorAll('#panel > *')].map((x) => (x.className || x.tagName).replace(' kbd-row', '')));
-    t.expect(JSON.stringify(blocks) === JSON.stringify(['crumbs', 'title', 'tabbar', 'decisions', 'hero', 'main', 'more', 'foot']), 'top-level blocks', blocks);
+    t.expect(JSON.stringify(blocks) === JSON.stringify(['title', 'tabbar', 'decisions', 'hero', 'main', 'more', 'foot']), 'top-level blocks', blocks);
     t.expect(!(await page.locator('details.more').evaluate((d) => d.open)), 'More on this issue folded');
   } },
 ];

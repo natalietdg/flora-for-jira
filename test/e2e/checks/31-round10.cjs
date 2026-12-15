@@ -1,3 +1,4 @@
+const openDetails = require('../open-details.cjs');
 // Round 10 (outcome lens) fixes, each at the viewport of the persona who found it, light and dark.
 const openMore = require('../open-more.cjs');
 const fs = require('fs');
@@ -31,6 +32,7 @@ module.exports = [
     await t.expectText('section.changed .changed-row:has-text("PR #236")', ['ANCHOR CHANGED', '· 1 earlier']); // round 11: one row per decision, its latest hit
   } },
   { name: 'r10-ux-01 an anchor named without a PR reads named, not changed', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
+    await openDetails(page); // round 38 folds this
     await page.locator('.card-decided').first().hover();
     await page.locator('.card-decided .row', { hasText: 'Anchors' }).first().locator('.row-edit').click();
     await page.locator('.row-editor input').fill('idempotency'); await page.locator('.row-editor button', { hasText: 'Save' }).click();

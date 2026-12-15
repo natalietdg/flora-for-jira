@@ -24,7 +24,8 @@ export { ${names.map((n) => `fake as ${n}`).join(', ')} };`;
     return route.fulfill({ status: 200, contentType: 'text/javascript', body: fake });
   });
 }
-const PRD_STATE = `{ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 1 decision, 1 scope change, 1 slip', more: 0, shown: [
+const PRD_STATE = `{ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 1 decision, 1 scope change, 1 slip', more: 0,
+  counts: [{ kind: 'decision', n: 1, text: '1 decision' }, { kind: 'scope', n: 1, text: '1 scope change' }, { kind: 'slip', n: 1, text: '1 slip' }], shown: [
   { kind: 'decision', key: 'PAY-412', text: 'One shared retry budget', at: '2026-11-04T10:05:00.000Z', by: 'Arjun', commentId: 'c4' },
   { kind: 'scope', key: 'PAY-440', text: 'Added: Retry report', at: '2026-11-22T09:00:00.000Z', by: 'Dana' },
   { kind: 'slip', key: 'PAY-431', text: 'Moved from Sprint 14 to Sprint 15', at: '2026-11-24T08:00:00.000Z', by: 'Arjun' } ] }`;
@@ -40,18 +41,18 @@ module.exports = [
   { name: 'r23-05 Still holds from a reader who cannot edit keeps the rows and flashes why', route: '?demo=prd', viewport: [420, 700], run: async (page, t, ctx) => {
     await fakeBridge(page, PRD_CONTEXT, `{ prdState: ${PRD_STATE}, prdStillHolds: { error: 'Only someone who can edit this page can confirm it still holds.' } }`);
     await page.goto(themed(ctx, '')); await page.waitForSelector('.prd-row');
-    await page.locator('.prd button', { hasText: 'Mark spec reviewed' }).click(); await page.locator('.prd-confirm button:text-is("Reset")').click();
+    await page.locator('.prd button', { hasText: 'Still holds' }).click(); await page.locator('.prd-confirm button:text-is("Still holds")').click();
     await t.expectText('.error-note', 'Only someone who can edit this page');
     t.expect(await t.count('.prd-row') === 3, 'rows kept', await t.count('.prd-row'));
   } },
   { name: 'r23-05 a Still holds call that throws keeps the rows, flashes, and the button works again', route: '?demo=prd', viewport: [420, 700], run: async (page, t, ctx) => {
     await fakeBridge(page, PRD_CONTEXT, `{ prdState: ${PRD_STATE}, prdStillHolds: () => { throw new Error('timed out'); } }`);
     await page.goto(themed(ctx, '')); await page.waitForSelector('.prd-row');
-    await page.locator('.prd button', { hasText: 'Mark spec reviewed' }).click();
-    const reset = page.locator('.prd-confirm button:text-is("Reset")');
+    await page.locator('.prd button', { hasText: 'Still holds' }).click();
+    const reset = page.locator('.prd-confirm button:text-is("Still holds")');
     await reset.click();
     await t.expectText('.error-note', 'Not saved · timed out');
-    t.expect(await t.count('.prd-row') === 3 && await reset.isEnabled(), 'rows kept, Reset live', await t.count('.prd-row'));
+    t.expect(await t.count('.prd-row') === 3 && await reset.isEnabled(), 'rows kept, Still holds live', await t.count('.prd-row'));
   } },
   { name: 'r23-06 a My focus answer that throws brings the row back and flashes the error', route: '?demo=focus', viewport: LAPTOP, run: async (page, t, ctx) => {
     await fakeBridge(page, { siteUrl: 'https://x.atlassian.net', accountId: 'mei', extension: { type: 'jira:globalPage' } }, FOCUS_HANDLERS);
@@ -111,7 +112,7 @@ module.exports = [
     const line = script.split('\n').find((l) => l.includes('Under the title:')) ?? '';
     const headline = await t.text('.prd-headline');
     const counts = (await page.locator('.prd-count').allInnerTexts()).map((c) => c.split(' ').slice(0, 2).join(' ')); // "1 decision", "1 scope", "1 slip"
-    t.expect(line.includes(`"${headline}: `) && counts.every((c) => line.includes(c)), 'PRD headline and counts quoted', [headline, counts]);
+    t.expect(line.includes('"Since v7 was approved: ') && headline.includes('since v7 was approved') && counts.every((c) => line.includes(c)), 'PRD line and counts quoted', [headline, counts]); // round 38: the headline leads with the count; the byline keeps the line
     await page.goto(themed(ctx, '?demo=focus')); await page.waitForSelector('section.changed'); await openMore(page);
     const anchor = t.flat(await page.locator('section.changed .changed-row:has-text("ANCHOR CHANGED"), section.changed .changed-row:has-text("Anchor changed")').first().innerText());
     for (const bit of ['One shared retry budget: max 3 retries', 'INC-88 · PR #236 changed MAX_RETRIES · 1 earlier']) t.expect(anchor.includes(bit) && script.includes(bit), `anchor row: ${bit}`, anchor);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { commentBody, SAMPLE_CONCLUDED_TEXT, sampleComments, sampleConcluded, sampleWaiting } from '../src/sample.js';
+import { commentBody, sampleComments, sampleConcluded, sampleWaiting } from '../src/sample.js';
 import { adfToMarkdown } from '../src/adf.js';
-import { concludedParts, statesOf, stripLine } from '../src/states.js';
+import { concludedParts, statesOf } from '../src/states.js';
 
 describe('the sample issue', () => {
   const comments = sampleComments();
@@ -15,7 +15,7 @@ describe('the sample issue', () => {
   it('round-trips through ADF and reads as states the demo can open on', () => {
     const asJira = comments.map((c, i) => ({ id: String(i), author: c.author, authorId: c.author, created: c.at, markdown: adfToMarkdown(commentBody(c.text)) }));
     const states = statesOf(asJira);
-    expect(stripLine(states)).toBe('2 decided · 3 open · 1 blocked · Next: roll the flag to 10% in production after PAY-431 lands, Mei owns it.');
+    expect([states.decided.length, states.open.length, states.blocked.length, states.next.text]).toEqual([2, 3, 1, 'roll the flag to 10% in production after PAY-431 lands, Mei owns it.']);
     expect(states.done).toHaveLength(3);
     expect(states.unmarked).toBe(30);
   });
@@ -27,7 +27,9 @@ describe('the sample issue', () => {
   });
 
   it('has a Concluded comment the panel reads as what, result and impact', () => {
-    const s = statesOf([{ id: '1', author: 'Sam', authorId: 'sam', created: sampleConcluded().at, markdown: SAMPLE_CONCLUDED_TEXT }]);
+    const body = commentBody(`**Concluded:** ${sampleConcluded().line}`); // the comment the conclude resolver writes
+    for (const line of ['Result: 0 double payouts in 300 staging retries.', 'Impact: PAY-412 can retry safely; finance gets one key per payout to reconcile on.']) body.content.push({ type: 'paragraph', content: [{ type: 'text', text: line }] });
+    const s = statesOf([{ id: '1', author: 'Sam', authorId: 'sam', created: sampleConcluded().at, markdown: adfToMarkdown(body) }]);
     const parts = concludedParts(s.concluded[0].text);
     expect(parts.what).toBe(sampleConcluded().line);
     expect(parts.result).toBe('0 double payouts in 300 staging retries');

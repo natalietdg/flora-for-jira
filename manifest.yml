@@ -167,13 +167,14 @@ modules:
   webtrigger:
     - key: slack-events
       function: slackEvents
-  # Index on write: a comment or an issue edit refreshes flora-states without anyone opening the issue.
+  # Index on write: a comment, a deleted comment or an issue edit refreshes flora-states without anyone opening the issue.
   trigger:
     - key: flora-index-on-write
       function: onIssueEvent
       events:
         - avi:jira:commented:issue
         - avi:jira:updated:issue
+        - avi:jira:deleted:comment
   # The morning digest: once a day, each saved team project's stuck line and root row to the paired webhooks.
   scheduledTrigger:
     - key: flora-morning-digest
@@ -192,6 +193,7 @@ modules:
       handler: index.preUninstall
     - key: morningDigest
       handler: index.morningDigest
+      timeoutSeconds: 900
     - key: reportPersonalData
       handler: index.reportPersonalData
       timeoutSeconds: 900

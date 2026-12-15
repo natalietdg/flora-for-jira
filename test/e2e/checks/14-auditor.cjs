@@ -1,3 +1,4 @@
+const openDetails = require('../open-details.cjs');
 // Auditor persona, Flora findings only (codegeist-personas/overload2/auditor.md, first round).
 const openMore = require('../open-more.cjs');
 const fs = require('fs');
@@ -5,10 +6,13 @@ const DESK = [1280, 800];
 
 module.exports = [
   {
-    name: 'auditor-14 the Decided card shows who, why, not taken and source at rest',
+    name: 'auditor-14 the Decided card shows who and why at rest, not taken and source under Details',
     route: '?demo', viewport: DESK,
     run: async (page, t) => {
-      await t.expectText('.card:has-text("One shared retry budget")', ['DECIDED', 'Arjun · 4 Nov 2026', 'WHY', 'NOT TAKEN', 'SOURCE', 'paymentsteam.slack.com ↗']);
+      await t.expectText('.card:has-text("One shared retry budget")', ['DECIDED', 'Arjun · 4 Nov 2026', 'WHY']);
+      await t.expectNoText('.card:has-text("One shared retry budget")', ['NOT TAKEN', 'SOURCE']); // round 38: folded
+      await openDetails(page);
+      await t.expectText('.card:has-text("One shared retry budget")', ['NOT TAKEN', 'SOURCE', 'paymentsteam.slack.com ↗']);
     },
   },
   {

@@ -139,19 +139,26 @@ export function withSpecSaid(changes, { approvedText = null, approvedVersion = n
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // The line under the PRD title, and the rows behind it: decisions first, then scope, then slips, newest first in each.
-// `capped`: the page names more issues than are read, so the line says which part it counts.
-export function prdLine(baseline, changes, { capped = null } = {}) {
+// `read` of `named` issues: when fewer were read, the line says which part it counts; none read claims nothing.
+export function prdLine(baseline, changes, { read = null, named = null } = {}) {
+  if (named && read === 0) return { title: `Flora could not read ${named === 1 ? 'the issue' : `any of the ${named} issues`} this page names`, since: '', counts: [], against: 0, stillDiffers: 0, shown: [], more: 0, unread: true };
   const order = { decision: 0, scope: 1, slip: 2 };
   const recency = (c) => (c.at ? ms(c.at) : Number.MAX_SAFE_INTEGER); // a date slip is the state now: first among slips
   const againstSpec = (c) => (c.specFound ? 0 : 1);
   const minorLast = (c) => (c.minor ? 1 : 0);
   const sorted = [...changes].sort((a, b) => order[a.kind] - order[b.kind] || againstSpec(a) - againstSpec(b) || minorLast(a) - minorLast(b) || recency(b) - recency(a));
-  const count = (k) => changes.filter((c) => (c.kind === k && !c.minor) || (k === 'slip' && c.late)).length;
-  const spec = changes.filter((c) => c.specFound).length; // a claim not found on the page is shown, never counted
+  // After a Still holds, a decision against the spec from before it is still shown, but it is not a change since then.
+  const carried = (c) => Boolean(baseline.heldBy && c.at && ms(c.at) <= ms(baseline.at));
+  const fresh = changes.filter((c) => !carried(c));
+  const count = (k) => fresh.filter((c) => (c.kind === k && !c.minor) || (k === 'slip' && c.late)).length;
+  const spec = fresh.filter((c) => c.specFound).length; // a claim not found on the page is shown, never counted
+  const stillDiffers = changes.filter((c) => carried(c) && c.specFound).length;
   const counts = [['decision', count('decision'), 'decision'], ['scope', count('scope'), 'scope change'], ['slip', count('slip'), 'slip']].filter(([, n]) => n).map(([kind, n, w]) => ({ kind, n, text: plural(n, w) }));
   const parts = counts.map((c) => c.text);
-  if (spec) parts[0] += ` (${spec} against the spec)`; // decisions come first whenever one is counted
-  const where = capped ? ` in the first ${capped.read} of ${capped.named} issues` : '';
-  const since = (baseline.heldBy ? `Since ${baseline.heldBy} confirmed it` : baseline.approved ? `Since v${baseline.version} was approved` : `Since v${baseline.version}`) + where;
-  return { title: parts.length ? `${since}: ${parts.join(', ')}` : `${since}: nothing changed`, since, counts, against: spec, shown: sorted.slice(0, PRD_SHOWN), more: Math.max(0, sorted.length - PRD_SHOWN) };
+  if (spec) parts[0] += spec === counts[0].n ? ' against the spec' : ` (${spec} against the spec)`; // decisions come first whenever one is counted; the popup's chip reads the same
+  const where = named && read !== null && read < named ? ` in the ${read} of ${plural(named, 'issue')} read` : '';
+  const since = (baseline.heldBy ? `Since ${baseline.heldBy} said it still holds` : baseline.approved ? `Since v${baseline.version} was approved` : `Since v${baseline.version}`) + where;
+  const line = parts.length ? `${since}: ${parts.join(', ')}` : `${since}: nothing changed`;
+  const differs = stillDiffers ? ` · ${plural(stillDiffers, 'decision')} still ${stillDiffers === 1 ? 'differs' : 'differ'} from the spec` : '';
+  return { title: `${line}${differs}`, since, counts, against: spec, stillDiffers, shown: sorted.slice(0, PRD_SHOWN).map((c) => (carried(c) ? { ...c, carried: true } : c)), more: Math.max(0, sorted.length - PRD_SHOWN) };
 }

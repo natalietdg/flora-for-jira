@@ -16,7 +16,7 @@ describe('Flora 6 · links out of the panel open through the router, not a raw t
     expect(helper).toContain('e.preventDefault()');
   });
   it('the sample line\'s spec page link uses it', () => {
-    expect(main).toContain("externalAnchor('row-link', 'its spec page ↗', made.page.url)");
+    expect(main).toContain("externalAnchor('row-link', 'the sample spec page ↗', made.page.url)");
   });
 });
 
