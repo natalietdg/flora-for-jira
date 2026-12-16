@@ -79,7 +79,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
 .section-head { display: flex; justify-content: space-between; align-items: center; margin: 2px 0 8px; }
 .card + .section-head { margin-top: 20px; }
-.decisions { margin: 0 0 16px; }
+.decisions, .decisions-earlier { margin: 0 0 16px; }
 .section-head h2 { margin: 0; font: 600 16px/20px var(--ui); }
 .section-head .count { font: 700 11px/12px var(--ui); padding: 3px 6px; border-radius: 8px; background: var(--chip); color: var(--muted); }
 
