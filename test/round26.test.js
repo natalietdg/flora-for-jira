@@ -15,9 +15,9 @@ const overlay = () => ({ tags: {}, settles: {}, reviews: {}, owners: {}, touches
 const issue = (key, extra = {}) => ({ key, summary: key, category: 'indeterminate', ownerId: null, links: [], linkLog: [], comments: [], overlay: overlay(), ...extra });
 
 describe('B4 · a failed /myself saves nothing', () => {
-  it('focus and Team saves write no "undefined" key', async () => {
+  it('Team and clear saves write no "undefined" key', async () => {
     jira.me = null;
-    await call('focus', { focus: { date: '2026-12-01', lanes: { today: [{ ref: 'KAN-1|next:x', text: 'plan' }], tomorrow: [], later: [] } } }).catch(() => {});
+    await call('clearChanged', { entries: [{ id: 'followup:KAN-1:x', reason: 'done' }] }).catch(() => {});
     await call('teamBlocked', { projects: ['PAY'], save: true }).catch(() => {});
     expect(Object.keys(plain).filter((k) => k.includes('undefined'))).toEqual([]);
   });

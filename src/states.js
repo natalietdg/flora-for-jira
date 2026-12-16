@@ -1,6 +1,5 @@
 // A comment's state is the bold label it opens with (Decided, Open, Blocked, Done, Next, Concluded), or a reviewer's tag on it.
 // Petal's rule, carried over: the label is the state; nothing is guessed from prose.
-export const STATES = ['open', 'blocked', 'decided', 'done', 'next', 'concluded'];
 export const STATE_WORDS = { open: 'Open', blocked: 'Blocked', decided: 'Decided', done: 'Done', next: 'Next', concluded: 'Concluded' };
 // The /decided usage, one line for Slack's reply and the Channels footer.
 export const decidedUsage = (key) => `/decided ${key} what was decided. Because: why. Not taken: the other option. Spec said: the old words it replaces.`;
@@ -38,13 +37,19 @@ export function stateOf(comment, overlay) {
 }
 
 // The whole discussion grouped: open first, blocked, decided (with the question each settles), done, and one Next.
-export function statesOf(comments, overlay = { tags: {}, settles: {} }) {
+// `issueKey`, when given, tells a replacement deleted from this thread apart from one on another issue.
+// `existingIds`: every comment id on the issue, restricted ones too, when `comments` is only the public part.
+/** @param {any[]} comments @param {any} [overlay] @param {string | null} [issueKey] @param {Set<string> | null} [existingIds] */
+export function statesOf(comments, overlay = { tags: {}, settles: {} }, issueKey = null, existingIds = null) {
   const all = comments.map((c) => stateOf(c, overlay));
   const byId = new Map(all.map((c) => [c.id, c]));
-  const settled = new Set(Object.values(overlay.settles ?? {}));
+  const exists = (id) => (existingIds ? existingIds.has(String(id)) : byId.has(id) || byId.has(String(id)));
+  // A question leaves Open only while the comment that answers it is still in the thread.
+  const settled = new Set(Object.entries(overlay.settles ?? {}).filter(([answerId]) => exists(answerId)).map(([, openId]) => openId));
   const group = (state) => all.filter((c) => c.state === state);
   // A decision another one replaced stays readable but leaves every list: Carry this forward, the register, the index.
-  const replaced = (c) => Boolean(overlay.supersededBy?.[c.id]);
+  // A replacement on this issue that was deleted replaces nothing.
+  const replaced = (c) => { const by = overlay.supersededBy?.[c.id]; return Boolean(by) && !(issueKey && by.key === issueKey && by.commentId && !exists(String(by.commentId))); };
   const decided = group('decided').filter((c) => !replaced(c)).map((c) => ({ ...c, settles: byId.get(overlay.settles?.[c.id]) ?? null }));
   const superseded = group('decided').filter(replaced).map((c) => ({ ...c, supersededBy: overlay.supersededBy[c.id] }));
   const nextAll = group('next');
@@ -84,7 +89,7 @@ export function waitingOn(me, issues) {
   const rows = new Map();
   const add = (key, summary, kind, line, by, since) => { const id = `${key}|${kind}|${line}`; if (!rows.has(id)) rows.set(id, { key, summary, kind, line, by, since }); };
   for (const issue of live) {
-    const s = statesOf(issue.comments ?? [], issue.overlay);
+    const s = statesOf(issue.comments ?? [], issue.overlay, issue.key);
     const owners = issue.overlay?.owners ?? {};
     // (a) a Next or an open question whose owner is this person: picked as owner, or mentioned in the comment.
     for (const c of [...(s.next ? [s.next] : []), ...s.open]) {
@@ -106,7 +111,7 @@ export function waitingOn(me, issues) {
     // (d) a decision recorded elsewhere (Slack, a meeting) in this person's name, not yet linked to the question it settles.
     for (const d of s.decided) {
       const recordedElsewhere = Boolean(issue.overlay?.sources?.[d.id]);
-      if (recordedElsewhere && owners[d.id]?.accountId === me && !d.settles && s.open.length) add(issue.key, issue.summary, 'slack', `Decided: ${oneLine(d.text)}`, owners[d.id].name, d.created);
+      if (recordedElsewhere && owners[d.id]?.accountId === me && !d.settles && s.open.length) add(issue.key, issue.summary, 'slack', `Decided: ${decisionLine(d.text)}`, owners[d.id].name, d.created);
     }
   }
   const age = (r) => (r.since ? Date.parse(r.since) : Infinity); // no date (a link without a changelog entry) ranks last
@@ -277,22 +282,9 @@ export function pageChangeText(flag, today) {
   return later ? `“${title}” version ${flag.version} publishes on ${dayMonthYear(flag.effectiveDate)}` : `“${title}” is now version ${flag.version}`;
 }
 
-// The collapsed strip: "3 decided · 2 open · 1 blocked · Next: ship behind flag".
-export function stripLine(states) {
-  const parts = [];
-  if (states.decided.length) parts.push(`${states.decided.length} decided`);
-  if (states.open.length) parts.push(`${states.open.length} open`);
-  if (states.blocked.length) parts.push(`${states.blocked.length} blocked`);
-  if (states.next) parts.push(`Next: ${states.next.text.split('\n')[0]}`);
-  return parts.join(' · ') || `${states.total} comments, none marked yet`;
-}
-
 // Stale dependents: a decision names the issues it touches (an explicit pick kept in the overlay). An issue needs review
 // when the latest decision touching it is newer than the issue's last update, unless someone confirmed it unaffected
 // against that decision. Nothing is inferred from wording; only picks, timestamps and clicks.
-export function latestDecision(states) {
-  return states.decided.length ? states.decided[states.decided.length - 1] : null;
-}
 export function decisionFor(states, overlay, key) {
   const touching = states.decided.filter((d) => (overlay?.touches?.[d.id]?.keys ?? []).includes(key));
   return touching.length ? touching[touching.length - 1] : null;
@@ -392,8 +384,11 @@ export const anchorEvidence = (hit) => `${hit.pr?.label ?? `${hit.by}'s comment`
 export const ALERT_MARK = ' · recheck “';
 export const isFloraAlert = (c) => c?.authorType === 'app' && (c.markdown ?? '').split('\n')[0].includes(ALERT_MARK);
 // How often Flora's alert mentioned a decision's owner on its issue, and when last: the alert quotes the decision's start.
-export function ownerMentions(decisionLine, comments) {
-  const quoted = `${ALERT_MARK}${decisionLine.slice(0, 12)}`;
+// The alert keeps at least this many characters of the decision, so ownerMentions can find it again.
+export const MENTION_QUOTE_CHARS = 12;
+export function ownerMentions(decisionWords, comments) {
+  if (!decisionWords) return null; // an empty quote would match every alert
+  const quoted = `${ALERT_MARK}${decisionWords.slice(0, MENTION_QUOTE_CHARS)}`;
   const alerts = (comments ?? []).filter((c) => isFloraAlert(c) && c.markdown.includes(quoted));
   return alerts.length ? { times: alerts.length, at: alerts[alerts.length - 1].created } : null;
 }
@@ -487,7 +482,7 @@ export function stateIndex(states, overlay = null, { isDone = () => false, isKno
   const latest = states.decided[states.decided.length - 1];
   const cut = (text) => oneLine(text).slice(0, 250);
   const liveBlocked = states.blocked.filter((b) => !blockerCleared(b.text, isDone, null, isKnown));
-  return { decided: states.decided.length, open: states.open.length, blocked: liveBlocked.length, blockedOn: blockedKeys(liveBlocked).filter((k) => isKnown(k) && !isDone(k)).slice(0, 10), next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(latest.text) : '', ...(latest ? { latestDecidedAt: latest.created } : {}), touches: [...new Set(Object.values(overlay?.touches ?? {}).flatMap((t) => t.keys ?? []))].slice(0, 20),
+  return { decided: states.decided.length, open: states.open.length, blocked: liveBlocked.length, blockedOn: blockedKeys(liveBlocked).filter((k) => isKnown(k) && !isDone(k)).slice(0, 10), next: states.next ? cut(states.next.text) : '', latestDecided: latest ? cut(decisionLine(latest.text)) : '', ...(latest ? { latestDecidedAt: latest.created } : {}), touches: [...new Set(Object.values(overlay?.touches ?? {}).flatMap((t) => t.keys ?? []))].slice(0, 20),
     anchored: states.decided.filter((d) => overlay?.anchors?.[d.id]?.items?.length).length, // floraAnchored: the anchor check searches only these
     ...(openCount(states) < states.open.length ? { likely: states.open.length - openCount(states) } : {}) }; // the glance counts open less likely
 }
@@ -516,6 +511,15 @@ export const clauseOf = (text, name) => new RegExp(`${CLAUSE_LABEL(name)}\\s*(.+
 export const withoutClause = (text, name) => plainLabels(text).replace(new RegExp(`\\s*${CLAUSE_LABEL(name)}\\s*.+?${CLAUSE_END(name)}`, 'gis'), ' ').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+\n/g, '\n').trim();
 /** @param {string} text */
 export const withoutClauses = (text) => ['because', 'not taken', 'spec said'].reduce((t, name) => withoutClause(t, name), text ?? '');
+// One decision's words on every surface (card, PRD row, My focus, Your list, Slack): the first line once its clauses,
+// bold, a repeated "Decided:" and one closing period are taken off. A decision written only as clauses keeps its first line.
+const REPEATED_DECIDED = /^(?:decided|decision|decide)\s*:+\s*/i;
+const plainDecisionLine = (text) => String(text ?? '').replace(/\*\*/g, '').split('\n')[0].trim().replace(REPEATED_DECIDED, '').replace(/(?<!\.)\.$/, '').trim();
+/** @param {string} text a decision's text or whole comment */
+export function decisionLine(text) {
+  const own = String(text ?? '').replace(LABEL, '');
+  return plainDecisionLine(withoutClauses(own)) || plainDecisionLine(own);
+}
 // Who recorded a decision: the person, never the app. A Slack decision is posted by the app and names its recorder in
 // its last line; failing that, the decision's owner.
 const RECORDED_FROM_SLACK = /Recorded from Slack by (.+?)\.?\s*$/;

@@ -75,7 +75,7 @@ describe('mention on detection (onIssueEvent)', () => {
     jira.comments['PAY-412'] = [decided, change];
     jira.properties['PAY-412/petal-overlay'] = overlayWith(owner);
   };
-  const event = (key = 'PAY-412', id = 'c2') => ({ issue: { key }, comment: { id } });
+  const event = (key = 'PAY-412', id = 'c2') => ({ issue: { key, id: `1${key.split('-')[1]}` }, comment: { id } }); // Jira's event carries the issue id
   it('posts one comment on the issue that @mentions the decision owner', async () => {
     seed('mei');
     await onIssueEvent(event());
@@ -106,6 +106,7 @@ describe('mention on detection (onIssueEvent)', () => {
   it('a comment on another issue in the project that changes the anchor mentions the owner on the decision issue', async () => {
     jira.comments['PAY-412'] = [decided];
     jira.comments['PAY-430'] = [comment('c9', 'bob', 'Bob', 7, 'PR #236 sets MAX_RETRIES=4 for webhooks')];
+    jira.issues['PAY-430'] = { key: 'PAY-430', id: '10430', fields: { summary: 'Webhooks' } };
     jira.properties['PAY-412/petal-overlay'] = overlayWith('mei');
     jira.search = (jql) => (/floraAnchored > 0/.test(jql) ? [{ key: 'PAY-412', properties: { 'petal-overlay': overlayWith('mei') } }] : []);
     await onIssueEvent(event('PAY-430', 'c9'));

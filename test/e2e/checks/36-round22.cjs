@@ -1,3 +1,4 @@
+const openDetails = require('../open-details.cjs');
 // Rounds 21 and 22 (Flora): one demo story across the panel, glance and PRD line; anchor hits from other issues in the
 // panel; PRD columns; dark hero; Concluded tray; phone meta; PRD flash; Channels usage.
 const openMore = require('../open-more.cjs');
@@ -7,6 +8,7 @@ const PHONE = [390, 844];
 const themed = (ctx, route) => `${ctx.base}${route}${ctx.theme === 'dark' ? '&theme=dark' : ''}`;
 module.exports = [
   { name: 'r21-05 the demo decision shows its Spec said, and the PRD line quotes the same decision and words', route: '?demo', viewport: LAPTOP, run: async (page, t, ctx) => {
+    await openDetails(page); // round 38 folds this
     await t.expectText('.card-decided:has-text("One shared retry budget") .row:has(.row-tag:text-is("Spec said"))', 'webhook retries have their own budget');
     await page.goto(themed(ctx, '?demo=prd'));
     await page.waitForSelector('.prd-row');
@@ -54,11 +56,11 @@ module.exports = [
     const [text, meta] = await page.locator('section.changed .changed-row:has-text("RISK-77")').evaluate((row) => [row.querySelector('.focus-text'), row.querySelector('.small.muted')].map((e) => e.getBoundingClientRect()));
     t.expect(meta.top >= text.bottom - 1, 'meta under the text', [text.bottom, meta.top]);
   } },
-  { name: 'r21-13 Mark spec reviewed on the PRD line clears the Why this note', route: '?demo=prd', viewport: SIDEBAR, run: async (page, t) => {
+  { name: 'r21-13 Still holds on the PRD line clears the Why this note', route: '?demo=prd', viewport: SIDEBAR, run: async (page, t) => {
     await page.locator('.prd-row a.row-link').first().click();
     t.expect(await t.count('.demo-note') === 1, 'note shown');
-    await page.locator('.prd button:text-is("Mark spec reviewed")').click();
-    await page.locator('.prd-confirm button:text-is("Reset")').click();
+    await page.locator('.prd button:text-is("Still holds")').click();
+    await page.locator('.prd-confirm button:text-is("Still holds")').click();
     t.expect(await t.count('.demo-note') === 0, 'note cleared', await t.count('.demo-note'));
   } },
   { name: 'r21-14 the Channels footer names Spec said, as the Slack usage does', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {

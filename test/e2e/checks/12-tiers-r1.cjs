@@ -16,6 +16,7 @@ module.exports = [
     name: 'free-10a Your list header matches its order: "stuck first", not "oldest first"',
     route: '?demo=focus', viewport: DESK,
     run: async (page, t) => {
+      await openMore(page); // round 38 folds this
       await t.expectText('.across .section-head', 'stuck first');
       await t.expectNoText('#panel', 'oldest first');
     },

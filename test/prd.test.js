@@ -95,7 +95,7 @@ describe('prdLine', () => {
     expect([line.shown.length, line.more]).toEqual([5, 3]);
   });
   it('says nothing changed, and who confirmed it when someone did', () => {
-    expect(prdLine({ version: 7, approved: true, heldBy: 'Mei' }, []).title).toBe('Since Mei confirmed it: nothing changed');
+    expect(prdLine({ version: 7, approved: true, heldBy: 'Mei' }, []).title).toBe('Since Mei said it still holds: nothing changed');
   });
 });
 
@@ -119,7 +119,7 @@ describe('prdState and the byline title, against fake Jira and Confluence', () =
     expect((await handler.prdStillHolds({ context: { extension: { content: { id: '42' } } } })).error).toBe('Only someone who can edit this page can confirm it still holds.');
     jira.pages['42'].ops = ['read', 'update'];
     const state = await handler.prdStillHolds({ context: { extension: { content: { id: '42' } } } });
-    expect(state.title).toBe('Since Mei confirmed it: nothing changed');
+    expect(state.title).toBe('Since Mei said it still holds: nothing changed');
   });
   it('a key quoted in a code block is not work the page names', () => {
     expect(issueKeysOnPage(`${MACRO('KAN-1')}<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[curl /browse/KAN-99]]></ac:plain-text-body></ac:structured-macro>`)).toEqual(['KAN-1']);
@@ -206,7 +206,7 @@ describe('scope-story row: a decision names the spec text it overrides (round 19
     jira.issues['KAN-12'] = { key: 'KAN-12', fields: { summary: 'Pilot', created: '2026-11-01T00:00:00.000Z', creator: { displayName: 'Dana' } }, changelog: { histories: [] } };
     jira.comments['KAN-12'] = [comment('c9', 'mei', 'Mei', 21, '**Decided:** 500-user pilot. **Spec said:** 100-user pilot')];
     const state = await prdState('42');
-    expect(state.title).toBe('Since v7 was approved: 1 decision (1 against the spec)');
+    expect(state.title).toBe('Since v7 was approved: 1 decision against the spec');
     expect(state.shown[0].text).toBe('500-user pilot · spec v7 said "100-user pilot"');
   });
 });
@@ -266,5 +266,16 @@ describe('round 21 · PRD line (Hui Min, Aisha, Rahul, Rashid)', () => {
     const base = prdBaseline({ receipts: [{ version: 7, mergedAt: '2026-11-01T00:00:00Z' }], page: {}, stillHolds: { at: '2026-11-20T00:00:00Z', by: 'Mei' } });
     const issue = { key: 'PAY-412', created: '2026-10-01T00:00:00Z', decisions: [{ text: 'retry 5 times', at: '2026-11-10T00:00:00Z', by: 'Mei', spec: '3 retries per webhook' }, { text: 'plain', at: '2026-11-10T00:00:00Z', by: 'Mei' }] };
     expect(issueChanges(issue, base.at, cat, base.approvedAt).map((c) => c.text)).toEqual(['retry 5 times']);
+  });
+  it('after Still holds, a decision against the spec from before it still differs but is not a change since', () => {
+    const base = prdBaseline({ receipts: [{ version: 7, mergedAt: '2026-11-01T00:00:00Z' }], page: {}, stillHolds: { at: '2026-11-20T00:00:00Z', by: 'Mei' } });
+    const old = { kind: 'decision', key: 'PAY-412', text: 'x', at: '2026-11-10T00:00:00Z', by: 'Mei', specFound: true };
+    const only = prdLine(base, [old]);
+    expect(only).toMatchObject({ title: 'Since Mei said it still holds: nothing changed · 1 decision still differs from the spec', counts: [], against: 0, stillDiffers: 1 });
+    expect(only.shown).toHaveLength(1); // the row stays
+    const later = { kind: 'scope', key: 'PAY-440', text: 'Added: y', at: '2026-11-22T00:00:00Z', by: 'Dana' };
+    const both = prdLine(base, [old, later, { ...old, at: '2026-11-21T00:00:00Z' }]);
+    expect(both.title).toBe('Since Mei said it still holds: 1 decision against the spec, 1 scope change · 1 decision still differs from the spec');
+    expect(prdLine({ version: 7, approved: true, at: '2026-11-01T00:00:00Z' }, [old]).title).toBe('Since v7 was approved: 1 decision against the spec'); // no Still holds: it counts
   });
 });

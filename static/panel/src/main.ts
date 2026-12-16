@@ -1,9 +1,9 @@
-// The issue panel as working context: the next move on top with what must happen before it, then what to carry forward,
+// The issue panel as working context: what to carry forward on top, then the next move with what must happen before it,
 // what is still unresolved, the delivery context, and the issues this discussion names. The original thread is one tab away.
 // Rule for every card: the context for the next action is already there when someone arrives, so nobody retraces the thread.
 import './panel.css';
-import { STATE_WORDS, dayMonthYear, decidedUsage, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, openCount, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, decisionAnchorHits, decisionInstead, NO_DECISION_INSTEAD, ownState, replacesLead, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
-import { SAMPLE_ANSWERS, SAMPLE_ANCHORS, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_CONCLUDED_TEXT, SAMPLE_SUMMARY, sampleComments, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
+import { STATE_WORDS, dayMonthYear, decidedUsage, blockedSince, focusCacheEntry, focusFromCache, likelyAnswers, ownerInText, pageChangeText, issueBlockers, notTakenOptions, suggestAnswers, decisionAnchorHits, decisionInstead, NO_DECISION_INSTEAD, ownState, replacesLead, anchorVerb, blockerCleared, chainLine, changedList, clauseOf, decisionLine, withoutClauses, focusOrder, historyLine, registerCover, registerFileName, rootBlockers, concludedParts, decisionFor, decisionsCsv, filterDecisions, guessable, looksLikeDecision, myList, needsReview, holderText, rootText, statesOf, stuckFor, teamLine, teamOrder, teamSummary } from '../../../src/states.js';
+import { SAMPLE_ANSWERS, SAMPLE_ANCHORS, SAMPLE_ANCHOR_FOLLOWUP, SAMPLE_SUMMARY, sampleComments, sampleConcluded, samplePolicyFlags, sampleWaiting } from '../../../src/sample.js';
 
 type State = 'open' | 'blocked' | 'decided' | 'done' | 'next' | 'concluded';
 const ALL_STATES: State[] = ['open', 'blocked', 'decided', 'done', 'next', 'concluded'];
@@ -37,7 +37,15 @@ interface Related { key: string; summary: string; status: string; category: 'new
 // The bridge only works inside Jira's iframe, so it loads lazily; a preview or the seeded demo never touches it.
 type Bridge = { invoke: (key: string, payload?: Record<string, unknown>) => Promise<unknown>; router: { open: (url: string) => Promise<void> }; view: { getContext: () => Promise<unknown>; close: (payload?: unknown) => Promise<void>; theme: { enable: () => Promise<void> } }; Modal: new (opts: { resource: string; size?: string; context?: Record<string, unknown>; onClose?: (payload?: unknown) => void }) => { open: () => Promise<void> } };
 let bridge: Bridge | null = null;
-const invoke = async (key: string, payload?: Record<string, unknown>): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).invoke(key, payload);
+const callResolver = async (key: string, payload?: Record<string, unknown>): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).invoke(key, payload);
+// Saves whose callers read `result.error`: a call that fails outright (timeout, network) answers the same way, so no save fails silently.
+const SAVES = new Set(['tag', 'settle', 'notAnswer', 'own', 'touch', 'source', 'review', 'stillHolds', 'anchors', 'supersede', 'replaceDecision', 'markOwn', 'askOwner', 'conclude', 'policyComplies', 'policyChanges', 'clearChanged']);
+const notSaved = (e: unknown): string => {
+  const message = String((e as Error)?.message ?? e).replace(/^There was an error invoking the function - /, '');
+  return /\bsav|^Not /i.test(message) ? message : `Not saved · ${message}`;
+};
+const invoke = (key: string, payload?: Record<string, unknown>): Promise<unknown> =>
+  (SAVES.has(key) ? callResolver(key, payload).catch((e: unknown) => ({ error: notSaved(e) })) : callResolver(key, payload));
 const view = { getContext: async (): Promise<unknown> => (bridge ??= (await import('@forge/bridge')) as unknown as Bridge).view.getContext() };
 
 const panel = document.getElementById('panel') as HTMLElement;
@@ -76,7 +84,7 @@ const atTime = (iso: string): string => `${when(iso)} ${new Date(iso).toTimeStri
 const when = (iso: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(Date.parse(iso)) ? dayMonthYear(iso) : dayMonthYear(localYmd(new Date(iso))));
 const onDate = (ymd: string): string => new Date(`${ymd}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });   // a page's effective date, as people say it
 const byline = (item: Comment): string => `${item.author} · ${when(item.created)}`;
-const firstLine = (text: string): string => { const line = text.split('\n')[0] ?? ''; return line.charAt(0).toUpperCase() + line.slice(1); };
+const firstLine = (text: string): string => { const line = text.replace(/\*\*/g, '').split('\n')[0] ?? ''; return line.charAt(0).toUpperCase() + line.slice(1); };
 const initials = (name: string): string => name.split(/\s+/).map((w) => w[0] ?? '').join('').slice(0, 2).toUpperCase();
 const ISSUE_KEY = /\b[A-Z][A-Z0-9_]{1,9}-\d{1,6}\b/g;
 const keysIn = (text: string): string[] => [...new Set(text.match(ISSUE_KEY) ?? [])].filter((k) => k !== issueKey);
@@ -183,11 +191,11 @@ async function load(): Promise<void> {
     pages = [{ id: '4210', title: 'Runbook: payout retries', url: 'https://example.atlassian.net/wiki/spaces/PAY/pages/4210/Runbook+payout+retries', app: 'Confluence', relationship: 'mentioned in' }];
     waiting = sampleWaiting() as WaitingRow[]; concludedWeek = [{ ...sampleConcluded(), at: new Date(Date.now() - 2 * 86400000).toISOString() } as ConcludedRow]; // inside this week whatever day the demo opens
     // ?demo=unlabelled: the same thread before anyone marked anything, the way most real threads arrive.
-    // ?demo=done: the issue is Done with no conclusion yet, so the Concluded form shows. ?demo=concluded: the card.
+    // ?demo=done: the issue is Done with no conclusion yet, so the Concluded form shows. ?demo=concluded: the card. ?demo=empty: no comments.
     const which = params.get('demo');
     across = sampleAcross(); team = demoTeam(savedDemoTeam()); changed = { items: sampleChanged().filter((i) => !demoHeld(i)), cleared: {}, scans: new URLSearchParams(location.search).has('scan') ? [{ project: 'PAY', checked: 50, total: 63 }] : [] }; reviews = { rows: sampleReviews() };
     if (which === 'glance') { panel.replaceChildren(glanceView(sampleGlance())); return; }
-    if (which === 'prd') { showPrd(samplePrd()); return; }
+    if (which === 'prd') { showPrd(params.has('unread') ? { ...samplePrd(), read: 0, title: 'Flora could not read any of the 3 issues this page names', counts: [], against: 0, shown: [] } : samplePrd()); return; }
     if (which === 'admin') { panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Flora settings'), channelsAdmin()); return; }
     if (which === 'focus') { focusOnly = true; discussion = { ...DEMO, comments: [], summary: 'My focus', project: '' }; render(); return; }
     const done: Status = { name: 'Done', category: 'done' };
@@ -196,6 +204,7 @@ async function load(): Promise<void> {
     discussion = which === 'unlabelled'
       ? { ...DEMO, overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, comments: DEMO.comments.map((c) => ({ ...c, markdown: c.markdown.replace(/^\*\*[^*]+\*\*\s*/, '') })) }
       : which === 'done' ? { ...DEMO, status: done, comments: [...DEMO.comments] }
+      : which === 'empty' ? { ...DEMO, comments: [] } // an issue with no comments yet
       : which === 'concluded' ? { ...DEMO, status: done, comments: [...DEMO.comments, concludedComment] }
       : DEMO;
     if (params.has('tamper')) discussion = { ...discussion, ledger: { records: [], differs: true } };
@@ -207,7 +216,7 @@ async function load(): Promise<void> {
   siteUrl = context.siteUrl ?? '';
   if (context.license?.active === false) showLicenceEnded(); // undefined (dev, staging, sharing links) keeps every control
   if (context.extension?.type === 'confluence:contentBylineItem') { panel.replaceChildren(el('p', 'muted', 'Reading the Jira work this page names…')); showPrd(((await invoke('prdState').catch((e: Error) => ({ error: `Couldn’t read the Jira work. ${e.message}` })))) as PrdState); return; }
-  if (context.extension?.type === 'jira:adminPage') { adminOnly = true; panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Flora settings'), channelsAdmin()); return; }
+  if (context.extension?.type === 'jira:adminPage') { panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'Flora settings'), channelsAdmin()); return; }
   issueKey = context.extension?.issue?.key ?? '';
   if (context.extension?.type === 'jira:issueGlance') { panel.replaceChildren(glanceView((await invoke('glanceView', { issueKey })) as GlanceData)); return; }
   projectKey = context.extension?.project?.key ?? issueKey.split('-')[0] ?? '';
@@ -237,11 +246,9 @@ function glanceView(g: GlanceData): HTMLElement {
 // Related issues load after the first paint; the panel never waits on them.
 // The My focus page: the same box, no issue behind it, so no tray; items link back to their issues.
 let focusOnly = false;
-let adminOnly = false; // jira:adminPage: the site half of Channels, nothing else
 let waitingError = ''; // a failed search says so, rather than reading as "nothing is waiting"
 let acrossError = '';
-const loadWaiting = async (): Promise<WaitingRow[]> => { const r = (await invoke('waitingOn')) as { rows?: WaitingRow[]; error?: string }; waitingError = r.error ?? ''; return r.rows ?? []; };
-type FocusRead = { me: Discussion['me']; focus: Focus; candidates: FocusItem[]; across?: AcrossRow[]; acrossError?: string; waiting?: WaitingRow[]; waitingError?: string; changed?: { items: ChangedItem[]; cleared: Record<string, unknown> }; reviews?: { rows: ReviewRow[]; more?: number; error?: string }; pending?: number };
+type FocusRead = { me: Discussion['me']; across?: AcrossRow[]; acrossError?: string; waiting?: WaitingRow[]; waitingError?: string; changed?: { items: ChangedItem[]; cleared: Record<string, unknown> }; reviews?: { rows: ReviewRow[]; more?: number; error?: string }; pending?: number };
 let focusPending = 0; // issues My focus reads after the first paint
 const FOCUS_CACHE_KEY = 'flora-focus-last';
 let focusUpdating = false; // the list on screen is the last visit's while the fresh read runs
@@ -268,12 +275,12 @@ function focusSkeleton(): HTMLElement[] {
   return [el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), head, ...rows, el('p', 'small muted', 'Checking what changed under your work · the first visit takes about 10 seconds, later ones open from the last read.')];
 }
 function showFocus(mine: FocusRead): void {
-  const { me, focus, candidates } = mine;
+  const { me } = mine;
   focusPending = mine.pending ?? 0;
   across = mine.across ?? []; acrossError = mine.acrossError ?? '';
   waiting = mine.waiting ?? []; waitingError = mine.waitingError ?? '';
   changed = mine.changed ?? { items: [], cleared: {} }; reviews = mine.reviews ?? { rows: [] };
-  discussion = { comments: [], overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, me, summary: 'My focus', project: '', focus, candidates };
+  discussion = { comments: [], overlay: { tags: {}, settles: {}, reviews: {}, owners: {}, touches: {}, sources: {} }, me, summary: 'My focus', project: '' };
   render();
 }
 
@@ -293,7 +300,7 @@ async function reload(): Promise<void> {
   if (discussion !== DEMO) discussion = (await invoke('discussion', { issueKey })) as Discussion;
   render();
   if (discussion === DEMO) return;
-  const keys = mentionedKeys(statesOf(discussion.comments, discussion.overlay) as States).map((m) => m.key);
+  const keys = mentionedKeys(statesOf(discussion.comments, discussion.overlay, issueKey) as States).map((m) => m.key);
   const found = (await invoke('related', { issueKey, keys }).catch(() => ({ issues: [], pages: [] }))) as { issues: Related[]; pages: LinkedPage[] }; // a failed read keeps the thread on screen
   related = new Map(found.issues.map((r) => [r.key, r]));
   pages = found.pages;
@@ -329,6 +336,7 @@ async function policyComplies(f: PolicyFlag): Promise<void> {
   const r = (await invoke('policyComplies', { issueKey, pageId: f.pageId, version: f.version })) as { flags?: PolicyFlag[]; error?: string };
   if (r.flags) discussion.policyFlags = r.flags;
   render();
+  if (r.error) flash(r.error, true);
 }
 
 async function policyChanges(f: PolicyFlag, text: string, note: HTMLElement): Promise<void> {
@@ -360,7 +368,7 @@ async function confirmUnaffected(dependentKey: string, sourceId: string, reason:
 async function askOwner(dependentKey: string, sourceId: string, ownerId: string | null, note: HTMLElement, who: string, message: string): Promise<void> {
   if (demo()) { note.textContent = 'Demo · not posted'; return; }
   const result = (await invoke('askOwner', { issueKey, dependentKey, sourceId, ownerId, message })) as { ok?: boolean; error?: string };
-  note.textContent = result.error ?? `Comment posted on ${dependentKey}, mentioning ${who}.`;
+  if (result.error) note.textContent = result.error; else note.replaceChildren('Comment posted on ', issueLink(dependentKey), `, mentioning ${who}.`);
 }
 
 // Every edit to a decision's fields keeps who, when, old and new. On a site the full record is Flora's ledger in app
@@ -395,7 +403,9 @@ async function touch(decidedId: string, keys: string[], touchedPages: TouchedPag
   if (demo()) {
     const label = (t?: { keys?: string[]; pages?: TouchedPage[] }): string[] => [...(t?.keys ?? []), ...(t?.pages ?? []).map((p) => p.title)];
     rememberEdit(decidedId, 'Affects', label(discussion.overlay.touches[decidedId]), label({ keys, pages: touchedPages })); if (keys.length || touchedPages.length) discussion.overlay.touches[decidedId] = { keys, pages: touchedPages, by: discussion.me.displayName, at: new Date().toISOString() }; else delete discussion.overlay.touches[decidedId]; render(); return; }
-  applyOverlay((await invoke('touch', { issueKey, decidedId, keys, pages: touchedPages })) as { overlay?: Overlay; error?: string });
+  const result = (await invoke('touch', { issueKey, decidedId, keys, pages: touchedPages })) as { overlay?: Overlay; error?: string; note?: string };
+  applyOverlay(result);
+  if (result.note) flash(result.note); // a restricted decision is never written to the page
 }
 
 async function setSource(commentId: string, url: string): Promise<void> {
@@ -435,27 +445,28 @@ async function markMine(item: Stated, state: State | '', reason = '', notTaken =
   if (toText) {
     const result = (await invoke('markOwn', { issueKey, commentId: item.id, label: state ? STATE_WORDS[state] : null, reason, notTaken })) as { error?: string };
     if (result?.error) return result.error;
-    if (item.taggedBy) await invoke('tag', { issueKey, commentId: item.id, label: null });
-    await reload(); return null;
+    const untagged = (item.taggedBy ? await invoke('tag', { issueKey, commentId: item.id, label: null }) : {}) as { error?: string };
+    await reload(); return untagged.error ?? null;
   }
   const result = (await invoke('tag', { issueKey, commentId: item.id, label: state || null, reason, notTaken })) as { overlay?: Overlay; error?: string };
   if (result.error) return result.error;
-  if (inText) await invoke('markOwn', { issueKey, commentId: item.id, label: null }); // one place per state: the typed label goes
+  const untexted = (inText ? await invoke('markOwn', { issueKey, commentId: item.id, label: null }) : {}) as { error?: string }; // one place per state: the typed label goes
   applyOverlay(result);
   if (inText) await reload();
-  return null;
+  return untexted.error ?? null;
 }
 // The state control: Mark as… on every comment; on someone else's, Flora keeps the mark and the words stay. Picking Decided opens the why form
 // where the caller places it. On someone else's comment this is the only control.
 function stateControl(item: Stated, placeForm: (form: HTMLElement) => void, onError: (message: string) => void): HTMLSelectElement {
   const mine = item.authorId === discussion?.me.accountId;
   if (mine) {
-    return stateSelect(item.state, async (state) => {
+    const own = stateSelect(item.state, async (state) => {
       if (!state && !item.state) return;
       if (state === 'decided') { placeForm(whyForm(item)); return; }
       const error = await markMine(item, state);
-      if (error) onError(error);
+      if (error) { own.value = item.state ?? ''; onError(error); } // back to what is saved
     }, 'Mark as…');
+    return own;
   }
   const select = stateSelect(item.taggedBy ? item.state : null, async (state) => {
     if (demo() && discussion) { if (state) await markByDrop(item.id, state); else { rememberEdit(item.id, 'Tag', discussion.overlay.tags[item.id]?.label, null); delete discussion.overlay.tags[item.id]; render(); } return; }
@@ -478,12 +489,10 @@ function actions(item: Stated): HTMLElement {
   if (item.authorId === discussion?.me.accountId) row.append(writeLabelBox());
   return row;
 }
-// A card head whose state word is the control itself, where the lozenge stood. Someone else's own label cannot be
-// tagged over, so that head keeps the lozenge.
+// A summary card head: the state as a lozenge. Mark as lives in the Original thread tab.
 function controlHead(item: Stated): HTMLElement {
   const head = el('div', 'card-head');
-  const authorLabel = item.state && !item.taggedBy && item.authorId !== discussion?.me.accountId;
-  head.append(authorLabel ? lozenge(STATE_WORDS[item.state!], item.state!) : stateControl(item, (form) => head.after(form), (message) => head.append(el('span', 'error', message))), el('span', 'date', byline(item)));
+  head.append(lozenge(STATE_WORDS[item.state!], item.state!), el('span', 'date', byline(item)));
   return head;
 }
 
@@ -521,15 +530,18 @@ function foldedRows(specs: (RowSpec | null)[]): HTMLElement {
   if (addable.length) {
     const add = el('div', 'row row-empty row-add');
     add.append(el('span', 'row-tag', 'Add'));
+    const links = el('span', 'row-add-links'); // wraps on a phone; each "· word" stays whole
+    add.append(links);
     addable.forEach((spec, i) => {
-      if (i) add.append(' · ');
+      const item = el('span', 'nowrap', i ? '· ' : '');
+      links.append(...(i ? [' '] : []), item);
       const link = el('button', 'link', spec.tag === 'Superseded' ? 'superseded by' : spec.tag.toLowerCase()); link.type = 'button';
       link.addEventListener('click', () => {
         const row = el('div', 'row');
         box.insertBefore(row, add);
         mount(spec, row, () => { row.remove(); link.focus(); })(); // cancelled: the row goes back into the Add line
       });
-      add.append(link);
+      item.append(link);
     });
     box.append(add);
   }
@@ -653,15 +665,12 @@ function withKeys(text: string, plain?: 'nowrap'): HTMLElement {
 // The hero: the next move in large type, who owns it, and on the right what its own sentence says must happen first.
 let heroQOpen = false; // the open questions unfolded under the next step
 let moreOpen = false; // "More on this issue" unfolded
-let focusMoreOpen = false; // "More in My focus" unfolded
+let focusMoreOpen = false; // "Your list, reviews and team" unfolded
 function hero(next: Stated & { settles: Stated | null }, states: States): HTMLElement {
   const card = el('section', 'hero');
   const left = el('div', 'hero-main');
-  // A plain lozenge says the state; the "…" menu changes it, so a status never doubles as a dropdown.
   const head = el('div', 'hero-label-row');
-  const menu = el('button', 'link menu-button', '…'); menu.type = 'button'; menu.setAttribute('aria-label', 'Change state');
-  menu.addEventListener('click', () => { const control = stateControl(next, (form) => head.after(form), (message) => head.append(el('span', 'error', message))); menu.replaceWith(control); control.focus(); });
-  head.append(lozenge(STATE_WORDS.next, 'next'), menu);
+  head.append(lozenge(STATE_WORDS.next, 'next'));
   left.append(head);
   const t = firstLine(next.text); left.append(el('h2', 'hero-title', /[.?!]$/.test(t) ? t : `${t}.`));
   const meta = el('p', 'hero-meta');
@@ -790,7 +799,7 @@ function concludeForm(): HTMLElement {
   return card;
 }
 // The Concluded card stands where the Next hero stood, and stays even if the issue is reopened: the status sits beside it.
-function concludedCard(item: Stated, states: States): HTMLElement {
+function concludedCard(item: Stated): HTMLElement {
   const card = el('section', 'hero hero-concluded');
   const main = el('div', 'hero-main');
   const head = el('p', 'hero-label-row');
@@ -807,16 +816,11 @@ function concludedCard(item: Stated, states: States): HTMLElement {
   }
   const meta = el('p', 'hero-meta');
   meta.append(avatar(item.author), document.createTextNode(`${item.taggedBy ? `Tagged by ${item.taggedBy} · ` : ''}${item.author} · ${when(item.created)}`));
-  main.append(meta, actions(item));
+  main.append(meta);
   card.append(main);
   return card;
 }
 
-// Waiting on you: the rows ranked oldest first, each a link to its issue. Empty says so; nothing is suggested.
-const KIND_WORD: Record<WaitingRow['kind'], string> = { owner: 'Yours to do', blocker: 'Your issue blocks this', link: 'Your issue blocks this', slack: 'Link to question' };
-// The fixed order: someone is blocked on your issue, then what is yours to do, then decisions to link; oldest first in each.
-const KIND_RANK: Record<WaitingRow['kind'], number> = { blocker: 0, link: 0, owner: 1, slack: 2 };
-const rankWaiting = (rows: WaitingRow[]): WaitingRow[] => [...rows].sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || (a.since ?? '').localeCompare(b.since ?? ''));
 const waitingFor = (since: string | null): string => {
   if (!since) return 'waiting · no date';
   const days = Math.floor((Date.now() - Date.parse(since)) / 86400000);
@@ -831,31 +835,40 @@ function externalAnchor(className: string, text: string, url: string): HTMLAncho
   return a;
 }
 // The PRD line's popup: the line as a headline with its counts, the changes behind it, and the one action.
-interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string | null; by: string; commentId?: string | null; label?: string; minor?: boolean; history?: boolean; decision?: string; specSaid?: string; specWhere?: string }
+interface PrdChange { kind: 'decision' | 'scope' | 'slip'; key: string; text: string; at: string | null; by: string; commentId?: string | null; label?: string; minor?: boolean; history?: boolean; decision?: string; specSaid?: string; specWhere?: string; carried?: boolean }
 interface PrdCount { kind: PrdChange['kind']; n: number; text: string }
-interface PrdState { error?: string; keys: string[]; read?: number; title: string | null; since?: string; counts?: PrdCount[]; against?: number; shown: PrdChange[]; more: number; queriesSkipped?: number; next?: { version: number; effectiveDate: string | null } | null; held?: { by: string; at: string; earlier: number } | null }
+interface PrdState { error?: string; keys: string[]; read?: number; title: string | null; since?: string; counts?: PrdCount[]; against?: number; shown: PrdChange[]; more: number; queriesSkipped?: number; stillDiffers?: number; next?: { version: number; effectiveDate: string | null } | null; held?: { by: string; at: string; earlier: number } | null }
 const PRD_WORD: Record<PrdChange['kind'], string> = { decision: 'Decided', scope: 'Scope', slip: 'Slipped' };
 const PRD_DECISION: PrdChange = { kind: 'decision', key: 'PAY-412', text: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it · spec v7 said "webhook retries have their own budget"', decision: 'One shared retry budget: max 3 retries with exponential backoff, and webhook retries share it', specSaid: 'webhook retries have their own budget', specWhere: 'spec v7 said', at: '2026-11-04T10:05:00.000Z', by: 'Arjun', commentId: 'c4' };
 // The demo thread's decision (c4) and its Spec said, as the page line reads them: one story across the demo views.
-const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 1 decision (1 against the spec), 1 scope change, 1 slip', since: 'Since v7 was approved', against: 1, more: 0,
+const samplePrd = (): PrdState => ({ keys: ['PAY-412', 'PAY-431', 'PAY-440'], read: 3, title: 'Since v7 was approved: 1 decision against the spec, 1 scope change, 1 slip', since: 'Since v7 was approved', against: 1, more: 0,
   counts: [{ kind: 'decision', n: 1, text: '1 decision' }, { kind: 'scope', n: 1, text: '1 scope change' }, { kind: 'slip', n: 1, text: '1 slip' }],
   shown: [PRD_DECISION,
     { kind: 'scope', key: 'PAY-440', text: 'Added: Retry report for finance', at: '2026-11-22T09:00:00.000Z', by: 'Dana' },
     { kind: 'slip', key: 'PAY-431', text: 'Moved from Sprint 14 to Sprint 15', history: true, at: '2026-11-24T08:00:00.000Z', by: 'Arjun' }] });
-// After Mark spec reviewed in the demo: the line counts from now, and a decision against the spec still counts (prdBaseline).
-const sampleReviewed = (): PrdState => ({ ...samplePrd(), title: 'Since you confirmed it: 1 decision (1 against the spec)', since: 'Since you confirmed it', counts: [{ kind: 'decision', n: 1, text: '1 decision' }], shown: [PRD_DECISION], held: { by: 'you', at: new Date().toISOString(), earlier: 0 } });
+// After Still holds in the demo: nothing changed since, and the decision against the spec from before still differs (prdLine).
+const sampleReviewed = (): PrdState => ({ ...samplePrd(), title: 'Since you said it still holds: nothing changed · 1 decision still differs from the spec', since: 'Since you said it still holds', counts: [], against: 0, stillDiffers: 1, shown: [{ ...PRD_DECISION, carried: true }], held: { by: 'you', at: new Date().toISOString(), earlier: 0 } });
 const HISTORY_TAB = '?page=com.atlassian.jira.plugin.system.issuetabpanels%3Achangehistory-tabpanel';
 const countChip = (c: PrdCount, against: number): string => (c.kind !== 'decision' || !against ? c.text : against === c.n ? `${c.text} against the spec` : `${c.text} (${against} against the spec)`);
 function prdView(state: PrdState, undoable = false): HTMLElement {
   const box = el('section', 'prd');
   if (state.error) { box.append(el('p', 'error', state.error)); return box; }
   if (!state.keys.length) { box.append(el('p', 'small muted', 'This page names no Jira issues. Add a Jira issue to the page and Flora lists what changes in it.')); return box; }
-  box.append(el('h2', 'prd-headline', state.since ?? (state.title ?? '').split(':')[0] ?? ''));
-  const chips = el('p', 'prd-counts');
-  const counts = state.counts ?? [];
-  for (const c of counts) chips.append(el('span', 'prd-count', countChip(c, state.against ?? 0)));
-  if (!counts.length) chips.append(el('span', 'prd-count', 'Nothing changed'));
-  box.append(chips);
+  const unread = state.read === 0; // no issue read: claim no change and offer nothing to confirm
+  const counts = unread ? [] : state.counts ?? [];
+  const total = counts.reduce((n, c) => n + c.n, 0);
+  const since = state.since ?? (state.title ?? '').split(':')[0] ?? '';
+  const changedLine = `${total ? `${total} ${total === 1 ? 'thing' : 'things'}` : 'Nothing'} in Jira changed ${since.charAt(0).toLowerCase()}${since.slice(1)}`;
+  // A decision against the spec from before the last Still holds still counts, but not as a change since then.
+  const differs = state.stillDiffers ? `${state.stillDiffers} ${state.stillDiffers === 1 ? 'decision still differs' : 'decisions still differ'} from the spec` : '';
+  box.append(el('h2', 'prd-headline', unread ? state.title ?? 'Flora could not read the issues this page names' : !total && differs ? differs : changedLine));
+  if (counts.length || differs) {
+    const chips = el('p', 'prd-counts');
+    for (const c of counts) chips.append(el('span', 'prd-count', countChip(c, state.against ?? 0)));
+    if (differs) chips.append(el('span', 'prd-count', total ? differs : changedLine));
+    box.append(chips);
+  }
+  if (!unread) box.append(el('p', 'small muted', 'Each decision’s owner gets one Jira @mention when what it rests on changes, until they confirm it on their issue.'));
   for (const c of state.shown) {
     const row = el('div', 'prd-row');
     // Why this: the exact comment a decision is, the issue's history for an edit or a slip, else the issue.
@@ -863,12 +876,17 @@ function prdView(state: PrdState, undoable = false): HTMLElement {
     why.href = c.commentId ? `${siteUrl}/browse/${c.key}?focusedCommentId=${c.commentId}` : `${siteUrl}/browse/${c.key}${c.history ? HISTORY_TAB : ''}`;
     // A plain link does not open from inside the app frame; the bridge router does.
     why.addEventListener('click', (e) => { e.preventDefault(); if (demo()) flash(`Demo · opens ${c.key}${c.commentId ? ' at the decision comment' : c.history ? ' at its history' : ''}`); else void (async () => { const b = (bridge ??= (await import('@forge/bridge')) as unknown as Bridge); await b.router.open(why.href); })(); });
-    const meta = el('span', 'small muted', c.by); if (c.at) meta.append(c.by ? ' · ' : '', el('span', 'nowrap', dayMonthYear(c.at))); if (c.minor) meta.append(meta.textContent ? ' · ' : '', 'not counted'); const tail = el('span', 'nowrap', meta.textContent ? ' · ' : ''); tail.append(why); meta.append(tail); // "· Why this" wraps as one
+    const meta = el('span', 'small muted', c.by);
+    const part = (bit: string | HTMLElement): void => { const after = Boolean(meta.textContent); const span = el('span', 'nowrap', `${after ? '· ' : ''}${typeof bit === 'string' ? bit : ''}`); if (typeof bit !== 'string') span.append(bit); meta.append(after ? ' ' : '', span); }; // "· part" wraps as one, no dangling dot
+    if (c.at) part(dayMonthYear(c.at));
+    if (c.minor) part('not counted');
+    if (c.carried) part('from before the last check'); // shown, not counted
+    part(why);
     const text = el('span', 'focus-text', c.decision ?? c.text);
     row.append(lozenge(c.label ?? PRD_WORD[c.kind], 'neutral'), issueAnchor(c.key, 'key', c.key), text);
     if (c.decision && c.specSaid) {
       const diff = el('span', 'prd-diff small');
-      diff.append(`${firstLine(c.specWhere ?? 'spec said')}: `, el('del', undefined, c.specSaid), ' → ', el('ins', undefined, c.decision));
+      diff.append(`${firstLine(c.specWhere ?? 'spec said')}: `, el('del', undefined, c.specSaid)); // the decision itself is the row's text
       row.append(diff);
     }
     row.append(meta);
@@ -876,26 +894,28 @@ function prdView(state: PrdState, undoable = false): HTMLElement {
   }
   if (state.more) box.append(el('p', 'small muted', `${state.more} more on the issues this page names`));
   if (state.next) box.append(el('p', 'small muted', `Version ${state.next.version} is approved${state.next.effectiveDate ? ` and takes effect ${dayMonthYear(state.next.effectiveDate)}` : ''}; this line counts from the version in force until then, and open work due after that date is a slip.`));
-  // Who marked it reviewed, and that it has been before: the history stays with the page.
-  if (state.held) box.append(el('p', 'small muted', `Spec reviewed · by ${state.held.by} · ${when(state.held.at)}${state.held.earlier ? ` · ${state.held.earlier} earlier` : ''}`));
-  if (undoable) box.append(undoLine());
-  else if (state.shown.length) box.append(reviewButton());
+  // Who said it still holds, and that it has been before: the history stays with the page. Undo joins the same line.
+  if (state.held || undoable) box.append(heldLine(state.held ?? null, undoable));
+  if (!undoable && state.counts?.length) box.append(reviewButton()); // nothing new since: nothing to confirm
+  if (unread) return box; // the headline already says none could be read
   const read = state.read ?? state.keys.length;
+  const named = state.keys.length;
+  const rest = named > 20 ? 'past the first 20 or not open to you' : 'not open to you';
   const footer = el('p', 'small muted');
-  footer.append(`Read ${read} of the ${state.keys.length} issue${state.keys.length === 1 ? '' : 's'} this page names${read < state.keys.length ? ' (the rest are past the first 20 or not open to you)' : ''}: `, withKeys(`${state.keys.slice(0, 6).join(', ')}${state.keys.length > 6 ? ', …' : ''}`, 'nowrap'), state.queriesSkipped ? ` · ${state.queriesSkipped} more Jira list${state.queriesSkipped === 1 ? '' : 's'} on this page not read` : '');
+  footer.append(`Read ${read} of the ${named} issue${named === 1 ? '' : 's'} this page names${read < named ? ` (the rest are ${rest})` : ''}: `, withKeys(`${state.keys.slice(0, 6).join(', ')}${named > 6 ? ', …' : ''}`, 'nowrap'), state.queriesSkipped ? ` · ${state.queriesSkipped} more Jira list${state.queriesSkipped === 1 ? '' : 's'} on this page not read` : '');
   box.append(footer);
   return box;
 }
-// Mark spec reviewed moves the line for every reader, so it asks first; Undo stays for ten seconds after.
+// Still holds moves the line for every reader, so it asks first; Undo stays for ten seconds after.
 let prdBefore: PrdState | null = null;
 function reviewButton(): HTMLElement {
-  const hold = el('button', 'button write', 'Mark spec reviewed'); hold.type = 'button';
+  const hold = el('button', 'button write', 'Still holds'); hold.type = 'button';
   hold.title = 'The page still says what the work does; count changes from now';
   hold.addEventListener('click', () => {
     const ask = el('div', 'prd-confirm');
-    const reset = el('button', 'button primary', 'Reset'); reset.type = 'button';
+    const reset = el('button', 'button primary', 'Still holds'); reset.type = 'button';
     const cancel = el('button', 'link', 'Cancel'); cancel.type = 'button';
-    ask.append(el('span', 'small', 'Reset the line for everyone who reads this page?'), reset, cancel);
+    ask.append(el('span', 'small', 'Count from now for everyone who reads this page?'), reset, cancel);
     cancel.addEventListener('click', () => { ask.replaceWith(hold); hold.focus(); });
     reset.addEventListener('click', () => void markReviewed(reset));
     hold.replaceWith(ask); reset.focus();
@@ -912,26 +932,42 @@ async function markReviewed(reset: HTMLButtonElement): Promise<void> {
   if (next.error) { flash(next.error, true); return; } // the rows stay; only the answer failed
   prdBefore = before; showPrd(next, true);
 }
-function undoLine(): HTMLElement {
-  const line = el('p', 'small prd-undo', 'Spec marked reviewed · ');
+function heldLine(held: PrdState['held'], undoable: boolean): HTMLElement {
+  const line = el('p', `small muted${undoable ? ' prd-undo' : ''}`, held ? `Still holds · ${held.by} · ${when(held.at)}${held.earlier ? ` · ${held.earlier} earlier` : ''}` : 'Still holds');
+  if (!undoable) return line;
+  const tail = el('span', 'nowrap', '· '); // "· Undo" wraps as one
+  line.append(' ', tail);
   const undo = el('button', 'link', 'Undo'); undo.type = 'button';
   undo.addEventListener('click', async () => {
     if (demo()) { showPrd(prdBefore ?? samplePrd()); return; }
+    undo.disabled = true; // a second press would send a second undo
     const back = (await invoke('prdStillHolds', { undo: true }).catch((e: Error) => ({ error: `Not undone · ${e.message}` }))) as PrdState;
-    if (back.error) { flash(back.error, true); return; }
+    if (back.error) { undo.disabled = false; flash(back.error, true); return; }
     showPrd(back);
   });
-  line.append(undo);
-  setTimeout(() => { if (line.isConnected) { const shown = (panel.firstElementChild as HTMLElement & { prdState?: PrdState } | null)?.prdState; if (shown) showPrd(shown); } }, 10000);
+  tail.append(undo);
+  // After ten seconds Undo goes; focus moves only if it was on Undo, so a reader elsewhere on the page stays put.
+  setTimeout(() => {
+    if (!line.isConnected) return;
+    const hadFocus = document.activeElement === undo;
+    tail.previousSibling?.remove(); tail.remove(); line.classList.remove('prd-undo');
+    const shown = (panel.firstElementChild as HTMLElement & { prdState?: PrdState } | null)?.prdState;
+    if (shown?.counts?.length) line.after(reviewButton()); // an undated change still counts: it can be confirmed again
+    if (hadFocus) focusHeadline();
+  }, 10000);
   return line;
 }
 function showPrd(state: PrdState, undoable = false): void {
   const view = prdView(state, undoable) as HTMLElement & { prdState?: PrdState };
   view.prdState = state;
   panel.replaceChildren(view);
-  const target = view.querySelector<HTMLElement>(undoable ? '.prd-undo .link' : '.prd-headline');
-  if (target && !target.hasAttribute('tabindex')) target.tabIndex = -1;
-  target?.focus({ preventScroll: true });
+  if (undoable) view.querySelector<HTMLElement>('.prd-undo .link')?.focus({ preventScroll: true }); else focusHeadline();
+}
+function focusHeadline(): void {
+  const headline = panel.querySelector<HTMLElement>('.prd-headline');
+  if (!headline) return;
+  if (!headline.hasAttribute('tabindex')) headline.tabIndex = -1; // focusable by script, not a Tab stop
+  headline.focus({ preventScroll: true });
 }
 function issueAnchor(key: string, className: string, text?: string): HTMLAnchorElement {
   const a = el('a', className, text); a.href = `${siteUrl}/browse/${key}`; a.target = '_blank'; a.rel = 'noopener';
@@ -946,17 +982,24 @@ function demoOpen(key: string): void {
 // One short line at the foot of the window: where a demo link would go, or why a save did not happen.
 function flash(text: string, error = false, link: HTMLElement | null = null): void {
   document.querySelector('.demo-note')?.remove();
-  const note = el('p', `demo-note${error ? ' error-note' : ''}`, text); note.setAttribute('role', error ? 'alert' : 'status');
+  const note = el('p', `demo-note${error ? ' error-note' : ''}`); note.setAttribute('role', error ? 'alert' : 'status');
+  note.append(withKeys(text, 'nowrap')); // "PAY-412" in a save error never breaks at its hyphen
   if (link) note.append(' ', link);
   document.body.append(note); setTimeout(() => note.remove(), error || link ? 6000 : 2500);
 }
 function issueLink(key: string): HTMLAnchorElement { return issueAnchor(key, 'key', key); }
 interface FinishedSample { key: string; unmarked?: string; page?: { url?: string | null; error?: string } | null }
 function sampleLine(made: FinishedSample, lead: string): HTMLElement {
-  const line = el('p', 'muted'); line.append(`${lead} `, issueLink(made.key), ', a thread with decisions');
+  const line = el('p', 'muted');
+  // The spec page leads: its line and Why this are the first thing to open.
+  if (made.page?.url) {
+    line.append(`${lead} `, externalAnchor('row-link', 'the sample spec page ↗', made.page.url), '. Start there: its line says what changed in ', issueLink(made.key), ', and Why this opens the comment behind each row.');
+    if (made.unmarked) line.append(' ', issueLink(made.unmarked), ' is a plain thread.');
+    return line;
+  }
+  line.append(`${lead} `, issueLink(made.key), ', a thread with decisions');
   if (made.unmarked) line.append(', and ', issueLink(made.unmarked), ', a plain thread');
-  if (made.page?.url) line.append(', with ', externalAnchor('row-link', 'its spec page ↗', made.page.url));
-  else if (made.page?.error) line.append(`. ${made.page.error}`);
+  if (made.page?.error) line.append(`. ${made.page.error}`);
   line.append('.');
   return line;
 }
@@ -966,7 +1009,8 @@ interface ChangedRow extends ChangedItem { keys: string[]; kinds: ChangedItem['k
 interface AnchorScan { project: string; checked: number; total: number | null }
 let changed: { items: ChangedItem[]; cleared: Record<string, unknown>; scans?: AnchorScan[] } | null = null;
 const CHANGED_WORD: Record<ChangedItem['kind'], string> = { review: 'Needs review', anchor: 'Anchor changed', design: 'Design changed', page: 'Page changed', followup: 'Follow-up quiet' };
-const CLEAR_WORD: Record<string, string> = { review: 'Mark unaffected', stillHolds: 'Still holds', policyComplies: 'Still complies', stillMatches: 'Still matches', dismiss: 'Drop it' };
+// One verb for every "this still stands" answer; Drop it stays for a quiet follow-up, where Still holds would mean the opposite.
+const CLEAR_WORD: Record<string, string> = { review: 'Still holds', stillHolds: 'Still holds', policyComplies: 'Still holds', stillMatches: 'Still holds', dismiss: 'Drop it' };
 const sampleChanged = (): ChangedItem[] => [
   { id: 'review:RISK-77:c2:PAY-405', kind: 'review', key: 'PAY-405', text: 'RISK-77 decided: hold refunds 7 days', evidence: 'Lena · 8 Nov 2026', url: null, at: '2026-11-08T10:00:00.000Z', clear: { action: 'review' } },
   // The same decision also needs review on PAY-431: one row names both issues and both reasons.
@@ -979,30 +1023,41 @@ const sampleChanged = (): ChangedItem[] => [
   ...['PAY-412', 'PAY-440'].map((key): ChangedItem => ({ id: `page:${key}:4210:4`, kind: 'page', key, text: pageChangeText(samplePolicyFlags()[0]!, new Date().toISOString().slice(0, 10)), evidence: 'Dana · effective 1 Dec 2026', url: null, at: '2026-11-13T10:00:00.000Z', clear: { action: 'policyComplies' } })),
   { id: 'followup:PAY-377:c3', kind: 'followup', key: 'PAY-377', text: 'Add an alert when retries run out', evidence: `Incident · no word from a person for ${Math.floor((Date.now() - Date.parse('2026-10-28T09:00:00.000Z')) / 86400000)} days`, url: null, at: '2026-10-28T09:00:00.000Z', clear: { action: 'dismiss' } }, // the live wording, aged from today
 ];
-// A grouped row answers for each issue it names, one call per issue.
+// A grouped row answers on each issue it names; its plain clears go in one call, so none overwrites another.
 // A cleared row leaves one line in its place for five seconds, so the list does not jump and the click shows it landed.
-const recentClears = new Map<string, string>();
-async function clearRow(row: ChangedRow, reason = ''): Promise<void> {
+const recentClears = new Map<string, { word: string; height: number }>();
+async function clearRow(row: ChangedRow, height: number, reason = ''): Promise<void> {
   const word = `${CLEAR_WORD[row.clear.action] ?? 'Cleared'} recorded`;
-  for (const m of row.members) recentClears.set(m.id, word);
+  for (const m of row.members) recentClears.set(m.id, { word, height });
   setTimeout(() => { for (const m of row.members) recentClears.delete(m.id); render(); }, 5000);
-  await Promise.all(row.members.map((m) => clearChanged(m, reason)));
+  await clearItems(row.members, reason);
 }
-async function clearChanged(item: ChangedItem, reason = ''): Promise<void> {
+async function clearItems(items: ChangedItem[], reason = ''): Promise<void> {
   if (!changed) return;
-  changed.cleared[item.id] = { at: new Date().toISOString(), reason }; // gone from the lane at once; the answer is written behind it
+  const at = new Date().toISOString();
+  for (const item of items) changed.cleared[item.id] = { at, reason }; // gone from the lane at once; the answer is written behind it
   render();
   if (demo()) return;
-  const result = (await saveClear(item, reason).catch((e: Error) => ({ error: `Not saved · ${e.message}` }))) as { error?: string };
-  if (result?.error) { delete changed.cleared[item.id]; recentClears.delete(item.id); flash(result.error, true); render(); }
+  const answered = items.filter((i) => ANSWERED_ON_ISSUE.has(i.clear.action));
+  const personal = items.filter((i) => !ANSWERED_ON_ISSUE.has(i.clear.action));
+  const saves = [...answered.map((i) => ({ items: [i], save: saveAnswer(i) })), ...(personal.length ? [{ items: personal, save: saveClears(personal, reason) }] : [])];
+  await Promise.all(saves.map(async ({ items: saved, save }) => {
+    const result = (await save.catch((e: Error) => ({ error: `Not saved · ${e.message}` }))) as { error?: string };
+    if (!result?.error || !changed) return;
+    for (const i of saved) { delete changed.cleared[i.id]; recentClears.delete(i.id); }
+    flash(result.error, true); render();
+  }));
 }
-// One call answers the item: the review, Still holds, Still complies, or a plain clear for this person.
-function saveClear(item: ChangedItem, reason: string): Promise<unknown> {
+// Answered on the issue itself: the review, Still holds, Still complies. Anything else is a clear for this person only.
+const ANSWERED_ON_ISSUE = new Set(['review', 'stillHolds', 'policyComplies']);
+function saveAnswer(item: ChangedItem): Promise<unknown> {
   const c = item.clear;
   if (c.action === 'review') return invoke('review', { issueKey: c.issueKey, dependentKey: c.dependentKey, sourceId: c.sourceId, reason: 'Checked from My focus' });
   if (c.action === 'stillHolds') return invoke('stillHolds', { issueKey: c.issueKey, decidedId: c.decidedId, upTo: c.upTo });
-  if (c.action === 'policyComplies') return invoke('policyComplies', { issueKey: c.issueKey, pageId: c.pageId, version: c.version });
-  return invoke('clearChanged', { id: item.id, reason: c.action === 'stillMatches' ? 'Still matches' : reason });
+  return invoke('policyComplies', { issueKey: c.issueKey, pageId: c.pageId, version: c.version });
+}
+function saveClears(items: ChangedItem[], reason: string): Promise<unknown> {
+  return invoke('clearChanged', { entries: items.map((i) => ({ id: i.id, reason: i.clear.action === 'stillMatches' ? 'Still matches' : reason })) });
 }
 function changedSection(): HTMLElement | null {
   if (!changed) return null;
@@ -1020,7 +1075,12 @@ function changedSection(): HTMLElement | null {
   // Two lines per row: what and which issue with its one action, then the evidence. Dropping a follow-up asks why.
   for (const item of shown) {
     const done = item.members.every((m) => recentClears.has(m.id));
-    if (done) { box.append(el('p', 'small changed-done', recentClears.get(item.members[0]!.id) ?? 'Recorded')); continue; }
+    if (done) {
+      const clear = recentClears.get(item.members[0]!.id);
+      const line = el('p', 'small changed-done', clear?.word ?? 'Recorded');
+      if (clear?.height) line.style.minHeight = `${clear.height}px`; // the cleared row's own height, at any width
+      box.append(line); continue;
+    }
     const row = el('div', 'changed-row kbd-row');
     const top = el('p', 'focus-top');
     for (const kind of item.kinds) top.append(lozenge(CHANGED_WORD[kind], 'neutral')); // one decision, every reason it is here
@@ -1034,18 +1094,25 @@ function changedSection(): HTMLElement | null {
     // The one mention Flora sent the owner, so the row shows it went out.
     const mention = item.members.find((m) => m.mention)?.mention;
     if (mention) evidence.append(` · ${mention.who} was mentioned ${mention.times === 1 ? 'once' : `${mention.times} times`}, ${when(mention.at).replace(/ \d{4}$/, '')}`);
-    const clear = el('button', 'link', CLEAR_WORD[item.clear.action] ?? 'Clear'); clear.type = 'button';
+    const clear = el('button', 'button write', CLEAR_WORD[item.clear.action] ?? 'Clear'); clear.type = 'button';
+    if (item.clear.action === 'review') { // it records your issue still holds, not the other issue's decision
+      const what = `${item.keys.join(' and ')} still ${item.keys.length === 1 ? 'holds' : 'hold'} after ${String(item.clear.issueKey ?? item.id.split(':')[1])}’s decision`;
+      clear.title = what; clear.setAttribute('aria-label', `Still holds · ${what}`);
+    }
     if (item.clear.action === 'dismiss') clear.addEventListener('click', () => {
       const form = el('span', 'drop-reason'); const why = el('input'); why.placeholder = 'Why, in one line'; why.setAttribute('aria-label', 'Why drop it');
       const drop = el('button', 'button write', 'Drop'); drop.type = 'button';
-      const go = (): void => { if (!why.value.trim()) { why.focus(); flash('Say why, in one line', true); return; } void clearRow(item, why.value.trim()); };
+      const cancel = linkButton('Cancel', () => { form.replaceWith(clear); clear.focus(); });
+      const go = (): void => { if (!why.value.trim()) { why.focus(); flash('Say why, in one line', true); return; } void clearRow(item, row.offsetHeight, why.value.trim()); };
       drop.addEventListener('click', go); why.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-      form.append(why, drop); clear.replaceWith(form); why.focus();
+      form.append(why, drop, cancel); clear.replaceWith(form); why.focus();
     });
-    else clear.addEventListener('click', () => void clearRow(item));
-    top.append(clear);
+    else clear.addEventListener('click', () => void clearRow(item, row.offsetHeight));
+    // One button, its alternative as a link beside it; on a phone the pair takes its own line under the text.
+    const act = el('span', 'changed-actions'); act.append(clear);
+    if (item.clear.action === 'stillHolds' && item.decision) act.append(doesntHoldButton(item, item.decision, row));
+    top.append(act);
     row.append(top, evidence);
-    if (item.clear.action === 'stillHolds' && item.decision) top.append(doesntHoldButton(item, item.decision, row));
     box.append(row);
   }
   const offer = priceOfferFooter();
@@ -1100,9 +1167,11 @@ function reviewsSection(): HTMLElement | null {
   if (reviews.error) { box.append(el('p', 'small error', `${reviews.error} · reload to retry`)); return box; }
   for (const r of reviews.rows) {
     const row = el('div', 'changed-row kbd-row');
-    // A PR row links to the PR itself; its title stands where the asker would.
+    // The same two lines as Changed under you. A PR row links to the PR itself; its title stands where the asker would.
+    const top = el('p', 'focus-top');
     const what: HTMLElement = r.url ? externalAnchor('row-link focus-text', r.asker, r.url) : el('span', 'focus-text', r.summary);
-    row.append(lozenge(r.status, 'next'), issueAnchor(r.key, 'key', r.key), what, el('span', 'small muted', `${r.url ? r.summary : r.asker} · ${waitingFor(r.since)} · ${r.why}`));
+    top.append(lozenge(r.status, 'neutral'), issueAnchor(r.key, 'key', r.key), what);
+    row.append(top, el('p', 'small muted', `${r.url ? r.summary : r.asker} · ${waitingFor(r.since)} · ${r.why}`));
     box.append(row);
   }
   return box;
@@ -1125,7 +1194,7 @@ function listSection(): HTMLElement {
   if (loading) return box;
   for (const error of [acrossError, waitingError].filter(Boolean)) box.append(el('p', 'small error', `${error} · reload to retry`));
   if (!rows.length) { if (!acrossError && !waitingError && !focusPending) box.append(el('p', 'small muted', 'Nothing on your list')); return box; }
-  rows.forEach((r, k) => {
+  rows.forEach((r) => {
     const a = issueAnchor(r.key, `waiting-row kbd-row${r.red ? ' first' : ''}`);
     const top = el('p', 'focus-top');
     top.append(lozenge(r.label, GROUP_LZ[r.group] ?? 'neutral'), el('b', 'key', r.key));
@@ -1164,6 +1233,13 @@ function applyCursor(scroll = false): void {
   row.classList.add('cursor');
   if (scroll) { if (row.tabIndex < 0 && !(row instanceof HTMLAnchorElement)) row.tabIndex = -1; row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'nearest' }); }
 }
+// Escape inside an "are you sure" line or an inline form runs its Cancel, which puts focus back on the button that opened it.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const cancel = (e.target as HTMLElement | null)?.closest?.('.prd-confirm, .confirm, .replace-form, .drop-reason')?.querySelector<HTMLButtonElement>('button.link');
+  if (!cancel) return;
+  e.preventDefault(); e.stopImmediatePropagation(); cancel.click();
+}, true);
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || !discussion) return;
   const target = e.target as HTMLElement | null;
@@ -1387,10 +1463,10 @@ function anchorHitBox(item: Stated, hits: AnchorHit[], states: States): HTMLElem
   const last = hits[hits.length - 1]!;
   const line = el('p', 'small');
   line.append(lozenge('Anchor changed', 'warn'), ' '); // the same word My focus uses for this rule
-  if (last.key) line.append(`${last.key} · `); // a hit on another issue names it, as My focus does
+  if (last.key) line.append(issueLink(last.key), ' · '); // a hit on another issue names it, as My focus does; a link never breaks at its hyphen
   line.append(last.pr?.url ? externalAnchor('row-link', last.pr.label, last.pr.url) : last.pr?.label ?? `${last.by}'s comment`);
   line.append(` ${anchorVerb(last)} ${last.anchors.join(', ')} · ${when(last.at)}${hits.length > 1 ? ` · ${hits.length - 1} earlier` : ''}`); // as My focus says it
-  const holds = el('button', 'link', 'Still holds'); holds.type = 'button';
+  const holds = el('button', 'button write', 'Still holds'); holds.type = 'button';
   const evidence = `${last.key ? `${last.key} · ` : ''}${last.pr?.label ?? `${last.by}'s comment`} ${anchorVerb(last)} ${last.anchors.join(', ')}`;
   holds.addEventListener('click', () => void stillHolds(item.id, last.at, evidence, last.pr?.url ?? null));
   const breaks = el('button', 'link', 'Doesn’t hold'); breaks.type = 'button';
@@ -1452,7 +1528,7 @@ function replaceInDemo(decidedId: string, decision: string, change: DoesntHoldCh
   const d = discussion!;
   const at = new Date().toISOString();
   const replaced = d.comments.find((c) => c.id === decidedId);
-  const replacedLine = replaced ? firstLine(withoutReason(ownState(replaced.markdown).text)).replace(/\.$/, '') : '';
+  const replacedLine = replaced ? decisionLine(ownState(replaced.markdown).text) : '';
   const newId = `c${d.comments.length + 1}`;
   d.comments.push({ id: newId, author: d.me.displayName, authorId: d.me.accountId, created: at, markdown: `**Decided:** ${decision}\n\n${replacesLead(replacedLine, change.evidence, change.url)}${change.url ?? ''}` });
   const o = d.overlay, by = d.me.displayName;
@@ -1482,9 +1558,9 @@ async function stillHolds(decidedId: string, upTo: string, evidence: string, url
 }
 // A decision's trail: decided, then each change to what it rests on and the answer given. Shown once there is an answer, so a
 // fresh decision stays one line; a long trail keeps Decided and the last two changes with their answers.
-function decisionTrail(item: Stated): HTMLElement | null {
+function decisionTrail(item: Stated & { supersededBy?: Replacement }): HTMLElement | null {
   const held = discussion?.overlay.stillHolds?.[item.id];
-  const replaced = discussion?.overlay.supersededBy?.[item.id];
+  const replaced = item.supersededBy; // only a superseded item: a replacement deleted since leaves the decision live
   if (!held && !replaced) return null;
   type Step = { name: string; state: 'done' | 'now'; detail: string; href?: string | null };
   const steps: Step[] = [{ name: 'Decided', state: 'done', detail: `${item.author} · ${atTime(item.created)}` }];
@@ -1531,7 +1607,7 @@ function supersedeRow(item: Stated, states: States): RowSpec {
   return { tag: 'Superseded', value: null, empty: 'no', editor: (close) => {
     const wrap = el('div', 'row-editor-fields');
     const here = el('select', 'pick'); here.setAttribute('aria-label', 'A later decision on this issue');
-    here.append(new Option('A later decision here…', ''), ...states.decided.filter((d) => d.id !== item.id && Date.parse(d.created) > Date.parse(item.created)).map((d) => new Option(firstLine(withoutReason(d.text)).slice(0, 60), d.id)));
+    here.append(new Option('A later decision here…', ''), ...states.decided.filter((d) => d.id !== item.id && Date.parse(d.created) > Date.parse(item.created)).map((d) => new Option(firstLine(decisionLine(d.text)).slice(0, 60), d.id)));
     const other = el('input'); other.placeholder = 'or an issue key, like PAY-520'; other.setAttribute('aria-label', 'Issue key of the replacing decision');
     wrap.append(here, other);
     return editor(wrap, () => supersede(item.id, here.value ? issueKey : other.value.trim().toUpperCase(), here.value || null), close);
@@ -1546,7 +1622,7 @@ async function supersede(decidedId: string, byKey: string, byCommentId: string |
 function supersededCard(item: NonNullable<States['superseded']>[number]): HTMLElement {
   const card = el('details', 'card card-superseded');
   const summary = el('summary', 'small');
-  summary.append(lozenge('Superseded', 'neutral'), ` by `, el('b', 'key', item.supersededBy.key), ` · ${when(item.supersededBy.at)} · ${firstLine(withoutReason(item.text)).slice(0, 80)}`);
+  summary.append(lozenge('Superseded', 'neutral'), ` by `, el('b', 'key', item.supersededBy.key), ` · ${when(item.supersededBy.at)} · ${firstLine(decisionLine(item.text)).slice(0, 80)}`);
   const restore = el('button', 'link', 'Undo'); restore.type = 'button'; restore.addEventListener('click', () => void supersede(item.id, '', null));
   card.append(summary, el('p', 'original-text', item.text));
   const trail = decisionTrail(item);
@@ -1561,17 +1637,22 @@ function supersededCard(item: NonNullable<States['superseded']>[number]): HTMLEl
 function decidedCard(item: Stated & { settles: Stated | null }, states: States): HTMLElement {
   const card = el('article', 'card card-decided');
   card.append(controlHead(item));
-  card.append(el('h3', 'card-title', firstLine(withoutReason(item.text)).replace(/\.$/, '')));
+  card.append(el('h3', 'card-title', firstLine(decisionLine(item.text))));
   const hits = decisionHits(item);
   if (hits.length) card.append(anchorHitBox(item, hits, states));
+  const [why, ...clauses] = clauseRows(item);
+  card.append(foldedRows([why!]));
+  // Everything past Why folds; the fold stays open across repaints so an editor inside it survives a save.
+  const details = el('details', 'original decision-details'); details.open = detailsOpen.has(item.id);
+  details.addEventListener('toggle', () => { if (details.open) detailsOpen.add(item.id); else detailsOpen.delete(item.id); });
+  details.append(el('summary', undefined, 'Details'));
   const trail = decisionTrail(item);
-  if (trail) card.append(trail);
-  card.append(foldedRows([...clauseRows(item), ownerRow(item), answersRow(item, states), affectsRow(item), anchorsRow(item), sourceRow(item), supersedeRow(item, states), historyRow(item.id)]));
-  const original = el('details', 'original');
-  original.append(el('summary', undefined, 'Original decision'), el('p', 'original-text', item.text));
-  card.append(original);
+  if (trail) details.append(trail);
+  details.append(foldedRows([...clauses, ownerRow(item), answersRow(item, states), affectsRow(item), anchorsRow(item), sourceRow(item), supersedeRow(item, states), historyRow(item.id)]), el('p', 'original-text', item.text));
+  card.append(details);
   return card;
 }
+const detailsOpen = new Set<string>(); // decision cards whose Details fold is open
 
 // Still unresolved: an open question with its owner and, as a possible answer, the later decision or Next that fits it.
 // The open questions still counted: those a later decision likely answers wait apart until linked or dismissed.
@@ -1607,7 +1688,7 @@ function openCard(item: Stated, states: States): HTMLElement {
   const answers: RowSpec | null = next || states.decided.length ? { tag: 'Answers', value: answer, empty: 'none', editor: states.decided.length ? (close) => {
     const pick = el('select', 'pick');
     pick.append(new Option('Pick…', ''));
-    for (const decided of states.decided) pick.append(new Option(firstLine(decided.text), decided.id));
+    for (const decided of states.decided) pick.append(new Option(firstLine(decisionLine(decided.text)), decided.id));
     return editor(pick, () => { if (pick.value) return settle(pick.value, item.id); }, close);
   } : undefined } : null;
   card.append(foldedRows([ownerRow(item), answers]));
@@ -1615,7 +1696,7 @@ function openCard(item: Stated, states: States): HTMLElement {
 }
 
 // `cleared`: every issue it names is Done, so it reads as history, without the red of a live blocker.
-function blockedCard(item: Stated, states: States, cleared = false): HTMLElement {
+function blockedCard(item: Stated, cleared = false): HTMLElement {
   const card = el('article', 'card card-blocked');
   const head = el('div', 'card-head'); head.append(cleared ? lozenge('Was blocked', 'neutral') : lozenge('Blocked', 'blocked'), el('span', 'date', byline(item)));
   card.append(head);
@@ -1625,7 +1706,7 @@ function blockedCard(item: Stated, states: States, cleared = false): HTMLElement
   const keys = keysIn(item.text);
   const who = el('div', 'who');
   if (keys.length) { const r = related.get(keys[0]); who.append(el('span', 'chip', r ? `${keys[0]} · ${r.status}` : keys[0])); }
-  card.append(who, actions(item));
+  card.append(who);
   return card;
 }
 
@@ -1638,7 +1719,7 @@ function deliveryCard(states: States): HTMLElement {
   const list = el('ol', 'timeline');
   for (const item of states.done) {
     const row = el('li', 'tl tl-done');
-    row.append((() => { const m = el('span', 'tl-mark', '✓'); m.setAttribute('aria-hidden', 'true'); return m; })(), el('p', 'tl-text', firstLine(item.text)), el('p', 'small', `Reported by ${item.author}`), actions(item));
+    row.append((() => { const m = el('span', 'tl-mark', '✓'); m.setAttribute('aria-hidden', 'true'); return m; })(), el('p', 'tl-text', firstLine(item.text)), el('p', 'small', `Reported by ${item.author}`));
     list.append(row);
   }
   if (states.next) {
@@ -1671,7 +1752,7 @@ const textarea = (value: string, placeholder: string, rows = 3): HTMLTextAreaEle
 // owner on the issue itself. Opened from "not yet confirmed"; the decision is quoted only in here.
 function reviewActions(issue: Related, decision: Stated): HTMLElement {
   const box = el('div', 'compose review');
-  box.append(el('q', 'stale-quote', firstLine(withoutReason(decision.text))));
+  box.append(el('q', 'stale-quote', firstLine(decisionLine(decision.text))));
   const decider = decisionOwner(decision)?.name ?? decision.author;
   const owner = issue.owner ?? decider;
   const form = el('div', 'compose');
@@ -1679,16 +1760,16 @@ function reviewActions(issue: Related, decision: Stated): HTMLElement {
   const note = el('p', 'small');
   const cancel = (): void => { form.hidden = true; form.replaceChildren(); };
   const buttons = (primary: HTMLButtonElement): HTMLElement => { const r = el('div', 'compose-actions'); const c = el('button', 'link', 'Cancel'); c.type = 'button'; c.addEventListener('click', cancel); r.append(primary, c); return r; };
-  const confirm = el('button', 'button write', 'Mark unaffected');
+  const confirm = el('button', 'button write', 'Still holds');
   confirm.type = 'button';
   confirm.addEventListener('click', () => {
-    const reason = textarea('', `Why ${issue.key} is unaffected, in one line`, 2);
+    const reason = textarea('', `Why ${issue.key} still holds, in one line`, 2);
     const save = el('button', 'button write', 'Save'); save.type = 'button';
     save.addEventListener('click', () => void confirmUnaffected(issue.key, decision.id, reason.value.trim()));
     form.replaceChildren(reason, buttons(save));
     form.hidden = false;
   });
-  const ask = el('button', 'button write', `Ask ${owner}`);
+  const ask = el('button', 'link', `Ask ${owner}`);
   ask.type = 'button';
   ask.addEventListener('click', () => {
     const message = textarea(`Does ${issue.key} change after this decision on ${issueKey}?`, 'Your question, in your words');   // the server adds the real mentions
@@ -1713,7 +1794,7 @@ function relatedRow(issue: Related, states: States): HTMLElement {
   if (!decision) return row;
   const review = discussion?.overlay.reviews?.[issue.key];
   if (review?.sourceId === decision.id) {
-    const done = el('span', 'reviewed', `unaffected · ${review.by} · ${when(review.at)}`);
+    const done = el('span', 'reviewed', `still holds · ${review.by} · ${when(review.at)}`);
     if (review.reason) done.title = review.reason;
     state.append(' · ', done);
   } else if (needsReview(decision, issue, review, issueKey)) {
@@ -1745,12 +1826,12 @@ function howTo(): HTMLElement {
   strip.append(el('summary', 'small', 'Start a comment with Decided:, Next:, Open: or Blocked: · Show example'));
   const ex = el('p', 'howto-example');
   ex.append(el('b', undefined, 'Decided:'), document.createTextNode(' hold refunds 7 days. '), el('b', undefined, 'Because:'), document.createTextNode(' chargebacks land inside the hold. '), el('b', undefined, 'Not taken:'), document.createTextNode(' a 3-day hold.'));
-  strip.append(ex, el('p', 'small', 'Changes the spec? Add Spec said: and the old words, and the spec page lists it. Or pick Mark as… on a card.'));
+  strip.append(ex, el('p', 'small', 'Changes the spec? Add Spec said: and the old words, and the spec page lists it. Or pick Mark as… in the Original thread tab.'));
   return strip;
 }
 
 // Nothing marked yet: most real threads arrive like this. The latest word from each person, with the issues it names,
-// is still worth reading, and Mark as sits on each card so the first state is one click away.
+// is still worth reading; Mark as sits in the Original thread tab.
 let guessSkip = 0; // how many latest comments the person has passed over with "Pick another"
 // Not inferred: the latest comment, shown as a possible next step, unconfirmed until the person confirms it.
 function possibleNext(): HTMLElement | null {
@@ -1784,7 +1865,6 @@ function unlabelled(states: States): HTMLElement[] {
     const chip = decisionChip(item); if (chip) card.append(chip);
     const keys = keysIn(item.text).filter((k) => related.has(k));
     if (keys.length) card.append(el('p', 'small', `Names ${keys.join(', ')}`));
-    card.append(actions(item));
     parts.push(card);
   }
   return parts;
@@ -1807,7 +1887,7 @@ async function markByDrop(commentId: string, state: State): Promise<void> {
   const c = discussion.comments.find((x) => x.id === commentId);
   if (!c) return;
   const mine = c.authorId === discussion.me.accountId;
-  if (mine) { const states = statesOf(discussion.comments, discussion.overlay) as States; const item = [...states.decided, ...states.open, ...states.blocked, ...states.done, ...(states.nextAll ?? []), ...states.concluded].find((x) => x.id === commentId) ?? { ...c, state: null, text: c.markdown, taggedBy: null }; const error = await markMine(item, state); if (error) flash(error, true); return; }
+  if (mine) { const states = statesOf(discussion.comments, discussion.overlay, issueKey) as States; const item = [...states.decided, ...states.open, ...states.blocked, ...states.done, ...(states.nextAll ?? []), ...states.concluded].find((x) => x.id === commentId) ?? { ...c, state: null, text: c.markdown, taggedBy: null }; const error = await markMine(item, state); if (error) flash(error, true); return; }
   if (demo()) { rememberEdit(commentId, 'Tag', discussion.overlay.tags[commentId]?.label, state); discussion.overlay.tags[commentId] = { label: state, by: discussion.me.displayName, at: new Date().toISOString() }; render(); return; }
   applyOverlay((await invoke('tag', { issueKey, commentId, label: state })) as { overlay?: Overlay; error?: string });
 }
@@ -1826,7 +1906,6 @@ function dropBar(): HTMLElement {
 const blockerDone = (item: Stated): boolean => blockerCleared(item.text, (k: string) => related.get(k)?.category === 'done', issueKey);
 // The hero's "1 open question" and the Still unresolved section already count what is open; the title carries no badge.
 function header(states: States): HTMLElement[] {
-  const crumbs = el('p', 'crumbs', `${discussion?.project || projectKey} / Issue discussion`);
   const title = el('h1', 'title');
   title.append(el('span', undefined, discussion?.summary ?? issueKey));
   const context = el('button', `tab${inOrder ? '' : ' on'}`, 'Summary');
@@ -1837,7 +1916,7 @@ function header(states: States): HTMLElement[] {
   thread.addEventListener('click', () => { inOrder = true; render(); });
   const bar = el('div', 'tabbar');
   bar.append(context, thread);
-  return [crumbs, title, bar];
+  return [title, bar];
 }
 
 // An unmarked comment worded like a decision gets a quiet chip; nothing is marked until the person presses it.
@@ -1899,6 +1978,8 @@ const field = (placeholder: string, type = 'url'): HTMLInputElement => { const i
 // A label above the field, so its name stays once someone types.
 const labelled = (text: string, input: HTMLInputElement): HTMLLabelElement => { const l = el('label', 'field'); l.append(el('span', 'small', text), input); return l; };
 const linkButton = (text: string, onClick: () => void): HTMLButtonElement => { const b = el('button', 'link', text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
+// A settings call that throws says so on its status line: "Not saved · …" or "Could not load · …".
+const failedOn = (line: HTMLElement, lead: string) => (e: Error): void => { line.className = 'small error'; line.textContent = `${lead} · ${e.message}`; };
 function channelsAdmin(): HTMLElement {
   const block = el('div', 'card slack settings');
   const status = el('p', 'small', demo() ? 'Slack connected · Teams connected.' : 'Checking…');
@@ -1909,6 +1990,7 @@ function channelsAdmin(): HTMLElement {
   const inbound = el('p', 'small muted', '');
   const priceLine = el('p', 'small muted', '');
   const show = (s: ChannelSettings): void => {
+    status.className = 'small';
     status.textContent = `${s.slack ? 'Slack connected' : 'Slack not connected'} · ${s.teams ? 'Teams connected' : 'Teams not connected'} · ${s.signing ? 'signing secret set' : 'no signing secret'}.`;
     inbound.textContent = s.inbound ? `Request URL for /decided: ${s.inbound}` : '';
     figmaStatus.textContent = figmaStatusLine(s);
@@ -1922,38 +2004,55 @@ function channelsAdmin(): HTMLElement {
     if (slack.value.trim()) payload.slackUrl = slack.value.trim();
     if (teams.value.trim()) payload.teamsUrl = teams.value.trim();
     if (signing.value.trim()) payload.signingSecret = signing.value.trim();
-    if (Object.keys(payload).length === 1) return;
-    const r = (await invoke('channelSet', payload)) as { error?: string; delivered?: { slack?: boolean; teams?: boolean } };
+    if (Object.keys(payload).length === 1) { status.className = 'small'; status.textContent = 'Nothing to save · paste a webhook or secret first.'; return; }
+    const r = (await invoke('channelSet', payload).catch((e: Error) => { failedOn(status, 'Not saved')(e); return null; })) as { error?: string; delivered?: { slack?: boolean; teams?: boolean } } | null;
+    if (!r) return;
     if (r.error) { status.textContent = r.error; return; }
     const failed = Object.entries(r.delivered ?? {}).filter(([, ok]) => !ok).map(([k]) => k);
     if (failed.length) { status.textContent = `${failed.map((k) => k[0]!.toUpperCase() + k.slice(1)).join(' and ')} test failed · check the URL`; return; }
     slack.value = teams.value = signing.value = '';
-    await refresh();
+    await refresh().catch(failedOn(status, 'Could not load'));
   });
   // Design changed reads Figma with this token; it needs file_content:read and file_versions:read.
   const figma = field('Figma personal access token', 'password');
   const figmaStatus = el('p', 'small', demo() ? 'Figma connected · checked each morning.' : '');
-  const figmaSave = el('button', 'button primary', 'Save Figma token'); figmaSave.type = 'button';
+  const figmaSave = el('button', 'button write', 'Save Figma token'); figmaSave.type = 'button'; // one primary per screen: Save
   figmaSave.addEventListener('click', async () => {
     if (demo()) { figmaStatus.textContent = 'Figma connected · checked each morning.'; return; }
-    const r = (await invoke('figmaTokenSet', { token: figma.value })) as { error?: string; figma?: boolean };
+    const r = (await invoke('figmaTokenSet', { token: figma.value }).catch((e: Error) => { failedOn(figmaStatus, 'Not saved')(e); return null; })) as { error?: string; figma?: boolean } | null;
+    if (!r) return;
+    figmaStatus.className = 'small';
     figmaStatus.textContent = r.error ?? (r.figma ? 'Figma connected · checked each morning.' : 'Figma not connected.');
     figma.value = '';
   });
   // Destructive, so it sits apart from Save, looks like a danger button and asks first.
-  const disconnect = el('button', 'button subtle-danger', 'Disconnect all'); disconnect.type = 'button';
+  const disconnect = el('button', 'button subtle-danger', 'Disconnect Slack and Teams'); disconnect.type = 'button';
   disconnect.addEventListener('click', () => {
     const ask = el('span', 'confirm');
-    const yes = el('button', 'button subtle-danger', 'Disconnect Slack and Teams'); yes.type = 'button';
+    ask.append(el('span', 'small', 'Remove both webhooks and the signing secret?'));
+    const yes = el('button', 'button subtle-danger', 'Disconnect'); yes.type = 'button';
     const no = linkButton('Cancel', () => { ask.replaceWith(disconnect); disconnect.focus(); });
-    yes.addEventListener('click', async () => { if (!demo()) { await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }); await refresh(); } ask.replaceWith(disconnect); });
+    yes.addEventListener('click', async () => {
+      yes.disabled = true;
+      const r = demo() ? {} : ((await invoke('channelSet', { slackUrl: '', teamsUrl: '', signingSecret: '' }).catch((e: Error) => ({ error: e.message }))) as { error?: string });
+      disconnectNote.className = r.error ? 'small error' : 'small';
+      disconnectNote.textContent = r.error ? `Not disconnected · ${r.error}` : demo() ? 'Disconnected Slack and Teams · demo, nothing was removed.' : 'Disconnected Slack and Teams.';
+      if (!r.error && !demo()) await refresh().catch(() => undefined); // the status line above catches up
+      ask.replaceWith(disconnect); disconnect.focus();
+    });
     ask.append(yes, no); disconnect.replaceWith(ask); yes.focus();
   });
-  const row = el('div', 'row settings-actions'); row.append(save, disconnect);
+  const disconnectNote = el('p', 'small', ''); disconnectNote.setAttribute('role', 'status');
+  const row = el('div', 'row settings-actions'); row.append(save);
   const figmaRow = el('div', 'row'); figmaRow.append(figmaSave);
-  block.append(el('h2', 'settings-head', 'Channels'), status, labelled('Slack incoming webhook', slack), labelled('Teams workflow webhook', teams), labelled('Slack signing secret', signing), row, inbound,
-    el('h2', 'settings-head', 'Figma'), figmaStatus, labelled('Figma personal access token', figma), figmaRow, priceLine);
-  void refresh();
+  const dangerRow = el('div', 'row settings-danger'); dangerRow.append(disconnect);
+  // Who gets told, and where, before any field.
+  const who = el('div', 'settings-who');
+  who.append(el('p', undefined, 'A decision’s owner gets one Jira @mention when what it rests on changes, until they press Still holds.'),
+    el('p', 'small muted', 'Slack and Teams get one line when a decision is recorded or answered, and the stuck work list when it changes.'));
+  block.append(who, el('h2', 'settings-head', 'Channels'), status, labelled('Slack incoming webhook', slack), labelled('Teams workflow webhook', teams), labelled('Slack signing secret', signing), row, inbound,
+    el('h2', 'settings-head', 'Figma'), figmaStatus, labelled('Figma personal access token', figma), figmaRow, priceLine, dangerRow, disconnectNote);
+  void refresh().catch(failedOn(status, 'Could not load'));
   return block;
 }
 function channelsMine(): HTMLElement {
@@ -1966,31 +2065,32 @@ function channelsMine(): HTMLElement {
   // Linked shows Unlink me; not linked shows the code field and Link.
   const setLinked = (linked: boolean): void => { for (const n of [code, link]) n.style.display = linked ? 'none' : ''; unlink.style.display = linked ? '' : 'none'; }; // .link sets display, so hidden alone would lose
   const show = (s: ChannelSettings): void => {
+    status.className = 'small';
     status.textContent = s.slackUserId ? (s.linked ?? 'Linked to Slack') : 'Not linked';
     setLinked(Boolean(s.slackUserId));
     found.replaceChildren(); found.hidden = !s.suggested;
     if (s.suggested) {
       const use = el('button', 'link', 'Use it'); use.type = 'button';
       const id = s.suggested.slackUserId;
-      use.addEventListener('click', () => { void (async () => { const r = (await invoke('pairSlack', { slackUserId: id })) as { error?: string }; if (r.error) status.textContent = r.error; await refresh(); })(); });
+      use.addEventListener('click', () => { void (async () => { const r = (await invoke('pairSlack', { slackUserId: id })) as { error?: string }; if (r.error) status.textContent = r.error; await refresh().catch(failedOn(status, 'Could not load')); })().catch(failedOn(status, 'Not saved')); });
       found.append(document.createTextNode(`Found your Slack link from ${s.suggested.from} · `), use);
     }
   };
   const refresh = async (): Promise<void> => { if (!demo()) show((await invoke('channelSettings')) as ChannelSettings); };
-  const link = linkButton('Link', async () => {
+  const link = linkButton('Link', () => void (async () => {
     if (demo()) { status.textContent = 'Linked.'; setLinked(true); return; }
     if (!code.value.trim()) return;
     const r = (await invoke('pairSlack', { slackUserId: code.value.trim() })) as { error?: string; replayed?: string };
     if (r.error) { status.textContent = r.error; return; }
     code.value = '';
-    await refresh();
+    await refresh().catch(failedOn(status, 'Could not load'));
     if (r.replayed) status.textContent = `${r.replayed} ${status.textContent}`;
-  });
-  const unlink = linkButton('Unlink me', async () => { if (demo()) { status.textContent = 'Not linked'; setLinked(false); return; } await invoke('pairSlack', { slackUserId: '' }); await refresh(); });
+  })().catch(failedOn(status, 'Not saved')));
+  const unlink = linkButton('Unlink me', () => void (async () => { if (demo()) { status.textContent = 'Not linked'; setLinked(false); return; } await invoke('pairSlack', { slackUserId: '' }); await refresh().catch(failedOn(status, 'Could not load')); })().catch(failedOn(status, 'Not saved')));
   setLinked(demo()); // the demo opens linked; live opens on Link until the settings answer
   const row = el('div', 'row'); row.append(link, unlink);
   block.append(status, found, code, row, el('p', 'small muted', decidedUsage(issueKey || `${team?.projects[0] ?? 'KEY'}-1`)));
-  void refresh();
+  void refresh().catch(failedOn(status, 'Could not load'));
   return block;
 }
 
@@ -2025,7 +2125,7 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
     // The sentence that changed, quoted here, so nobody opens the page to hunt for it.
     if (v.change) { const q = el('p', 'before-quote'); q.append(el('q', undefined, v.change.newText), document.createTextNode(`${v.change.oldText ? ` · was: ${v.change.oldText}` : ''}${v.change.more > 0 ? ` · +${v.change.more} more on the page` : ''}`)); item.append(q); }
     if (f.reason) { const why = el('p', 'why'); why.append(el('span', 'small', 'Why'), document.createTextNode(` ${f.reason}`)); item.append(why); }
-    if (f.confirmedBy) item.append(el('p', 'small', `Still complies · confirmed by ${f.confirmedBy} · ${when(f.confirmedAt ?? f.at)}`));
+    if (f.confirmedBy) item.append(el('p', 'small', `Still holds · ${f.confirmedBy} · ${when(f.confirmedAt ?? f.at)}`));
     else if (f.changedBy) item.append(el('p', 'small', `Something changes · decided by ${f.changedBy} · ${when(f.changedAt ?? f.at)}`));
     else {
       const row = el('div', 'card-actions'); row.style.opacity = '1';
@@ -2037,7 +2137,7 @@ function policyCard(flags: PolicyFlag[]): HTMLElement {
       const cancel = el('button', 'link', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => { form.style.display = 'none'; });
       const actionsRow = el('div', 'compose-actions'); actionsRow.append(save, cancel);
       form.append(text, policyNote, actionsRow);
-      const complies = linkButton('Still complies', () => void policyComplies(f)); complies.title = 'Records it on the issue and the page';
+      const complies = linkButton('Still holds', () => void policyComplies(f)); complies.className = 'button write'; complies.title = 'Records it on the issue and the page';
       const changes = linkButton('Something changes', () => { form.style.display = ''; text.focus(); }); changes.title = 'Writes a Decided comment in your name';
       row.append(complies, changes);
       if (v.state === 'scheduled') row.append(el('span', 'small', `Confirm before ${onDate(f.effectiveDate!)}`));
@@ -2063,7 +2163,7 @@ function render(): void {
   if (!mark || (document.activeElement && document.activeElement !== document.body)) return;
   const same = [...panel.querySelectorAll<HTMLElement>('*')].filter((x) => focusSig(x) === mark.sig);
   const control = same.find((x) => (x.textContent ?? '') === mark.text && mark.text) ?? same[mark.n] ?? same[same.length - 1];
-  if (control) { control.focus({ preventScroll: true }); return; }
+  if (control) { control.focus({ preventScroll: true }); if (document.activeElement === control) return; } // a control inside a closed fold cannot take focus
   // The control went with the render (Mark as, Got it): land on the card it sat in, else the nearest one left.
   const homes = [...panel.querySelectorAll<HTMLElement>(FOCUS_HOME)];
   const home = homes[Math.min(Math.max(mark.home, 0), homes.length - 1)];
@@ -2085,7 +2185,7 @@ function reachable(): void {
 }
 function paint(): void {
   if (!discussion) return;
-  const states = statesOf(discussion.comments, discussion.overlay) as States;
+  const states = statesOf(discussion.comments, discussion.overlay, issueKey) as States;
   const parts: HTMLElement[] = [...header(states), ...kbdSheet()];
 
   if (focusOnly) {
@@ -2094,11 +2194,14 @@ function paint(): void {
     const sections: Record<string, () => HTMLElement | null> = { changed: changedSection, reviews: reviewsSection, team: teamSection, list: listSection };
     const order = focusOrder({ teamSaved: Boolean(team?.saved) }) as string[];
     const build = (keys: string[]): HTMLElement[] => keys.map((k) => sections[k]!()).filter((x): x is HTMLElement => Boolean(x));
-    const folded = team?.saved ? [] : ['team']; // Team stays open for someone who saved team projects
+    // Only Changed under you is open; the rest keeps its order inside the fold.
+    const folded = order.filter((k) => k !== 'changed');
     const more = el('details', 'more focus-more'); more.open = focusMoreOpen;
     more.addEventListener('toggle', () => { focusMoreOpen = more.open; });
-    more.append(el('summary', undefined, 'More in My focus'), ...build(folded), registerSection(), channelsMine());
-    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), ...kbdSheet(), ...build(order.filter((k) => !folded.includes(k))), more);
+    more.append(el('summary', undefined, 'Your list, reviews and team'), ...build(folded), registerSection(), channelsMine());
+    const open = build(['changed']);
+    if (!open.length && changed) open.push(section('Changed under you'), el('p', 'small muted', 'Nothing changed under your work.'));
+    panel.replaceChildren(el('p', 'crumbs', 'Flora'), el('h1', 'title', 'My focus'), ...kbdSheet(), ...open, more);
     // Last visit's rows may already be cleared, so their actions wait for the fresh read.
     if (focusUpdating) for (const b of panel.querySelectorAll<HTMLButtonElement>('.changed-row button')) b.disabled = true;
     return;
@@ -2106,18 +2209,19 @@ function paint(): void {
   if (inOrder) {
     parts.push(orderedList(states));
   } else if (states.total === 0) {
-    parts.push(el('p', 'muted', 'No comments yet'));
+    parts.push(el('p', 'muted', 'Flora shows what the Jira work changed since a spec was approved, and tells a decision’s owner once when what it rests on changes.'));
     const seed = el('button', 'button write', 'Create sample issue');
     seed.type = 'button';
     // The seed runs in steps that each fit Forge's time limit; the panel asks for the next until it is done. A step that
     // fails or times out is asked again, since each step resumes from what is already in Jira.
     seed.addEventListener('click', async () => {
+      if (demo()) { flash('Demo · in Jira this creates a sample issue and its spec page in this project'); return; }
       seed.disabled = true;
       seed.textContent = 'Creating…';
       type SeedResult = { key?: string; dependent?: string; unmarked?: string; page?: { url?: string | null; error?: string } | null; error?: string; more?: boolean; progress?: { done: number; total: number } };
       let result: SeedResult = {};
       for (let step = 0, fails = 0; step < 30; step += 1) {
-        try { result = (await invoke('seedSample', { projectKey })) as SeedResult; } catch { result = { error: 'Flora took too long' }; }
+        try { result = (await invoke('seedSample', { projectKey })) as SeedResult; } catch (e) { const message = (e as Error).message ?? ''; result = { error: /time(d)?[\s-]?out/i.test(message) ? 'Flora took too long' : message || 'Flora could not create the sample' }; }
         if (result.error) {
           fails += 1;
           if (fails < 3) { seed.textContent = 'Still creating… trying again'; continue; }
@@ -2137,7 +2241,7 @@ function paint(): void {
     // A Decided decision leads, with its reason and option not taken; the Next sits directly under it.
     // With no decision the Next leads. A concluded or done issue keeps its closing card first.
     const concluded = states.concluded[states.concluded.length - 1];
-    if (concluded) parts.push(concludedCard(concluded, states));
+    if (concluded) parts.push(concludedCard(concluded));
     else if (discussion.status?.category === 'done') parts.push(concludeForm());
     if (states.decided.length) { const decisions = el('div', 'decisions'); decisions.append(section('Carry this forward'), ...states.decided.map((item) => decidedCard(item, states))); parts.push(decisions); }
     const isDone = discussion.status?.category === 'done';
@@ -2152,10 +2256,10 @@ function paint(): void {
     const stillOpen = stillOpenOf(states);
     const likely = likelyOf(states);
     const unresolved = [...stillOpen, ...stillBlocked];
-    if (unresolved.length) { const head = section('Still unresolved', unresolved.length); head.id = 'unresolved'; main.append(head, ...stillOpen.map((item) => openCard(item, states)), ...stillBlocked.map((item) => blockedCard(item, states))); }
+    if (unresolved.length) { const head = section('Still unresolved', unresolved.length); head.id = 'unresolved'; main.append(head, ...stillOpen.map((item) => openCard(item, states)), ...stillBlocked.map((item) => blockedCard(item))); }
     const likelyOpen = states.open.filter((q) => likely[q.id]);
     if (likelyOpen.length) main.append(section('Likely answered', likelyOpen.length), ...likelyOpen.map((q) => likelyCard(q, likely[q.id]!)));
-    if (cleared.length) main.append(section('Blocker cleared', cleared.length), ...cleared.map((item) => blockedCard(item, states, true)));
+    if (cleared.length) main.append(section('Blocker cleared', cleared.length), ...cleared.map((item) => blockedCard(item, true)));
     if (!states.decided.length && !unresolved.length && !likelyOpen.length && !cleared.length) main.append(...unlabelled(states));
     parts.push(main);
     // Everything else stays one click away, folded: the page change, affected work, delivery.
@@ -2168,16 +2272,20 @@ function paint(): void {
     parts.push(more);
   }
 
-  const foot = el('div', 'foot');
-  foot.append(el('span', 'small', `${states.total} original comment${states.total === 1 ? '' : 's'}${states.unmarked ? ` · ${states.unmarked} without a label` : ''}`));
-  const all = el('button', 'link', inOrder ? '← Back to summary' : 'Read the thread →');
-  all.type = 'button';
-  all.addEventListener('click', () => { inOrder = !inOrder; render(); });
-  foot.append(all);
-  parts.push(foot);
+  if (states.total || inOrder) { // an empty issue has no thread to count or read
+    const foot = el('div', 'foot');
+    foot.append(el('span', 'small', `${states.total} original comment${states.total === 1 ? '' : 's'}${states.unmarked ? ` · ${states.unmarked} without a label` : ''}`));
+    const all = el('button', 'link', inOrder ? '← Back to summary' : 'Read the thread →');
+    all.type = 'button';
+    all.addEventListener('click', () => { inOrder = !inOrder; render(); });
+    foot.append(all);
+    parts.push(foot);
+  }
   const y = window.scrollY;
   panel.replaceChildren(...parts);
   window.scrollTo(0, y);
 }
 
+// Last resort: a promise nobody caught still tells the person, instead of a click that did nothing.
+window.addEventListener('unhandledrejection', (event) => { event.preventDefault(); flash('Something went wrong · reload and try again', true); });
 load().catch((error: Error) => panel.replaceChildren(el('p', 'error', 'Couldn’t load · reload to retry'), el('p', 'small', error.message)));

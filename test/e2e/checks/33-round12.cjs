@@ -1,3 +1,4 @@
+const openDetails = require('../open-details.cjs');
 // Round 12 (live dev site, 2026-11-21) fixes, light and dark.
 const openMore = require('../open-more.cjs');
 const LAPTOP = [1280, 800];
@@ -17,6 +18,7 @@ module.exports = [
     await t.expectNoText('.hero-before', 'PAY-398');
   } },
   { name: 'r12-05 Not taken lists its options with no dangling "and"', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
+    await openDetails(page); // round 38 folds this
     const got = await t.expectText('.card-decided .row:has(.row-tag:text-is("Not taken"))', '5 retries · a separate webhook budget');
     t.expect(!/· (and|or) /.test(got), 'no joining word after the dot', got);
   } },

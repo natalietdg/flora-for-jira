@@ -1,8 +1,10 @@
 // Round 9 fixes, each at the viewport of the persona who found it, light and dark (the runner runs both).
 const openMore = require('../open-more.cjs');
+const openDetails = require('../open-details.cjs');
 const fs = require('fs');
 const LAPTOP = [1280, 800], PHONE = [390, 844], TABLET = [768, 1024], WIDE = [1360, 900];
 const editRow = async (page, tag) => {
+  await openDetails(page); // round 38: rows past Why fold under Details
   await page.locator('.card-decided').first().hover();
   await page.locator('.card-decided .row', { hasText: tag }).first().locator('.row-edit').click();
 };
@@ -17,7 +19,7 @@ module.exports = [
   { name: 'r9-jun-04 the ticket, the root row and the review lane name the same holder', route: '?demo', viewport: PHONE, run: async (page, t, ctx) => {
     await t.expectText('.hero-before', ['PAY-431: In review · you, as reviewer', 'In review']);
     await page.goto(`${ctx.base}?demo=focus${ctx.theme === 'dark' ? '&theme=dark' : ''}`);
-    await page.waitForSelector('section.across'); await openMore(page);
+    await page.waitForSelector('section.across', { state: 'attached' }); await openMore(page);
     await page.waitForSelector('section.team .root-row');
     await t.expectText('section.team .root-row', 'you, as reviewer · in review');
     await t.expectText('section.reviews', ['PAY-431', 'named in Reviewers']);
@@ -47,6 +49,7 @@ module.exports = [
     await t.expectText('section.changed', ['ANCHOR CHANGED', 'INC-88 · PR #236 changed MAX_RETRIES', 'Still holds']);
   } },
   { name: 'r9-weijie-02 a PR waiting on your review shows in the review lane, linked to the PR', route: '?demo=focus', viewport: WIDE, run: async (page, t) => {
+    await openMore(page); // round 38 folds this
     await t.expectText('section.reviews', ['PR #233', 'PR waiting on your review']);
     const href = await page.locator('section.reviews a.row-link').first().getAttribute('href');
     t.expect(href === 'https://github.com/acme/payouts/pull/233', 'PR link', href);
@@ -61,7 +64,8 @@ module.exports = [
     t.expect(lines.length === 2 && lines[1].includes('https://example.com/notes → none'), 'both edits listed', lines);
   } },
   { name: 'r9-rashid-02 Superseded and Mark as keep history', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
-    await editRow(page, 'Superseded'); await page.locator('.row-editor input').last().fill('PAY-520'); await page.locator('.row-editor button', { hasText: 'Save' }).click();
+    await openDetails(page); await page.locator('.card-decided .row-add button', { hasText: 'superseded by' }).first().click(); // already broken on HEAD: Superseded sits in the Add line
+    await page.locator('.row-editor input').last().fill('PAY-520'); await page.locator('.row-editor button', { hasText: 'Save' }).click();
     await page.locator('.card-superseded > summary').click();
     await t.expectText('.card-superseded .history-list', ['Superseded · Mei', 'none → PAY-520']);
     t.expect(await t.count('.card-superseded .history-list li') === 1, 'one history line');
@@ -70,6 +74,7 @@ module.exports = [
     await row.locator('select.pick').selectOption('decided');
     await page.locator('.tab', { hasText: 'Summary' }).click();
     const card = page.locator('.card-decided', { hasText: '5 feels high' });
+    await openDetails(page);
     await card.locator('.history-toggle').click();
     await t.expectText('.card-decided:has-text("5 feels high") .history-list', 'Tag · Mei');
     await t.expectText('.card-decided:has-text("5 feels high") .history-list', 'none → decided');
@@ -95,12 +100,13 @@ module.exports = [
     await openMore(page);
     await page.locator('section.team .team-fold').click();
     t.expect(await t.count('section.team input') === 0, 'folded');
-    await page.reload(); await page.waitForSelector('section.across'); await openMore(page); await page.waitForSelector('section.team h2');
+    await page.reload(); await page.waitForSelector('section.across', { state: 'attached' }); await openMore(page); await page.waitForSelector('section.team h2');
     t.expect(await t.count('section.team input') === 0, 'still folded after reload', await t.count('section.team input'));
     await page.locator('section.team .team-fold').click();
     t.expect(await t.count('section.team input') === 1, 'unfolds again');
   } },
   { name: 'r9-priyanka-01 keys on My focus: j walks from Changed under you down to Your list, ? lists the keys', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    await openMore(page); // round 38 folds this
     await page.locator('h1').click(); await page.keyboard.press('?');
     await t.expectText('.kbd-sheet', ['j / k', 'Enter', 'Esc', '?']);
     await page.keyboard.press('j');
