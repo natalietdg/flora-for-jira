@@ -1878,7 +1878,7 @@ async function seedStep(projectKey, spaceId = null) {
   done += 1;
   // "Webhook retries" waits on the partner issue, which holds its own decision and Next: a second stuck row whose blocker
   // shows, and a second issue in the register. Linked before the thread, so the dependent is still older than the decision.
-  if (!job.partner) { job.partner = await create(PARTNER_SUMMARY, plainDoc('Confirm the partner rate limit before retries ship. Created by Flora as a sample blocker.')); await save(); }
+  if (!job.partner) { job.partner = await create(PARTNER_SUMMARY, plainDoc('Get the partner to sign off on the retry schedule before retries ship. Created by Flora as a sample blocker.')); await save(); }
   done += 1;
   if (!job.partnerLinked) { await post(route`/rest/api/3/issueLink`, { type: { name: 'Blocks' }, inwardIssue: { key: job.partner }, outwardIssue: { key: job.dependent } }, `linking ${job.dependent} to ${job.partner}`); job.partnerLinked = true; await save(); }
   done += 1;

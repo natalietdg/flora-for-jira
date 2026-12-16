@@ -73,7 +73,7 @@ export function sampleUnmarked() {
 
 // The third sample issue: "Webhook retries" waits on it, and it holds its own decision, so Team, Your list and the
 // register each show more than the main thread.
-export const PARTNER_SUMMARY = 'Confirm the partner rate limit';
+export const PARTNER_SUMMARY = 'Partner sign-off on the retry schedule';
 export function samplePartnerThread() {
   return [
     '**Decided:** retries stay under the partner limit of 10 requests a second per key. Because: the partner confirmed the limit by email. Not taken: asking the partner for a higher limit.',

@@ -119,7 +119,7 @@ describe('4 · Decision register (verify round 3)', () => {
 
 
 describe('6 · Try a sample makes a few linked issues (verify round 4)', () => {
-  const PARTNER = 'Confirm the partner rate limit';
+  const PARTNER = 'Partner sign-off on the retry schedule';
   const linkedTo = (key, summary, blocker, blockerSummary) => ({ ...issue(key, summary), changelog: { histories: [] },
     fields: { ...issue(key, summary).fields, assignee: null, issuelinks: [{ type: { inward: 'is blocked by', outward: 'blocks' }, inwardIssue: { key: blocker, fields: { summary: blockerSummary, status: { statusCategory: { key: 'new' } } } } }] } });
 
