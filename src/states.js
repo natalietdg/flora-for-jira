@@ -1,10 +1,10 @@
-// A comment's state is the bold label it opens with (Decided, Open, Blocked, Done, Next), or a reviewer's tag on it.
+// A comment's state is the bold label it opens with (Decided, Open, Blocked, Done, Next, Concluded), or a reviewer's tag on it.
 // Petal's rule, carried over: the label is the state; nothing is guessed from prose.
-export const STATES = ['open', 'blocked', 'decided', 'done', 'next'];
-export const STATE_WORDS = { open: 'Open', blocked: 'Blocked', decided: 'Decided', done: 'Done', next: 'Next' };
+export const STATES = ['open', 'blocked', 'decided', 'done', 'next', 'concluded'];
+export const STATE_WORDS = { open: 'Open', blocked: 'Blocked', decided: 'Decided', done: 'Done', next: 'Next', concluded: 'Concluded' };
 
-const LABEL = /^\s*\*\*\s*(open|open question|question|blocked|blocker|decided|decision|decide|done|next)\s*:?\s*\*\*\s*:?\s*/i;
-const KEY = { open: 'open', 'open question': 'open', question: 'open', blocked: 'blocked', blocker: 'blocked', decided: 'decided', decision: 'decided', decide: 'decided', done: 'done', next: 'next' };
+const LABEL = /^\s*\*\*\s*(open|open question|question|blocked|blocker|decided|decision|decide|done|next|concluded|conclusion)\s*:?\s*\*\*\s*:?\s*/i;
+const KEY = { open: 'open', 'open question': 'open', question: 'open', blocked: 'blocked', blocker: 'blocked', decided: 'decided', decision: 'decided', decide: 'decided', done: 'done', next: 'next', concluded: 'concluded', conclusion: 'concluded' };
 
 // The state a comment's own text declares, and the text after the label.
 export function ownState(markdown) {
@@ -38,9 +38,58 @@ export function statesOf(comments, overlay = { tags: {}, settles: {} }) {
     decided,
     done: group('done'),
     next,
+    concluded: group('concluded'),
     unmarked: all.filter((c) => !c.state).length,
     total: all.length,
   };
+}
+
+// A Concluded comment is three lines: what was done after the label, then "Result: …" and "Impact: …" as their own lines.
+export function concludedParts(text) {
+  const lines = (text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const clause = (name) => lines.find((l) => new RegExp(`^${name}:`, 'i').test(l))?.replace(/^[^:]+:\s*/, '').replace(/\.$/, '') ?? null;
+  return { what: lines.find((l) => !/^(result|impact):/i.test(l)) ?? '', result: clause('Result'), impact: clause('Impact') };
+}
+
+// Waiting on you: across issues, what waits for one person, each row traced to a comment or a Jira link, oldest first.
+// Each issue carries key, summary, category, ownerId, links [{ key, summary, relation, category }], linkLog [{ key, by, at }],
+// comments (with the account ids they mention) and overlay. Rows clear by themselves: a Done issue, a settled question,
+// a superseded Next, a blocker moved to Done (it is no longer among `issues`) or a decision linked to its question.
+const ISSUE_KEY = /\b[A-Z][A-Z0-9]{1,9}-\d{1,6}\b/g;
+const oneLine = (text) => (text ?? '').split('\n')[0].trim();
+export function waitingOn(me, issues) {
+  const live = issues.filter((i) => i.category !== 'done');
+  const mine = new Set(live.filter((i) => i.ownerId === me).map((i) => i.key));
+  const rows = new Map();
+  const add = (key, summary, kind, line, by, since) => { const id = `${key}|${kind}|${line}`; if (!rows.has(id)) rows.set(id, { key, summary, kind, line, by, since }); };
+  for (const issue of live) {
+    const s = statesOf(issue.comments ?? [], issue.overlay);
+    const owners = issue.overlay?.owners ?? {};
+    // (a) a Next or an open question whose owner is this person: picked as owner, or mentioned in the comment.
+    for (const c of [...(s.next ? [s.next] : []), ...s.open]) {
+      const pick = owners[c.id];
+      if (pick?.accountId === me) add(issue.key, issue.summary, 'owner', `${STATE_WORDS[c.state]}: ${oneLine(c.text)}`, c.author, pick.at ?? c.created);
+      else if ((c.mentions ?? []).includes(me)) add(issue.key, issue.summary, 'owner', `${STATE_WORDS[c.state]}: ${oneLine(c.text)}`, c.author, c.created);
+    }
+    // (b) a Blocked comment that names one of this person's issues as the blocker.
+    for (const b of s.blocked) {
+      const named = (b.text.match(ISSUE_KEY) ?? []).find((k) => mine.has(k));
+      if (named) add(issue.key, issue.summary, 'blocker', `Blocked: ${oneLine(b.text)}`, b.author, b.created);
+    }
+    // (c) a Jira link: this issue is blocked by one of this person's issues, read from either end of the link.
+    for (const link of issue.links ?? []) {
+      const log = (issue.linkLog ?? []).find((l) => l.key === link.key);
+      if (/^is blocked by$/i.test(link.relation ?? '') && mine.has(link.key)) add(issue.key, issue.summary, 'link', `Blocked by ${link.key}, which is yours`, log?.by ?? null, log?.at ?? null);
+      if (/^blocks$/i.test(link.relation ?? '') && mine.has(issue.key) && link.category !== 'done') add(link.key, link.summary ?? link.key, 'link', `Blocked by ${issue.key}, which is yours`, log?.by ?? null, log?.at ?? null);
+    }
+    // (d) a decision recorded elsewhere (Slack, a meeting) in this person's name, not yet linked to the question it settles.
+    for (const d of s.decided) {
+      const recordedElsewhere = Boolean(issue.overlay?.sources?.[d.id]);
+      if (recordedElsewhere && owners[d.id]?.accountId === me && !d.settles && s.open.length) add(issue.key, issue.summary, 'slack', `Decided: ${oneLine(d.text)}`, owners[d.id].name, d.created);
+    }
+  }
+  const age = (r) => (r.since ? Date.parse(r.since) : Infinity); // no date (a link without a changelog entry) ranks last
+  return [...rows.values()].sort((a, b) => age(a) - age(b));
 }
 
 // The collapsed strip: "3 decided · 2 open · 1 blocked · Next: ship behind flag".

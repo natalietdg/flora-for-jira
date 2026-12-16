@@ -45,6 +45,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .lz-next, .lz-indeterminate { background: var(--progress-bg); color: var(--progress); }
 .lz-new, .lz-neutral { background: var(--todo-bg); color: var(--todo); }
 .lz-warn { background: var(--warn-bg); color: var(--warn); }
+.lz-concluded { background: var(--decide); color: #fff; }
 
 .crumbs { margin: 0 0 2px; color: var(--faint); font-size: 12px; line-height: 16px; }
 .title { margin: 0 0 8px; font: 500 20px/24px var(--ui); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -273,6 +274,26 @@ body.demo .panel { padding: 12px 0 24px; }
 .card.policy-flag { border-left: 3px solid var(--open); }
 .policy-item + .policy-item { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); } /* one flag per block when several pages changed */
 .card.slack input { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: inherit; color: inherit; }
+
+/* Waiting on you: one row per thing, the whole row a link to its issue; oldest at the top. */
+.waiting { margin: 0 0 24px; }
+.waiting-row { display: grid; gap: 4px; margin: 0 0 8px; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); border-left: 3px solid var(--blocked); background: var(--card); color: inherit; text-decoration: none; box-shadow: 0 1px 1px rgba(9, 30, 66, 0.06); }
+.waiting-row:hover { background: var(--inset); }
+.waiting-row .small { margin: 0; }
+.modal .waiting { margin: 0; }
+
+/* Concluded: the same surface as the Next hero, green bar, status beside the label; the form has three one-line fields. */
+.hero-concluded { grid-template-columns: 1fr; background: var(--decide-bg); border-left-color: var(--decide); }
+.hero-concluded .hero-label { color: var(--decide); }
+.hero-concluded .hero-meta, .hero-concluded .small { color: var(--muted); }
+.hero-label-row { margin: 0; display: flex; align-items: center; gap: 8px; }
+.hero-label-row .label { margin: 0; }
+.concluded-line { margin: 0; font-size: 14px; line-height: 21px; }
+.conclude-form { border-top: 0; padding-top: 0; }
+.conclude-form input { max-width: 560px; }
+.tray-concluded { border-style: solid; }
+.tray-row { margin: 0 0 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; line-height: 18px; }
+.tray-row .key { color: var(--brand); text-decoration: none; }
 
 .howto { margin: 0 0 14px; padding: 12px 14px; border-radius: 6px; background: var(--inset); border: 1px solid var(--line); }
 .howto .label { margin-bottom: 6px; }

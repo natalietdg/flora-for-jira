@@ -70,6 +70,22 @@ export function samplePolicyFlags() {
   }];
 }
 
+// Waiting on you, one row of each kind, as the resolver would return them for Mei; dated so the oldest ranks first.
+export function sampleWaiting() {
+  return [
+    { key: 'PAY-412', summary: 'Retry failed payouts automatically', kind: 'blocker', line: 'Blocked: on PAY-431, we need the idempotency keys first.', by: 'Sam', since: '2026-11-05T08:00:00.000Z' },
+    { key: 'PAY-405', summary: 'Partner rate-limit numbers', kind: 'owner', line: 'Next: send the partner the new rate-limit numbers, Mei owns it.', by: 'Dana', since: '2026-11-06T09:00:00.000Z' },
+    { key: 'PAY-418', summary: 'Payout report for finance', kind: 'link', line: 'Blocked by PAY-431, which is yours', by: 'Arjun', since: '2026-11-10T14:00:00.000Z' },
+    { key: 'PAY-420', summary: 'Sandbox partner timeouts', kind: 'slack', line: 'Decided: sandbox goes through the same client. Not taken: a separate sandbox client.', by: 'Mei', since: '2026-11-12T16:30:00.000Z' },
+  ];
+}
+
+// One concluded issue: the Concluded comment as the conclude resolver writes it, and the row the week's tray shows.
+export const SAMPLE_CONCLUDED_TEXT = '**Concluded:** idempotency keys on every payout call.\n\nResult: 0 double payouts in 300 staging retries.\n\nImpact: PAY-412 can retry safely; finance gets one key per payout to reconcile on.';
+export function sampleConcluded() {
+  return { key: 'PAY-398', summary: 'Idempotency keys for payouts', status: 'Done', line: 'idempotency keys on every payout call.', by: 'Sam', at: '2026-11-13T15:00:00.000Z' };
+}
+
 // A comment body in Atlassian Document Format, with a leading **Label:** kept bold so the panel reads it.
 export function commentBody(text) {
   const m = /^\*\*([^*]+)\*\*\s*(.*)$/s.exec(text);
