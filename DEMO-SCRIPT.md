@@ -6,7 +6,7 @@ Record on the dev site, on the sample the app creates, so My focus already shows
 
 ## 0:00 Catch the wrong detail (20 s)
 
-Open the PRD page in Confluence. Under the title: "Since v7 was approved: 1 decision (1 against the spec), 1 scope change, 1 slip".
+Open the PRD page in Confluence. Under the title: "Since v7 was approved: 1 decision against the spec, 1 scope change, 1 slip".
 "This spec still says the rollout lands in Sprint 14. Jira moved it to Sprint 15 on Monday, and nobody touched the page."
 Open the line, press Why this on the slip: Jira opens on the issue that moved.
 "Every line says why. Nothing popped up; the page just stopped pretending."
@@ -33,8 +33,8 @@ Run `floraDecided > 0` in Jira search: issues nobody opened are listed.
 
 ## 1:50 The decision behind the row (35 s)
 
-Click through to the issue. The panel: Next, "Waiting on PAY-431: In review · you, as reviewer · In review 14 days", then the Decided card with Because, Ruled out and its anchor.
-"The holder is the person who must act. While it is in review, that is the reviewer. The age is time in status, not the last bot update."
+Click through to the issue. The panel: Next, "Waiting on PAY-431: In review · you, as reviewer · waiting 14 days", then the Decided card with Because, Not taken and its anchor.
+"The holder is the person who must act. While it is in review, that is the reviewer. The age is how long it has waited, not the last bot update."
 "A decision names the question it closes, the work it touches and what it rests on. Only then can anything be flagged."
 
 ## 2:25 Slack to ticket (35 s, pre-recorded)

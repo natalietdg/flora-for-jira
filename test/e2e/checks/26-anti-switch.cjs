@@ -1,3 +1,4 @@
+const openDetails = require('../open-details.cjs');
 // The anti-switch batch: Daniel (overload2/lead), Wei Jie (techlead/weijie), Rashid (overload2/auditor).
 const openMore = require('../open-more.cjs');
 const fs = require('fs');
@@ -12,14 +13,15 @@ module.exports = [
     await page.locator('section.team .root-row button', { hasText: 'Show 3' }).click();
     t.expect(await t.count('section.team .chain-row') === 3, 'chain unfolded', await t.count('section.team .chain-row'));
   } },
-  { name: 'daniel-02 Team starts above the fold on a laptop once team projects are saved', route: '?demo=focus', viewport: D, run: async (page, t) => {
+  { name: 'daniel-02 once team projects are saved, Team comes before Your list inside the fold', route: '?demo=focus', viewport: D, run: async (page, t) => {
     await openMore(page);
     await page.locator('section.team input').fill('PAY RISK LEDG'); await page.locator('section.team button', { hasText: /^Show$/ }).click();
-    await page.reload(); await page.waitForSelector('section.team h2');
-    const top = await page.evaluate(() => Math.round(document.querySelector('section.team h2').getBoundingClientRect().top));
-    t.expect(top < 800, 'Team heading top', top);
+    await page.reload(); await page.waitForSelector('details.focus-more'); await openMore(page); // round 38: Team folds even when saved
+    const [team, list] = await page.evaluate(() => ['section.team h2', 'section.across h2'].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top)));
+    t.expect(team < list, 'Team above Your list', [team, list]);
   } },
   { name: 'daniel-03 Waiting on your review lists what a lead must review', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page); // round 38 folds this
     await t.expectText('section.reviews', ['Waiting on your review', 'PAY-431', 'Webhook retries', 'Arjun', 'named in Reviewers']);
     await t.expectText('section.reviews .changed-row', 'waiting');
   } },
@@ -38,6 +40,7 @@ module.exports = [
     t.expect(await page.locator('section.changed .changed-row', { hasText: 'PAY-377' }).count() === 0, 'row dropped');
   } },
   { name: 'rashid-01 a Source edit keeps who, when, old and new, shown on hover', route: '?demo', viewport: D, run: async (page, t) => {
+    await openDetails(page); // round 38 folds this
     await t.expectText('.card-decided .row:has-text("Source")', 'added 4 Nov 2026 by Arjun');
     await page.locator('.card-decided').first().hover();
     await page.locator('.card-decided .row', { hasText: 'Source' }).locator('.row-edit').click();
@@ -63,7 +66,7 @@ module.exports = [
     await openMore(page);
     await page.locator('details.register > summary').click(); await page.waitForSelector('.register-row');
     await page.locator('.register-filters select').selectOption('PAY');
-    await page.reload(); await page.waitForSelector('section.across'); await openMore(page);
+    await page.reload(); await page.waitForSelector('section.across', { state: 'attached' }); await openMore(page);
     await page.locator('details.register > summary').click(); await page.waitForSelector('.register-row');
     t.expect(await page.locator('.register-filters select').inputValue() === 'PAY', 'project after reload', await page.locator('.register-filters select').inputValue());
     await t.expectText('details.register', 'Kept from your last visit · PAY');

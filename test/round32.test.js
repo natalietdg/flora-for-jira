@@ -96,9 +96,12 @@ describe('4 · "reading N more issues" counts each issue once', () => {
 
 describe('6 · the README matches My focus as built', () => {
   const readme = read('README.md');
-  it('names the sections in the app\'s order, with Team, the register and Channels under More', () => {
+  it('names the sections in the app\'s order: Changed under you open, the rest in the fold', () => {
     expect(focusOrder({ teamSaved: false })).toEqual(['changed', 'list', 'reviews', 'team']);
-    expect(readme).toContain('Sections run in this order: Changed under you, Your list, Waiting on your review. Team, the Decision register and Channels sit folded under More in My focus.');
+    expect(focusOrder({ teamSaved: true })).toEqual(['changed', 'reviews', 'team', 'list']);
+    expect(readme).toContain('Only Changed under you is open. The rest sits folded under Your list, reviews and team, in this order: Your list, Waiting on your review, Team, the Decision register and Channels.');
+    expect(readme).toContain('sees Waiting on your review, Team, then Your list inside the fold.');
+    expect(readme).not.toContain('More in My focus'); // round 38 renamed the fold
     expect(readme.indexOf('- **Your list.**')).toBeLessThan(readme.indexOf('- **Waiting on your review.**'));
   });
   it('drops the cut day row, the old Team fold and focus lanes', () => {

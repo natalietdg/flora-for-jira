@@ -7,6 +7,7 @@ module.exports = [
     await t.expectText('.hero-guess', 'Confirm next step');
   } },
   { name: 'r3-02 free/lead: +1 more unfolds the folded items without leaving the page', route: '?demo=focus', viewport: D, run: async (page, t, ctx) => {
+    await openMore(page); // round 38 folds this
     const row = page.locator('section.across .waiting-row', { hasText: 'Roll the flag' });
     await row.locator('button', { hasText: '+1 more' }).click();
     await t.expectText('section.across .waiting-row:has(.folded)', ['Hide', 'OPEN QUESTION', 'When do we roll to production?']);
@@ -24,10 +25,12 @@ module.exports = [
     await t.expectText('.hero .hero-title', 'Roll the flag to 10%');
   } },
   { name: 'r3-05 free: Your list rows say waiting N days', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page); // round 38 folds this
     const metas = await page.locator('section.across .waiting-row > .small').allInnerTexts();
     t.expect(metas.every((m) => /waiting \d+ days?|waiting since today/.test(m)), 'every row shows its age', metas);
   } },
   { name: 'r3-06 lead: the same kind has one lozenge colour; the stripe marks the first', route: '?demo=focus', viewport: D, run: async (page, t) => {
+    await openMore(page); // round 38 folds this
     const classes = await page.locator('section.across .waiting-row').evaluateAll((rows) => rows.slice(0, 2).map((r) => r.querySelector('.lozenge').className));
     t.expect(classes[0] === classes[1], 'rows 1 and 2 lozenges', classes);
   } },
@@ -46,16 +49,16 @@ module.exports = [
     await openMore(page);
     await page.locator('section.team input').fill('PAY'); await page.locator('section.team button', { hasText: /^Show$/ }).click();
     await page.goto(ctx.url.replace('demo=focus', 'demo')); await page.waitForSelector('.hero');
-    await page.goBack(); await page.waitForSelector('section.team .waiting-row');
+    await page.goBack(); await page.waitForSelector('details.focus-more'); await openMore(page); await page.waitForSelector('section.team .waiting-row'); // round 38: Team is folded
     t.expect(await page.locator('section.team input').inputValue() === 'PAY', 'input after coming back', await page.locator('section.team input').inputValue());
     await t.expectText('section.team .section-head', '3 stuck');
   } },
   { name: 'r3-10 lead: the ticket keeps its scroll after a trip to My focus', route: '?demo', viewport: D, run: async (page, t, ctx) => {
-    await page.evaluate(() => scrollTo(0, 420)); await page.waitForTimeout(400);
-    await page.goto(ctx.url.replace('?demo', '?demo=focus')); await page.waitForSelector('section.across');
+    await page.evaluate(() => scrollTo(0, 240)); await page.waitForTimeout(400); // round 38: folded rows make the ticket shorter
+    await page.goto(ctx.url.replace('?demo', '?demo=focus')); await page.waitForSelector('section.across', { state: 'attached' }); // round 38: folded
     await page.evaluate(() => scrollTo(0, 300)); await page.waitForTimeout(400);
     await page.goto(ctx.url); await page.waitForTimeout(800);
-    t.expect(await page.evaluate(() => scrollY) === 420, 'ticket scrollY', await page.evaluate(() => scrollY));
+    t.expect(await page.evaluate(() => scrollY) === 240, 'ticket scrollY', await page.evaluate(() => scrollY));
   } },
   { name: 'r3-11 lead: Still unresolved counts only live items', route: '?demo', viewport: D, run: async (page, t) => {
     await t.expectText('#unresolved', 'Still unresolved | 1'); // round 31 cut the title badge and its peek

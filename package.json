@@ -2,7 +2,7 @@
   "name": "petal-for-jira",
   "version": "0.1.0",
   "private": true,
-  "description": "Flora: an issue's discussion read as states, the context behind it, and a Rovo agent that answers from both. Codegeist 2026, Software Teams.",
+  "description": "Flora: on a signed-off Confluence spec page, what the Jira work changed since approval, by rule, with one @mention to the decision's owner until they say Still holds. Codegeist 2026, Software Teams.",
   "type": "module",
   "scripts": {
     "sync:petal": "scripts/sync-petal-shared.sh",

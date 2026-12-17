@@ -1,3 +1,5 @@
+const openDetails = require('../open-details.cjs');
+const openMore = require('../open-more.cjs'); // round 38: Your list and reviews fold
 // UX pass 2 requirements (OVERLOAD-REQUIREMENTS.md, same as codegeist-personas/flora-overload/ux-requirements.md).
 // Only the clauses 10-jun.cjs does not already assert.
 const DESK = [1280, 800];
@@ -36,6 +38,7 @@ module.exports = [
     name: 'R6 Your list: task on line 1, muted age on line 2, blocks-someone rows first',
     route: '?demo=focus', viewport: DESK,
     run: async (page, t) => {
+      await openMore(page); // round 38 folds this
       const rows = await page.locator('.across .waiting-row').evaluateAll((els) => els.map((e) => ({
         lozenge: e.querySelector('.lozenge')?.innerText ?? '',
         second: e.querySelector('p.small.muted')?.innerText ?? '',
@@ -67,6 +70,7 @@ module.exports = [
     name: 'R16 row Edit link appears on hover',
     route: '?demo', viewport: DESK,
     run: async (page, t) => {
+      await openDetails(page); // round 38 folds this
       const row = page.locator('.row:visible', { hasText: 'OWNER' }).first();
       const opacity = () => row.locator('.row-edit').evaluate((e) => getComputedStyle(e).opacity);
       const rest = await opacity();

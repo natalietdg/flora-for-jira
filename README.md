@@ -13,17 +13,17 @@ Forge app for Jira Cloud. Working draft for Codegeist 2026, Software Teams track
 
 ## Where it lands
 
-- **On the ticket, as a Jira @mention.** When a new comment names one of a decision's anchors (what it rests on), on the same issue or on another issue in the same project, Flora posts one comment on the decision's issue that leads with the person and the action, inside the 80 characters a mention email previews: "@Mei · recheck “max 3 retries…” · PR #231 changed MAX_RETRIES." It says "changed" only when the comment carries a PR or commit reference; a comment that just names the anchor reads "Bob's comment named MAX_RETRIES". It goes to the decision owner, or to its author when no owner is set, and never to the person who wrote the comment. There is one mention per decision until the owner presses Still holds: the claim in app storage is the decision and its Still holds date, so later hits collect in My focus instead of the owner's inbox, and two Jira events for the same comment post once.
-- **On the issue, as a glance.** The Flora glance under the issue's details is a Next step button with a short lozenge: "Blocked by PAY-431", "Ready", or "Not set" when there is no next step. It opens a compact view with the next step, what blocks it and the counts; the full discussion stays in the Flora panel.
+- **On the ticket, as a Jira @mention.** When a new comment names one of a decision's anchors (what it rests on), on the same issue or on another issue in the same project, Flora posts one comment on the decision's issue that leads with the person and the action, inside the 80 characters a mention email previews: "@Mei · recheck “max 3 retries, expo…” · PR #231 changed MAX_RETRIES." It says "changed" only when the comment carries a PR or commit reference; a comment that just names the anchor reads "Bob's comment named MAX_RETRIES". It goes to the decision owner, or to its author when no owner is set, and never to the person who wrote the comment. There is one mention per decision until the owner presses Still holds: the claim in app storage is the decision and its Still holds date, so later hits collect in My focus instead of the owner's inbox, and two Jira events for the same comment post once.
+- **On the issue, as a glance.** The Flora glance under the issue's details is a Next step button with a short lozenge: "Waits on PAY-431", "Ready", or "Not set" when there is no next step. It opens a compact view with the next step, what blocks it and the counts; the full discussion stays in the Flora panel.
 - **In Slack or Teams, when stuck work changes.** A daily check covers every project someone saved under Team. When the projects, stuck counts or roots differ from the last post (ages alone do not count), the paired webhooks get the per-project line and the root holding most of it: "PAY · 3 blocked · median stuck 9 days · top root PAY-431" then "PAY-431 · Arjun, as reviewer · in review 14 days · holding PAY-412, PAY-433, PAY-418". On a Monday with no change it posts one recap, headed "Monday recap · nothing changed since Thu 19 Nov". Nothing stuck, nothing posted. A post the webhook refuses is sent again the next day.
 
 ## Changed under you
 
 The top of My focus. Each row is something that moved under your work, found by a rule a person can read, never by a model. Every row shows its evidence and the action that clears it.
 
-- **Needs review.** A decision on another issue names yours as affected. Evidence: who decided and when. Clear it with Mark unaffected.
+- **Needs review.** A decision on another issue names yours as affected. Evidence: who decided and when. Clear it with Still holds.
 - **Anchor changed.** A decision names what it rests on (a file path, config key or flag), and a later comment names it: "PR #231 changed MAX_RETRIES". Comments on other issues in the same project count too: "INC-88 · PR #236 changed MAX_RETRIES". Clear it with Still holds.
-- **Page changed.** Policy review merged a page that names your issue. Clear it with Still complies.
+- **Page changed.** Policy review merged a page that names your issue. Clear it with Still holds.
 - **Follow-up quiet.** An Incident or Bug, or a Task linked to an incident, whose Next has had no comment from a person for 14 days (bots and apps do not count). Drop it asks for a one-line reason and keeps it.
 
 At most five rows show; the rest are counted. Anchor matching is whole tokens, case-insensitive, exact text or a `*` glob (`MAX_RETRIES` does not match `MAX_RETRIES_WEBHOOK`; `services/payouts/retry/*` matches the folder). A PR reference needs the word PR or a pull-request URL, and the link in that comment becomes the evidence. Still holds clears evidence up to that date, so a later change shows again.
@@ -32,24 +32,24 @@ Tools like Stale Work flag an issue because time passed. Flora flags it because 
 
 ## The rest of My focus
 
-My focus is a page in Jira's Apps menu. Sections run in this order: Changed under you, Your list, Waiting on your review. Team, the Decision register and Channels sit folded under More in My focus. Someone who saved team projects sees Team open instead: Changed under you, Waiting on your review, Team, then Your list.
+My focus is a page in Jira's Apps menu. Only Changed under you is open. The rest sits folded under Your list, reviews and team, in this order: Your list, Waiting on your review, Team, the Decision register and Channels. Someone who saved team projects sees Waiting on your review, Team, then Your list inside the fold.
 
 - **Your list.** Every Next, Open and Blocked on your open issues, stuck work first, one row per issue with "+N more".
 - **Waiting on your review.** Open issues that name you in a Reviewer or Approver field, oldest first. On a site with no such field, issues assigned to you while the status says review, never one you reported.
-- **Team · stuck next steps.** The issue at the root of each blocked-by chain leads, with the person who must act and "stuck N days". The chain unfolds under its root only. One line per project reads like "PAY · 3 blocked · median stuck 9 days · top root PAY-431". A notice says when the search cap cut the list. Team sits under More in My focus unless you saved team projects.
-- **Decision register.** Every Decided in your projects with issue type, who, when, Because, Not taken, the question it settles, its source and its edit history. Filter by project and date, then Download CSV. The register shows "Edit history chain verified · N records", or where the chain broke.
+- **Team · stuck next steps.** The issue at the root of each blocked-by chain leads, with the person who must act and "stuck N days". The chain unfolds under its root only. One line per project reads like "PAY · 3 blocked · median stuck 9 days · top root PAY-431". A notice says when the search cap cut the list. Saving team projects moves Team above Your list.
+- **Decision register.** Every Decided in your projects with issue type, who, when, Because, Not taken, the question it settles, its source and its edit history. Filter by project and date, then Download CSV. The register shows "Edit history chain verified · N decisions · M edits", or where the chain broke.
 
 **Keyboard everywhere.** `j` and `k` move through every row and card on My focus and the issue panel (the first `j` on My focus lands on Changed under you), Enter opens a row or reaches a card's first control, Esc closes an editor or the key sheet, `?` shows the keys.
 
 ## The issue panel
 
-The panel leads with the Next card, the Decided cards and Still unresolved. The original thread is one tab away, unchanged. The page change, Affected work and Delivery sit folded under More on this issue.
+The panel leads with Carry this forward (the Decided cards), then the Next card and Still unresolved. With no decision, the Next card leads. The original thread is one tab away, unchanged. The page change, Affected work and Delivery sit folded under More on this issue.
 
-- **Next.** The latest Next comment, its owner, the question it answers, and what it waits on from a Jira link. The holder is the person who must act: while the blocking issue is in review and a Reviewer or Approver field names someone, it reads "PAY-431: In review · you, as reviewer". Ages are time in status from the changelog ("In review 14 days").
 - **Carry this forward.** Each Decided: owner and recorder kept apart, Because, Settles, Not taken, the issues and pages it touches, its anchors, where it was made (a Slack or meeting link), the original wording. A card whose anchor changed shows "Anchor changed · PR #231 changed MAX_RETRIES · Still holds", the same words as the row on My focus.
+- **Next.** The latest Next comment, its owner, the question it answers, and what it waits on from a Jira link. The holder is the person who must act: while the blocking issue is in review and a Reviewer or Approver field names someone, it reads "PAY-431: In review · you, as reviewer". The age is how long the Next has waited on it ("waiting 14 days").
 - **Superseded by.** A Decided can point to the decision that replaced it. The old card folds and leaves the register, the JQL index and Rovo's answers.
 - **Still unresolved.** Open questions, and blockers with the issue they name.
-- **Affected work.** Issues a decision touches show Needs review until they answer: Unaffected with a reason, or their own Decided or Done that names the decision. Jira's "updated" moves on any comment or bot, so it never clears the flag. Ask the decision owner, the recorder and the issue owner in one editable comment.
+- **Affected work.** Issues a decision touches show Needs review until they answer: Still holds with a reason, or their own Decided or Done that names the decision. Jira's "updated" moves on any comment or bot, so it never clears the flag. Ask the decision owner, the recorder and the issue owner in one editable comment.
 - **Concluded.** When an issue is Done and nobody said why, the panel asks what was done, the result and the impact, and writes one comment in your name.
 - **Original thread.** Chronological, nothing hidden. Drag a comment onto a state to mark it (your own) or tag it (anyone else's). Marking stores the state beside the comment; tick "Also write the label into my comment" to put `**Decided:**` into the text instead. Labels you type yourself keep working.
 - **Edit history.** Every edit to Source, Owner, Affects, Anchors, Answers, Mark as and Superseded is kept. The card shows the count and unfolds it; a cleared Source shows who cleared it.
@@ -86,7 +86,7 @@ From `manifest.yml`:
 | `read:jira-user` | who is looking (`/rest/api/3/myself`) |
 | `storage:app` | edit history chain, channel webhooks, Slack pairings |
 | `read:page:confluence`, `write:page:confluence` | the `petal-decisions` property on a touched page; the sample's spec page, in a space you recently worked in |
-| `write:comment:confluence` | the footer comment on a touched page, and on Still complies |
+| `write:comment:confluence` | the footer comment on a touched page, and on Still holds for a page change |
 | `report:personal-data` | the weekly personal data report: closed accounts are erased, changed names are updated |
 
 ## Load
@@ -95,13 +95,13 @@ My focus is one resolver call. Searches follow Jira's page cursor (up to 100 iss
 
 ## Where things are stored
 
-- **On the issue.** Tags, settles, owners, touches, anchors, reviews and sources are one issue property (`petal-overlay`), so they stay with the issue after uninstall. Jira caps a property at 32 KB; a save past it is refused with "Not saved · KEY picks are full (32 KB)".
-- **Searchable, indexed on write.** `flora-states` holds the counts and the latest Decided and Next. A Jira event trigger (`avi:jira:commented:issue`, `avi:jira:updated:issue`) refreshes it when a comment lands or the issue changes (the same trigger posts the anchor @mention), and a Slack `/decided` refreshes it too, so nobody has to open the issue. JQL: `floraDecided > 0`, `floraAnchored > 0`, `floraOpen > 0 AND project = PAY`, `floraDecision ~ "production"`, `floraTouches = "PAY-431"`.
-- **Edit history.** Every edit to Source, Owner, Affects, Anchors, Answers, Mark as and Superseded is kept in full in Forge app storage, which Jira users cannot write, hash-chained per issue. The issue property keeps the last 20 as a mirror, and the panel warns if the mirror differs. The CSV cover line carries "chain verified · N records" and the file has a "Recorded by" column.
+- **On the issue.** Tags, settles, owners, touches, anchors, reviews and sources are one issue property (`petal-overlay`), so they stay with the issue after uninstall. Jira caps a property at 32 KB. Near the cap the oldest mirrored edits drop from the property first (the ledger keeps them all), so removals always save; only when the picks alone pass it is a save refused with "Not saved · KEY picks are full (32 KB)".
+- **Searchable, indexed on write.** `flora-states` holds the counts and the latest Decided and Next. A Jira event trigger (`avi:jira:commented:issue`, `avi:jira:updated:issue`, `avi:jira:deleted:comment`) refreshes it when a comment lands, a comment is deleted or the issue changes (the same trigger posts the anchor @mention), and a Slack `/decided` refreshes it too, so nobody has to open the issue. JQL: `floraDecided > 0`, `floraAnchored > 0`, `floraOpen > 0 AND project = PAY`, `floraDecision ~ "production"`, `floraTouches = "PAY-431"`.
+- **Edit history.** Every edit to Source, Owner, Affects, Anchors, Answers, Mark as and Superseded is kept in full in Forge app storage, which Jira users cannot write, hash-chained per issue. The issue property keeps the last 20 as a mirror, and the panel warns if the mirror differs. The CSV cover line carries "chain verified · M edits" and the file has a "Recorded by" column.
 - **Spec said.** End a decision with "Spec said: the old words" and the spec page's line shows it as a change against the spec, matched to the approved version's exact text. Words that are not on the page are shown as the recorder's claim and not counted.
 - **On the page.** A touched Confluence page gets a footer comment and a `petal-decisions` property that the Policy review board reads. Policy review writes `policy-review-flags` on merge; Flora reads it for Page changed.
 - **On the person's Jira profile.** A Slack pairing is also saved as the `petal-slack-member` user property, so Policy review can offer it back. On uninstall Flora's `preUninstall` trigger removes the ones Flora wrote; one Policy review wrote stays.
-- **Personal data.** Flora keeps a list of the people it stores (account ID, display name, and the issues and pages that name them). Once a week it reports them to Atlassian. For a closed account it deletes that person's My focus, cleared rows, team projects and Slack pairing, and replaces their name with "Former user" in `petal-overlay`, the edit history, `policy-review-flags`, `petal-decisions` and the page's Still holds record. The edit history's hash chain is re-sealed from the first rewritten record. Names are matched exactly, so another person with the identical display name is replaced too. A changed name is updated in the same places.
+- **Personal data.** Flora keeps a list of the people it stores (account ID, display name, and every issue, page and Slack-recorded comment that names them; none is dropped as the list grows). Once a week it reports them to Atlassian. For a closed account it deletes that person's My focus, cleared rows, team projects and Slack pairing, and replaces their name with "Former user" in `petal-overlay`, the edit history, `policy-review-flags`, `petal-decisions`, the page's Still holds record and the "Recorded from Slack by" line of a `/decided` comment. The edit history's hash chain is re-sealed from the first rewritten record. Names are matched exactly, so another person with the identical display name is replaced too. A changed name is updated in the same places.
 - **In Forge storage.** Also the channel webhooks and signing secret (as a Forge secret), the admin's Figma token (as a Forge secret, never sent back to the page or logged), Slack pairings and 15-minute pairing codes, one claim per decision and Still holds date for the anchor @mention, and the digest's last signature with one claim per day, so neither repeats itself.
 
 ## Outbound
@@ -135,7 +135,7 @@ One Slack app serves both Flora and Policy review.
 
 ### Linking a person
 
-Each person links their own Slack identity once, under My focus → More in My focus → Channels. Either paste your member ID, or type `/decided` in Slack first: an unlinked user gets a 6-character code, the command is held for 15 minutes, and pressing Link with that code records the held decision for you. Already linked in Policy review? Paste the same member ID. Nothing is matched by name or email.
+Each person links their own Slack identity once, under My focus → Your list, reviews and team → Channels. Either paste your member ID, or type `/decided` in Slack first: an unlinked user gets a 6-character code, the command is held for 15 minutes, and pressing Link with that code records the held decision for you. Already linked in Policy review? Paste the same member ID. Nothing is matched by name or email.
 
 ## Rovo and MCP
 

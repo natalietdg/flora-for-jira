@@ -8,7 +8,7 @@ const THREAD = [
   'Partner docs say 10 requests a second per key, so 3 should be fine.',
   '**Open:** do webhook retries share this budget or get their own?',
   'Good question, the webhook path is a different queue today.',
-  '**Decided:** max 3 retries, exponential backoff starting at 2s, and webhook retries share the same budget. Because: the partner allows 10 requests a second per key, and finance reports on one retry budget. Not taken: 5 retries, and a separate webhook budget.',
+  '**Decided:** max 3 retries, exponential backoff starting at 2s, and webhook retries share the same budget. Because: the partner allows 10 requests a second per key, and finance reports on one retry budget. Not taken: 5 retries, and a separate webhook budget. Spec said: Failed payouts retry up to 5 times with backoff.',
   'Does this cover the sandbox partner too? Their timeouts are weird.',
   'Sandbox goes through the same client, so yes.',
   '**Blocked:** on PAY-398, we need the idempotency keys before any retry is safe.',
@@ -101,12 +101,11 @@ export function sampleWaiting() {
     { key: 'PAY-433', summary: 'Payout retry dashboard', kind: 'blocker', line: 'Blocked: on PAY-412, the retry flag must be on in production first.', by: 'Arjun', since: '2026-11-05T08:00:00.000Z' },
     { key: 'PAY-405', summary: 'Partner rate-limit numbers', kind: 'owner', line: 'Next: send the partner the new rate-limit numbers, Mei owns it.', by: 'Dana', since: '2026-11-06T09:00:00.000Z' },
     { key: 'PAY-418', summary: 'Payout report for finance', kind: 'link', line: 'Blocked by PAY-412, which is yours', by: 'Arjun', since: '2026-11-10T14:00:00.000Z' },
-    { key: 'PAY-420', summary: 'Sandbox partner timeouts', kind: 'slack', line: 'Decided: sandbox goes through the same client. Not taken: a separate sandbox client.', by: 'Mei', since: '2026-11-12T16:30:00.000Z' },
+    { key: 'PAY-420', summary: 'Sandbox partner timeouts', kind: 'slack', line: 'Decided: sandbox goes through the same client', by: 'Mei', since: '2026-11-12T16:30:00.000Z' },
   ];
 }
 
-// One concluded issue: the Concluded comment as the conclude resolver writes it, and the row the week's tray shows.
-export const SAMPLE_CONCLUDED_TEXT = '**Concluded:** idempotency keys on every payout call.\n\nResult: 0 double payouts in 300 staging retries.\n\nImpact: PAY-412 can retry safely; finance gets one key per payout to reconcile on.';
+// One concluded issue: the row the week's tray shows.
 export function sampleConcluded() {
   return { key: 'PAY-398', summary: 'Idempotency keys for payouts', status: 'Done', line: 'idempotency keys on every payout call.', by: 'Sam', at: '2026-11-13T15:00:00.000Z' };
 }

@@ -68,15 +68,9 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .before-quote { margin: 0; font-size: 13px; line-height: 18px; color: var(--next-muted); quotes: "“" "”"; }
 .before-quote .key { color: var(--next-fg); }
 .owner { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.owner-text { font-size: 13px; color: var(--next-muted); }
 .hero .pick, .hero .button { background: var(--input-bg); }
 @media (max-width: 640px) { .hero { grid-template-columns: 1fr; } .hero-before { border-left: 0; padding: 12px 0 0; margin-top: 8px; border-top: 1px solid var(--line-soft); } }
 
-.grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr); gap: 20px; align-items: start; }
-/* The side column reads as its own lane: a tinted ground and a rule, so cards and context do not run together */
-.grid > .sidebar { background: var(--inset); border-left: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-left: 4px; }
-.grid > .sidebar .side { box-shadow: none; border-color: transparent; background: var(--card); }
-@media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
 .section-head { display: flex; justify-content: space-between; align-items: center; margin: 2px 0 8px; }
 .card + .section-head { margin-top: 20px; }
 .decisions { margin: 0 0 16px; }
@@ -93,7 +87,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 
 .original { margin: 2px 0 0; font-size: 12px; color: var(--faint); }
 .original summary { cursor: pointer; padding: 4px 0; } /* 16px text + 8px: a 24px target */
-.original-text { margin: 6px 0 0; font-size: 13px; line-height: 18px; color: var(--fg); }
+.original-text { margin: 6px 0 0; font-size: 13px; line-height: 18px; color: var(--fg); overflow-wrap: anywhere; } /* a pasted URL wraps */
 
 .button { font: 500 14px/20px var(--ui); color: var(--fg); background: var(--button); border: 0; border-radius: 3px; padding: 6px 12px; cursor: pointer; }
 .button:hover { background: var(--button-hover); }
@@ -129,6 +123,7 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .card-plain .card-head { display: flex; align-items: center; justify-content: flex-start; gap: 8px; }
 .card-plain .card-head .date { margin-left: auto; }
 .card-plain .card-text { margin: 6px 0 4px; }
+.card-text { overflow-wrap: anywhere; } /* a pasted URL wraps instead of widening the page */
 .card-plain .card-actions { display: flex; } /* on an unmarked thread the first Mark as is the point, so it is always visible */
 .compose { display: grid; gap: 6px; margin-top: 8px; }
 .compose input { font: inherit; width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line); border-radius: 3px; background: inherit; color: inherit; }
@@ -149,7 +144,6 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(-
 .foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
 .link { font: 500 12px/16px var(--ui); color: var(--brand); background: none; border: 0; cursor: pointer; padding: 0; text-align: right; display: inline-flex; align-items: center; min-height: 24px; }
 [hidden] { display: none !important; } /* a phone rule that sets display never shows a hidden control */
-.menu-button { min-width: 24px; justify-content: center; font-size: 16px; }
 .link:hover { text-decoration: underline; }
 
 /* Rhythm: a 4px grid, three sizes (20/28 title, 16/24 card title, 14/21 body, 12/16 small), 24px between sections,
@@ -164,7 +158,6 @@ body { font: 14px/21px var(--ui); }
 .hero-title { font: 600 20px/28px var(--ui); text-wrap: balance; }
 .hero-main { gap: 8px; }
 .hero-before { gap: 8px; }
-.grid { gap: 24px; }
 .section-head { margin: 0 0 12px; }
 .card + .section-head { margin-top: 28px; }
 .section-head h2 { font: 600 16px/24px var(--ui); }
@@ -246,16 +239,18 @@ body.demo .panel { padding: 12px 0 24px; }
 .howto-example { margin: 6px 0; padding: 8px 10px; border-radius: 4px; background: var(--card); font-size: 13px; line-height: 18px; }
 
 /* Folded rows at a card's foot: tag · value · Edit on hover. One row open at a time; empty rows show when the card is
-   hovered or focused. The card head holds the state select where the lozenge stood. */
-.rows { display: grid; margin-top: 10px; }
+   hovered or focused. */
+.rows { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 10px; } /* a long value wraps instead of widening the card */
 .rows:has(.row:not(.row-empty)), .card:hover .rows, .card:has(:focus-visible) .rows, .hero:hover .rows, .hero:has(:focus-visible) .rows { border-top: 1px solid var(--line); } /* no bare rule when every row is folded away */
-.row { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 18px; }
+.row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 18px; }
 .row-tag { flex: 0 0 76px; font: 600 11px/18px var(--ui); letter-spacing: 0.02em; text-transform: uppercase; color: var(--faint); }
 .row-none { color: var(--faint); }
 .row-edit { margin-left: auto; opacity: 0.75; }   /* always visible; hover-only was not found */
 .row:hover .row-edit, .row:focus-within .row-edit { opacity: 1; }
-.row-empty { display: none; }
-.card:hover .row-empty, .card:has(:focus-visible) .row-empty, .hero:hover .row-empty, .hero:has(:focus-visible) .row-empty { display: flex; }
+/* Collapsed, not display:none: Tab leaves the card before the next stop is found, and a hidden row would drop focus to the page. */
+.row-empty { height: 0; padding: 0; border-bottom-width: 0; overflow: hidden; opacity: 0; }
+.card:hover .row-empty, .card:has(:focus-visible) .row-empty, .hero:hover .row-empty, .hero:has(:focus-visible) .row-empty { height: auto; padding: 6px 0; border-bottom-width: 1px; overflow: visible; opacity: 1; }
+.row-add-links { flex: 1 1 0; min-width: 0; line-height: 22px; } /* wraps between items on a phone */
 .row-open { align-items: flex-start; }
 .row-open .row-tag { padding-top: 6px; }
 .row-editor { flex: 1 1 200px; display: grid; gap: 6px; }
@@ -324,6 +319,10 @@ a.key, .row-link { display: inline-flex; align-items: center; min-height: 24px; 
 }
 /* Keyboard: one visible ring on whatever has focus; cards are reachable and show their actions when focused. */
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Focus the app moves itself (a headline after load, a card after a repaint) shows no ring; Tab still does. */
+:focus:not(:focus-visible) { outline: none; }
+/* Chrome counts script focus after a key press as visible, so a container the app focuses (never a control) drops it. */
+[tabindex="-1"]:not(button, a, input, select, textarea, summary, .cursor):focus { outline: none; } /* the j/k cursor keeps its ring */
 .card:focus-visible .card-actions { opacity: 1; }
 /* More on this issue: the day, the page change, affected work and delivery, folded under the essentials. */
 .more { margin: 8px 0 16px; border-top: 1px solid var(--line); padding-top: 8px; }
@@ -350,12 +349,14 @@ a.key, .row-link { display: inline-flex; align-items: center; min-height: 24px; 
 .changed-row, .waiting-row { display: grid; gap: 4px; padding: 12px 16px; margin: 0 0 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); box-shadow: none; }
 .changed-row .focus-top { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; margin: 0; }
 .changed-row .focus-text { flex: 1 1 200px; min-width: 0; }
-.changed-row .focus-top > .link { margin-left: auto; }
+.changed-actions { display: inline-flex; align-items: baseline; gap: 12px; margin-left: auto; white-space: nowrap; }
 .changed-row button:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
 .changed-row .small { margin: 0; }
-.changed-done { box-sizing: border-box; min-height: 72px; display: flex; align-items: center; margin: 0 0 4px; padding: 12px 16px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); } /* holds a two-line row's height */
-/* Phones: the action shares the lozenge line, the text gets its own line, so Your list stays above the fold. */
-@media (max-width: 480px) { .changed-row .focus-text { flex-basis: 100%; order: 2; } }
+.changed-done { box-sizing: border-box; display: flex; align-items: center; margin: 0 0 4px; padding: 12px 16px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); } /* min-height is the cleared row's, set at clear time */
+/* Phones: lozenge and key, then the text, then the actions on one line under it. */
+@media (max-width: 480px) { .changed-row .focus-text { flex-basis: 100%; order: 2; } .changed-actions { order: 3; flex-basis: 100%; margin-left: 0; } }
+/* Phones: tighter rows and gutter on My focus, so the fold's summary shows on first load at 390×844. Controls keep 32px. */
+@media (max-width: 480px) { .panel.focus-page { padding: 12px 16px 24px; } .focus-page .title { margin-bottom: 8px; } .focus-page .changed-row { padding: 8px 12px; gap: 2px; } .focus-page .changed-row .focus-top { row-gap: 2px; } .focus-page .section-head { margin-bottom: 8px; } .focus-page .waiting.changed { margin-bottom: 12px; } }
 .drop-reason { display: inline-flex; gap: 6px; margin-left: auto; }
 .drop-reason input { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: var(--card); color: inherit; }
 .chain-row { margin-left: 16px; }
@@ -390,10 +391,12 @@ a.key, .row-link { display: inline-flex; align-items: center; min-height: 24px; 
 .skeleton-row { height: 40px; margin: 0 0 4px; border-radius: 6px; background: var(--chip); }
 @media (prefers-reduced-motion: no-preference) { .skeleton-row { animation: pulse 1.2s ease-in-out infinite alternate; } }
 @keyframes pulse { from { opacity: 1; } to { opacity: 0.5; } }
-/* Flora settings (admin): labels above fields, Save as the primary button, Disconnect all apart and red. */
+/* Flora settings (admin): labels above fields, Save as the primary button, Disconnect Slack and Teams apart and red. */
 .settings .field { display: grid; gap: 4px; }
 .settings-head { margin: 8px 0 0; font: 600 16px/24px var(--ui); }
 .settings-actions { gap: 24px; }
+.settings-who p { margin: 0 0 4px; }
+.settings-danger { margin-top: 24px; }
 .subtle-danger { background: transparent; color: var(--blocked); border: 1px solid var(--blocked-bg); }
 .subtle-danger:hover { background: var(--blocked-bg); }
 .confirm { display: inline-flex; gap: 8px; align-items: center; }
@@ -417,4 +420,4 @@ a.key, .row-link { display: inline-flex; align-items: center; min-height: 24px; 
 
 /* Lapsed licence: one line at the top replaces the controls that change anything; reading stays. */
 .licence-line { margin: 0 0 12px; padding: 8px 12px; border-radius: 3px; background: var(--warn-bg); color: var(--warn); font: 500 14px/20px var(--ui); }
-.licence-ended .button.primary, .licence-ended .button.write, .licence-ended .subtle-danger, .licence-ended .row-edit, .licence-ended .menu-button, .licence-ended .decision-chip { display: none; }
+.licence-ended .button.primary, .licence-ended .button.write, .licence-ended .subtle-danger, .licence-ended .row-edit, .licence-ended .decision-chip { display: none; }

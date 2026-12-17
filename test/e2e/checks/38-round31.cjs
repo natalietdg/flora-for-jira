@@ -1,3 +1,5 @@
+const openDetails = require('../open-details.cjs');
+const openMore = require('../open-more.cjs'); // round 38: Your list and reviews fold
 // Round 31 (Flora): QA bugs 7–10, 15, 16; personas H1, H2, L2; the design review's measured values.
 const LAPTOP = [1280, 800];
 const PHONE = [390, 844];
@@ -35,6 +37,7 @@ module.exports = [
     t.expect(shown.length === 0, 'every [hidden] control is display:none', shown);
   } },
   { name: 'r31-qa09 row Edit moves focus into the editor and Cancel brings it back', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
+    await openDetails(page); // round 38 folds this
     await page.locator('.card-decided .row:not(.row-empty) .row-edit').first().focus(); // a filled row: an empty one is hidden until hover
     await page.keyboard.press('Enter');
     t.expect(await page.evaluate(() => Boolean(document.activeElement?.closest('.row-editor'))), 'focus is inside the editor', await page.evaluate(() => document.activeElement?.tagName));
@@ -58,24 +61,24 @@ module.exports = [
   { name: 'r31-design01 the spec line is a 20px/500 headline with 24px count chips and a Spec said diff', route: '?demo=prd', viewport: LAPTOP, run: async (page, t) => {
     const font = await page.locator('.prd-headline').evaluate((h) => `${getComputedStyle(h).fontSize}/${getComputedStyle(h).fontWeight}`);
     t.expect(font === '20px/500', 'headline font', font);
-    await t.expectText('.prd-headline', 'Since v7 was approved');
+    await t.expectText('.prd-headline', '3 things in Jira changed since v7 was approved'); // round 38: the count leads
     await t.expectText('.prd-counts', ['1 decision against the spec', '1 scope change', '1 slip']);
     const chips = (await heights(page, '.prd-count')).map((c) => c.h);
     t.expect(chips.every((h) => h >= 24), 'count chips ≥ 24 px', chips);
     await t.expectText('.prd-diff del', 'webhook retries have their own budget');
-    await t.expectText('.prd .button', 'Mark spec reviewed');
+    await t.expectText('.prd .button', 'Still holds');
     t.expect(await t.count('.prd > p.small .nowrap') >= 3, 'footer keys never break at the hyphen (personas L2)', await t.count('.prd > p.small .nowrap'));
   } },
-  { name: 'r31-H1 Mark spec reviewed asks first, keeps the decision against the spec, and can be undone', route: '?demo=prd', viewport: LAPTOP, run: async (page, t) => {
-    await page.locator('.prd .button', { hasText: 'Mark spec reviewed' }).click();
-    await t.expectText('.prd-confirm', 'Reset the line for everyone who reads this page?');
-    await page.locator('.prd-confirm .button', { hasText: 'Reset' }).click();
-    await t.expectText('.prd-headline', 'Since you confirmed it');
-    await t.expectText('.prd-counts', '1 decision against the spec');
+  { name: 'r31-H1 Still holds asks first, keeps the decision against the spec, and can be undone', route: '?demo=prd', viewport: LAPTOP, run: async (page, t) => {
+    await page.locator('.prd .button', { hasText: 'Still holds' }).click();
+    await t.expectText('.prd-confirm', 'Count from now for everyone who reads this page?');
+    await page.locator('.prd-confirm .button', { hasText: 'Still holds' }).click();
+    await t.expectText('.prd-headline', '1 decision still differs from the spec'); // round 38b: dated before the Still holds, so not "changed since"
+    await t.expectText('.prd-counts', 'Nothing in Jira changed since you said it still holds');
     await t.expectNoText('.prd', 'nothing changed');
     t.expect(await t.count('.prd-row') === 1, 'the PAY-412 decision row stays', await t.count('.prd-row'));
     await page.locator('.prd-undo .link', { hasText: 'Undo' }).click();
-    await t.expectText('.prd-headline', 'Since v7 was approved');
+    await t.expectText('.prd-headline', 'since v7 was approved');
   } },
   { name: 'r31-H2 Why this on a slip opens the issue history, not just the issue', route: '?demo=prd', viewport: LAPTOP, run: async (page, t) => {
     const href = await page.locator('.prd-row').nth(2).locator('.row-link').getAttribute('href');
@@ -109,20 +112,21 @@ module.exports = [
     await t.expectNoText('.changed', 'Design changed');
     const more = page.locator('details.focus-more');
     t.expect(!(await more.evaluate((d) => d.open)), 'More in My focus starts folded');
-    await t.expectText('details.focus-more > summary', 'More in My focus');
+    await t.expectText('details.focus-more > summary', 'Your list, reviews and team'); // round 38: names what it holds
     await t.expectNoText('#panel', 'Plan today');
     const height = await page.evaluate(() => document.documentElement.scrollHeight);
     t.expect(height < 1440, 'page height at 1280 (was 1678 on 38a8abe)', height); // 1440: 24px link targets (FB2) add a few px per row
   } },
   { name: 'r31-design10 My focus keeps one order at every width', route: '?demo=focus', viewport: PHONE, run: async (page, t) => {
     const order = await page.$$eval('#panel > section, #panel > details', (n) => n.map((x) => x.className.split(' ').find((c) => ['changed', 'reviews', 'across', 'team', 'focus-more'].includes(c))).filter(Boolean));
-    t.expect(order.indexOf('changed') < order.indexOf('across') && order.indexOf('across') < order.indexOf('focus-more'), 'changed, then Your list, then More', order);
+    t.expect(JSON.stringify(order) === '["changed","focus-more"]', 'changed, then the fold (round 38)', order);
+    const inside = await page.$$eval('details.focus-more > section', (n) => n.map((x) => x.className.split(' ').find((c) => ['reviews', 'across', 'team'].includes(c))).filter(Boolean));
+    t.expect(inside[0] === 'across', 'Your list leads inside the fold', inside);
   } },
-  { name: 'r31-design13/15/16 hero lozenge with a Change state menu; Blocker cleared is neutral; tabs grouped left', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
+  { name: 'r31-design13/15/16 hero lozenge, no state menu on the summary; Blocker cleared is neutral; tabs grouped left', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
     await t.expectText('.hero-label-row .lozenge', 'NEXT');
     t.expect(await t.count('.hero-label-row select') === 0, 'no select dressed as a lozenge');
-    await page.locator('.hero-label-row [aria-label="Change state"]').click();
-    t.expect(await t.count('.hero-label-row select') === 1, 'Change state opens the state menu');
+    t.expect(await t.count('.hero-label-row [aria-label="Change state"]') === 0 && await t.count('#panel > :not(.ordered) select.pick') === 0, 'Mark as only in the Original thread tab (round 38)');
     await t.expectText('#panel', 'Blocker cleared');
     await t.expectText('.card-blocked .lz-neutral', 'WAS BLOCKED');
     const [a, b] = await page.$$eval('.tabbar .tab', (n) => n.map((x) => x.getBoundingClientRect()));
@@ -133,6 +137,8 @@ module.exports = [
     const above = await page.evaluate(() => { const h = document.querySelector('.howto'); const c = document.querySelector('article.card'); return Boolean(h && c && (h.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)); });
     t.expect(above, 'How to start comes before the first card');
     await t.expectNoText('#panel', 'Tag as');
+    t.expect(await t.count('#panel select.pick') === 0, 'no Mark as on summary cards (round 38)');
+    await page.locator('.tab', { hasText: 'Original thread' }).click();
     t.expect(await t.count('.foot .write-label') === 0 && await t.count('.card-actions .write-label') > 0, 'write-label sits with Mark as on your own comments, not in the footer');
   } },
   { name: 'r31-design20 the drop targets show only while dragging', route: '?demo', viewport: LAPTOP, run: async (page, t) => {
@@ -140,21 +146,23 @@ module.exports = [
     const display = await page.locator('.dropbar').evaluate((b) => getComputedStyle(b).display);
     t.expect(display === 'none', 'drop strip hidden at rest', display);
   } },
-  { name: 'r31-design21 settings: labels above fields, Save primary, Disconnect all asks first', route: '?demo=admin', viewport: LAPTOP, run: async (page, t) => {
+  { name: 'r31-design21 settings: labels above fields, Save primary, Disconnect Slack and Teams asks first', route: '?demo=admin', viewport: LAPTOP, run: async (page, t) => {
     await t.expectText('.title', 'Flora settings');
     await t.expectText('.settings', ['Channels', 'Figma', 'Slack incoming webhook', 'Figma personal access token']);
     t.expect(await t.count('.settings-actions .button.primary') === 1, 'Save is the primary button');
-    await page.locator('.button', { hasText: 'Disconnect all' }).click();
-    await t.expectText('.confirm', 'Disconnect Slack and Teams');
+    await t.expectNoText('.settings', 'Disconnect all'); // round 38b: it names what it disconnects
+    await page.locator('.button', { hasText: 'Disconnect Slack and Teams' }).click();
+    await t.expectText('.confirm', ['Remove both webhooks and the signing secret?', 'Disconnect', 'Cancel']);
   } },
   { name: 'r31-design22 the glance drops its filler line', route: '?demo=glance', viewport: [400, 600], run: async (page, t) => {
     await t.expectNoText('#panel', 'The full discussion is in the Flora panel');
   } },
   { name: 'r31-design23 a cleared row leaves a recorded line in its place for 5 s, so the list does not jump', route: '?demo=focus', viewport: LAPTOP, run: async (page, t) => {
+    await openMore(page); // round 38 folds this
     const below = () => page.locator('section.across').evaluate((e) => Math.round(e.getBoundingClientRect().top));
     const before = await below();
-    await page.locator('section.changed .changed-row', { hasText: 'PAY-405' }).locator('button', { hasText: 'Mark unaffected' }).click();
-    await t.expectText('section.changed .changed-done', 'Mark unaffected recorded');
+    await page.locator('section.changed .changed-row', { hasText: 'PAY-405' }).locator('button', { hasText: 'Still holds' }).click();
+    await t.expectText('section.changed .changed-done', 'Still holds recorded');
     const during = await below();
     t.expect(before === during, 'Your list does not move while the line shows (was 46 px up)', [before, during]);
     await page.waitForTimeout(5500);

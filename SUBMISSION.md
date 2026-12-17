@@ -2,7 +2,7 @@
 
 Track key decisions and the changes under them, in Jira and on the Confluence page that specs the work.
 
-A decision made in a thread, in Slack or on another ticket lands on the ticket as Decided. When the work under it changes, Flora says so once, with the source one click away: a PR changed the config key the decision rests on, an issue joined the scope, a sprint slipped. It shows up on the issue, in My focus, and as one line under the PRD's title, "Since v7 was approved: 1 decision, 1 scope change, 1 slip". A decision that names the words it replaces ("Spec said: 100-user pilot") reads "spec v7 said \"100-user pilot\"", checked against the approved version, never guessed. Every line says why. Nothing pops up; ignore it and it waits.
+A decision made in a thread, in Slack or on another ticket lands on the ticket as Decided. When the work under it changes, Flora says so once, with the source one click away: a PR changed the config key the decision rests on, an issue joined the scope, a sprint slipped. It shows up on the issue, in My focus, and as one line under the PRD's title, "Since v7 was approved: 1 decision against the spec, 1 scope change, 1 slip". A decision that names the words it replaces ("Spec said: 100-user pilot") shows "Spec v7 said:" with those words struck through, checked against the approved version, never guessed. Every line says why. Nothing pops up; ignore it and it waits.
 
 Codegeist 2026 · "Build with context. Ship with confidence." · Software Teams track · bonus: Rovo agent, Rovo MCP · built on Forge.
 
@@ -24,9 +24,9 @@ AI tools made writing code and comments cheap. Reading them did not get cheaper.
 
 **Changed under you** is the top of My focus. Four rules, each with evidence and one action:
 
-- Needs review: a decision on another issue names yours as affected. Mark unaffected.
+- Needs review: a decision on another issue names yours as affected. Still holds.
 - Anchor changed: a decision names what it rests on (a file path, config key or flag), and a later comment names it, on the same issue or anywhere in the project. "PR #231 changed MAX_RETRIES", "INC-88 · PR #236 changed MAX_RETRIES". Still holds.
-- Page changed: Policy review merged a page that names your issue. Still complies.
+- Page changed: Policy review merged a page that names your issue. Still holds.
 - Follow-up quiet: an Incident or Bug Next with no comment from a person for 14 days. Drop it, with a reason.
 
 Apps like Stale Work for Jira flag work because 7, 14 or 30 days passed. Flora flags it because something it depends on changed, and names the change.
@@ -39,7 +39,7 @@ The rest supports that lane. Decided cards carry owner, because, the question se
 
 Forge, on Jira Cloud. A Custom UI issue panel, a My focus global page and a channels admin page, vanilla TypeScript. A resolver reads comments, links and the changelog through the Jira REST API as the user.
 
-Index on write: a Jira event trigger (`avi:jira:commented:issue`, `avi:jira:updated:issue`) refreshes the searchable `flora-states` property when a comment lands, and a Slack `/decided` refreshes it too. The same trigger checks the new comment against the anchored decisions on its issue and on up to 50 other issues the index marks as anchored (`floraAnchored > 0`), and says when it read fewer than exist. It posts the @mention claimed with `FAIL_IF_EXISTS` in Forge storage, keyed on the decision and its Still holds date, so the owner hears once until they act. A `jira:issueGlance` reads its status from the index, and a daily `scheduledTrigger` posts the digest through the webhooks already paired, only when its signature (projects, counts, roots) changes, plus a Monday recap. JQL such as `floraDecided > 0` and `floraTouches = "PAY-431"` works on issues nobody opened.
+Index on write: a Jira event trigger (`avi:jira:commented:issue`, `avi:jira:updated:issue`, `avi:jira:deleted:comment`) refreshes the searchable `flora-states` property when a comment lands or is deleted, and a Slack `/decided` refreshes it too. The same trigger checks the new comment against the anchored decisions on its issue and on up to 50 other issues the index marks as anchored (`floraAnchored > 0`), and says when it read fewer than exist. It posts the @mention claimed with `FAIL_IF_EXISTS` in Forge storage, keyed on the decision and its Still holds date, so the owner hears once until they act. A `jira:issueGlance` reads its status from the index, and a daily `scheduledTrigger` posts the digest through the webhooks already paired, only when its signature (projects, counts, roots) changes, plus a Monday recap. JQL such as `floraDecided > 0` and `floraTouches = "PAY-431"` works on issues nobody opened.
 
 States, tags, owners, touches and anchors live in one issue property, so they stay after uninstall. Every edit to Source, Owner, Affects, Anchors, Answers, Tag as and Superseded is kept in Forge app storage, which Jira users cannot write, hash-chained per issue; the issue property keeps the last 20 as a mirror.
 
@@ -61,7 +61,7 @@ Every row in Changed under you can be checked in Jira itself: the decision, the 
 
 A brand-new site shows the lane in one click. The sample seeds an anchor and a later "PR #231 sets MAX_RETRIES=5" comment, so Anchor changed and Needs review appear on the judge's own My focus.
 
-The edit history is tamper-evident. The register shows "Edit history chain verified · N records" or where it broke, and the CSV cover line carries the same check.
+The edit history is tamper-evident. The register shows "Edit history chain verified · N decisions · M edits" or where it broke, and the CSV cover line carries the same check.
 
 Keyboard everywhere: `j` and `k` through every row and card, Enter, Esc, `?` for the key sheet.
 

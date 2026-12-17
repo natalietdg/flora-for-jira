@@ -7,6 +7,7 @@ module.exports = [
     name: 'cfo-15 the finance row says what blocks it and how long, on a phone',
     route: '?demo=focus', viewport: PHONE,
     run: async (page, t) => {
+      await openMore(page); // round 38 folds this
       const text = await t.expectText('.across .waiting-row:has-text("PAY-418")', ['Blocked by PAY-412, which is yours', 'Payout report for finance']);
       t.expect(/waiting \d+ days?/.test(text), 'age shown', text.match(/waiting \d+ days?/)?.[0]);
     },
@@ -29,6 +30,7 @@ module.exports = [
       await page.click('.team-form button:has-text("Show")');
       await page.reload();
       await page.waitForSelector('#panel > *');
+      await openMore(page); // round 38: Team stays folded even when saved
       const kept = await page.locator('.team-projects input').inputValue();
       t.expect(kept === 'LEDG RISK', 'projects box after reload', kept);
       await t.expectText('.team', ['2 stuck', 'RISK-77', 'LEDG-203']);
