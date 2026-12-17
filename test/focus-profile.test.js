@@ -53,7 +53,8 @@ describe('My focus loads in a few waves', () => {
     const reads = jira.calls.filter((c) => c.startsWith('read comments')).length;
     if (process.env.WAVES) console.log(jira.calls.join('\n'));
     console.log(`myFocus first paint · ${jira.calls.filter((c) => c.startsWith('GET')).length} GET calls · ${reads} comment reads · ~${waves} waves · ${first.pending} issues after paint`);
-    expect(first.pending).toBe(ISSUES - 8); // the same issues are yours and watched here: each counts once
+    const OLDER_SAMPLE_COPIES = 7; // 8 sample copies, only the newest kept (round 39)
+    expect(first.pending).toBe(ISSUES - OLDER_SAMPLE_COPIES - 8); // the same issues are yours and watched here: each counts once
     expect(reads).toBeLessThanOrEqual(8);
     expect(waves).toBeLessThanOrEqual(3);
   });

@@ -120,7 +120,8 @@ export const capital = (s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 function acrossView(r) {
   if (r.kind === 'Waiting') return { label: capital(r.waitingOn ?? 'blocked'), text: r.text };
   if (r.kind !== 'Blocked') return { label: r.kind, text: r.text };
-  const named = [...new Set(r.text?.match(ISSUE_KEY) ?? [])].filter((k) => k !== r.issueKey);
+  // blockedOn: the server's list of real issues the comment names; an unknown key never becomes "Blocked on".
+  const named = r.blockedOn ?? [...new Set(r.text?.match(ISSUE_KEY) ?? [])].filter((k) => k !== r.issueKey);
   if (!named.length) return { label: 'Blocked', text: r.text };
   const rest = r.text.replace(/^\s*on\s+[A-Z][A-Z0-9_]{1,9}-\d{1,6}(?:\s*(?:,|and)\s*[A-Z][A-Z0-9_]{1,9}-\d{1,6})*\s*[,:]?\s*/, '');
   return { label: `Blocked on ${named.join(', ')}`, text: rest ? capital(rest) : r.text };
@@ -415,14 +416,21 @@ export const alertKey = (a) => `alert:${a.issueKey}:${a.decidedId}:${a.holdsUpTo
 const CHANGED_ORDER = { anchor: 0, review: 1, design: 2, page: 3, followup: 4 }; // the anchor row carries the pitch: first
 // A decision shows once however many hits it has: its latest, counting the rest in `earlier`. Ids are anchor:ISSUE:DECISION:….
 // Putting away that row puts away the decision; Still holds clears every hit up to it.
-function foldAnchors(items) {
+// `earlier` counts only hits newer than the last one this person put away, so a put-away row never comes back with a bigger count.
+function foldAnchors(items, cleared = {}) {
+  const groupOf = (i) => i.id.split(':').slice(0, 3).join(':');
+  const anchorItems = items.filter((i) => i.kind === 'anchor');
   const latest = new Map();
-  const count = new Map();
-  for (const i of items) {
-    if (i.kind !== 'anchor') continue;
-    const group = i.id.split(':').slice(0, 3).join(':');
-    count.set(group, (count.get(group) ?? 0) + 1);
+  const putAwayUpTo = new Map(); // group → time of the newest hit put away
+  for (const i of anchorItems) {
+    const group = groupOf(i);
     if (!latest.has(group) || Date.parse(i.at ?? '') > Date.parse(latest.get(group).at ?? '')) latest.set(group, i);
+    if (cleared[i.id]) putAwayUpTo.set(group, Math.max(putAwayUpTo.get(group) ?? -Infinity, Date.parse(i.at ?? '') || -Infinity));
+  }
+  const count = new Map();
+  for (const i of anchorItems) {
+    const group = groupOf(i);
+    if ((Date.parse(i.at ?? '') || -Infinity) > (putAwayUpTo.get(group) ?? -Infinity) || i === latest.get(group)) count.set(group, (count.get(group) ?? 0) + 1);
   }
   const folded = [...latest.entries()].map(([group, i]) => (count.get(group) > 1 ? { ...i, earlier: count.get(group) - 1 } : i));
   return [...items.filter((i) => i.kind !== 'anchor'), ...folded];
@@ -460,7 +468,7 @@ export function focusFromCache(raw, accountId, now = Date.now()) {
 // KAN-9 before KAN-12: project, then issue number.
 const byKey = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 export function changedList(items, cleared = {}, limit = 5) {
-  const open = groupSame(foldAnchors(items).filter((i) => !cleared[i.id]));
+  const open = groupSame(foldAnchors(items, cleared).filter((i) => !cleared[i.id]));
   for (const g of open) g.keys.sort(byKey); // issues arrive in any order; the row reads the same every load
   const age = (i) => (i.at ? Date.parse(i.at) : Infinity);
   open.sort((a, b) => (CHANGED_ORDER[a.kind] ?? 9) - (CHANGED_ORDER[b.kind] ?? 9) || age(a) - age(b) || b.keys.length - a.keys.length || byKey(a.keys[0] ?? '', b.keys[0] ?? '') || a.id.localeCompare(b.id));
