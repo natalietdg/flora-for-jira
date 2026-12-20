@@ -6,6 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import api, { route, storage } from '@forge/api';
 import { adfToMarkdown, labelParagraph } from './adf.js';
 import { statesOf, waitingOn } from './states.js';
+import { canComment } from './permissions.js';
 import { commentBody, sampleComments, SAMPLE_DESCRIPTION, SAMPLE_SUMMARY } from './sample.js';
 import { channelSettings, homeUrl, isAdminSurface, issuePairCode, notify, pairSlack, pairedAccount, parseForm, rememberHome, respond, setChannels, siteLink, siteUrl, slackResponse, verifySlack } from './channels.js';
 
@@ -502,6 +503,8 @@ async function recordFromSlack(person, { issueKey, text, teamDomain, channelId }
   const parts = text.split(DECIDED_CLAUSE);
   const clause = (name) => { const i = parts.findIndex((x) => x.toLowerCase() === name.toLowerCase()); return i >= 0 ? ` ${name}: ${parts[i + 1].trim().replace(/\.$/, '')}.` : ''; };
   const decision = parts[0].trim();
+  // The comment is posted as the app, so the linked person must be able to see the issue and comment on it themselves.
+  if (!(await canComment(api.asApp(), issueKey, person.accountId))) return { error: `${issueKey} · not found, or you cannot comment on it in Jira` };
   const body = commentBody(`**Decided:** ${decision}${clause('Because')}${clause('Not taken')}`);
   body.content.push({ type: 'paragraph', content: [{ type: 'text', text: `Recorded from Slack by ${person.name}.` }] });
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }) });
